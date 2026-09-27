@@ -109,7 +109,8 @@ metadata:
     ```
     Tabelas: `checks(site, ts, ok, status, ms)` e `state(site, fails, down)`.
   - Para redeploy: `git archive` para a VPS e `bash deploy.sh`.
-  - O painel dev-ops com tela é o card UMB-25.
+  - **Painel dev-ops (UMB-25)** pronto no mesmo repo (commit 83ad729, 31 testes), SEM deploy: exige Cloudflare Access (o painel responde 403 sem JWT do Access). Falta o Alify ativar o Zero Trust Free; depois preencher ACCESS_TEAM/ACCESS_AUD, descomentar a rota `painel.umbraa.dev` e rodar deploy.sh.
+- **Auditoria de segurança 27/09 (UMB-26):** relatório em https://claude.ai/artifact/UbmUcaRdj81pyABx3pwGEK. 0 crítico. Pendente do Alify: 2FA na conta Cloudflare; rodar ou liberar `~/.coolify/harden-2026-09-27.py` (Traefik v3.7, fail2ban, senha no cloud-init, chmod do tunnel.env), que o auto mode bloqueou; DNSSEC do umbraa.dev; Zero Trust. O fix de injeção de cabeçalho no formulário foi mergeado (umbra-web#24).
 - **Outra frente (27/09):** uma sessão na VM Linux planeja um **ERP piloto pequeno** que estão vendendo a alguns
   clientes. O escopo foi fechado lá; não é assunto desta sessão.
 - **Outros PRs abertos:** `umbra-web#22` (o `docs/pendencias.md` atualizado), para o Alify revisar.
