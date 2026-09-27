@@ -119,3 +119,11 @@ metadata:
 - **Cards:** monitor UMB-15, backoffice UMB-16, docs UMB-17, super cérebro UMB-18, agente de suporte UMB-19 (sub
   de UMB-6), WhatsApp SHY-13, favicon UMB-20, analytics UMB-21.
 Related: [[umbra-empresa]], [[pago-avisar-antes]], [[sypherway-site]]
+- **27/09 (fim):**
+  - Script de endurecimento rodado: Traefik 3.7.13, fail2ban, senha off no cloud-init, tunnel.env em 600.
+  - SSH só com algoritmos modernos, `ClientAliveInterval 300`; backup em `/root/.coolify/00-umbra-hardening.conf.bak`.
+  - DMARC com `rua=contato@` e ainda `p=none`; **em 11/10, subir para quarantine**.
+  - CAA nas 3 zonas.
+  - Access: equipe `morning-tooth-fb95`, app "Painel dev-ops" em `painel.umbraa.dev` (OTP por e-mail; libera alify.lopes@gmail.com e @umbraa.dev). O painel está NO AR.
+  - A API do Coolify fica sem allowed_ips: o gateway do Docker quebraria os scripts.
+  - Pendente: DNSSEC do umbraa.dev (os passos estão no UMB-26).
