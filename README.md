@@ -29,8 +29,5 @@ cd ~/.claude && git pull
 ## Memória
 
 A memória fica em `projects/<caminho-do-projeto>/memory/`, e o nome dessa pasta vem do caminho do projeto no Windows.
-Para usar uma dessas memórias num projeto da VM, crie um link com o nome que o Claude gerar lá:
-
-```bash
-ln -s ~/.claude/projects/c--Users-alify-Documents-GitHub-hyperion/memory ~/.claude/projects/<pasta-do-projeto-na-vm>/memory
-```
+Na VM, essas pastas são **só para leitura**, como contexto da empresa. Cada projeto da VM tem a sua própria memória, que o git ignora.
+A VM nunca faz commit nem push neste repo, só pull.
