@@ -24,8 +24,8 @@ WHOIS com controle. Foi assim que errei antes.
 Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores e **qualquer um assina sozinho**:
 Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
 encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
-consultoria em publicidade. **Segurança/pentest não aparece explícito**: perguntar ao contador. O CNPJ está em
-emissão: falta a assinatura do Gustavo. Contador contratado. Quando o CNPJ sair, trocar:
+consultoria em publicidade. **Segurança/pentest não aparece explícito**: perguntar ao contador. **CNPJ
+69.341.042/0001-92** (informado em 26/09; dígitos conferidos; ainda fora das bases públicas). Contador contratado. Quando o CNPJ sair, trocar:
 - o controlador nas páginas de privacidade dos dois sites (hoje o MEI);
 - a parte nas minutas de contrato;
 - a titularidade dos domínios e contas;

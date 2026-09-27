@@ -30,6 +30,6 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **GitHub:** conta `DevAlify`. Conferir `gh auth status` antes de qualquer push.
 - **Linear:** workspace `umbraa`, times Umbraa e Sypher. O `hyperionint` é o errado.
 - **Landing pages captam leads:** texto jurídico (privacidade, termos) fica só na página dedicada, nunca espalhado pelas páginas de venda.
-- **Empresa:** Sypher Way & Umbra Ltda., com CNPJ em emissão desde 25/09/2026. São duas marcas:
+- **Empresa:** Sypher Way & Umbra Ltda., CNPJ 69.341.042/0001-92 (atividades desde 25/09/2026). São duas marcas:
   - Umbra: software, IA, segurança, sites e sistemas (`umbraa.dev`);
   - SypherWay: posicionamento digital (`sypherway.com.br`).
