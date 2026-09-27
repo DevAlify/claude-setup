@@ -6,4 +6,5 @@
 - [Site da Sypher Way](sypherway-site.md) — repo DevAlify/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
 - [Linear: workspace certo](linear-workspace-certo.md) — usar o workspace umbraa (times Umbraa e Sypher); hyperionint é o errado.
 - [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível nos sites: mostrar a ideia/antes-depois e esperar o ok.
+- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo DevAlify/claude-config; mudou regra/skill/memória → push e avisar para dar pull na VM.
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
