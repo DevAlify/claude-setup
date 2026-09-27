@@ -1,4 +1,4 @@
-- [GitHub account is DevAlify](github-account-devalify.md) — gh CLI was still authed to the dead ge-alify account; check before any push.
+- [GitHub account is DevAlify](github-account-devalify.md) — única conta logada; conferir gh auth status antes de qualquer push.
 - [Empresa Umbra](umbra-empresa.md) — Sypher Way & Umbra Ltda. (CNPJ 69.341.042/0001-92, 3 sócios-adm); marcas Umbra (umbraa.dev) e SypherWay; MEI antigo; sem revisor jurídico.
 - [Escala internacional de produto](umbra-escala-internacional.md) — vender software fora do BR afeta backend e dados, não o site.
 - [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
