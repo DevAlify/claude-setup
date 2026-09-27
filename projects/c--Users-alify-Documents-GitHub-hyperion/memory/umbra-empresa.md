@@ -1,0 +1,75 @@
+---
+name: umbra-empresa
+description: "Alify's company is Umbra (razão social) / \"umbraa\" (domain + Instagram) — integrated AI, apps, security, web and websystems house, bilingual BR+global, MRR-first"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 96832b1e-4314-4cfc-aa23-ba69166b802b
+  modified: 2026-09-26T06:08:22.699Z
+---
+
+A empresa do Alify chama-se **Umbra** — é a **razão social**, com um "a" só.
+**Domínio e Instagram usam "umbraa"** (dois "a" no final), porque "umbra" está
+praticamente tomado (decidido 2026-09-22). `umbra.io` e `umbra.co` estão
+registrados por terceiros; `umbraa.com` também (GoDaddy, expira 2026-10-10).
+
+**Domínios comprados em 2026-09-22:** `umbraa.dev` (Cloudflare, principal) e
+`umbraa.com.br` (Registro.br, redireciona para `/pt`). Orçamento do fundador é
+apertado (teto de ~R$ 200 para domínios) — `.io` ficou fora pela renovação de US$ 50.
+Atenção: RDAP via rdap.org devolve 404 para `.io`/`.co` mesmo registrados — usar
+WHOIS com controle. Foi assim que errei antes.
+
+**Empresa nova (contrato social de 25/09/2026, lido em Downloads/CONTRATO_SPB2650234967_ASSINADO.pdf):**
+**SYPHER WAY & UMBRA LIMITADA**, com nome fantasia "SYPHER WAY | UMBRA", EPP (LC 123), sede em São Paulo/SP.
+Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores e **qualquer um assina sozinho**:
+Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
+encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
+consultoria em publicidade. **Segurança/pentest não aparece explícito**: perguntar ao contador. O CNPJ está em
+emissão: falta a assinatura do Gustavo. Contador contratado. Quando o CNPJ sair, trocar:
+- o controlador nas páginas de privacidade dos dois sites (hoje o MEI);
+- a parte nas minutas de contrato;
+- a titularidade dos domínios e contas;
+- a conta de pagamento (Asaas).
+
+O cartão da empresa vai pagar as renovações (umbraa.dev está sem auto-renovação à espera dele).
+Não guardar CPF nem endereço dos sócios aqui.
+
+**Entidade antiga (MEI):** `62.437.273 ALIFY ALVES LOPES DA SILVA`, CNPJ
+62.437.273/0001-55, CNAE único 9511-8/00 (reparo de computadores) — não cobre as
+linhas da Umbra; empresa nova com razão social Umbra virá depois. Contratos e notas
+antes disso: contador. **Sem advogado nem revisor jurídico** (o primo ainda não é
+formado); o agente `.claude/agents/legal.md` faz a pesquisa, e o que tem exposição
+criminal (termo de pentest) exige advogado com OAB.
+
+**Fusão com a SypherWay (informada em 2026-09-24):** SypherWay = posicionamento digital;
+Umbra = a parte pesada de software (sites, aplicações web/sistemas, agentes de IA).
+**Serão dois sites.** Domínio: `sypherway.com.br` (Registro.br; em 25/09 zona criada no Cloudflare mas NS ainda no Registro.br; e-mail @sypherway pausado pelo fundador em 25/09, sem Workspace). Em aberto: se ela tem CNPJ próprio (muda o
+controlador na página de privacidade dela) e como as duas marcas se apresentam juntas.
+
+**Sócios (26/09):** Alify (tecnologia, produto, visão de negócio), **Gustavo** (marketing) e
+**Paulo** (social media e um pouco de tecnologia). Três pessoas, "meio atoladas" — por isso a
+aposta em agentes de IA internos (UMB-6) e no backoffice (UMB-16).
+
+Repo: `DevAlify/umbra-web` (privado) — é o **site institucional** (front) só.
+**Não renomear o repo nem o nome técnico** "umbra" em código/docs: só o que é
+domínio (URLs, e-mails, SITE_URL) muda para "umbraa".
+
+É **uma empresa só, integrada** — IA, Apps, Segurança (incluindo pentest, bug
+bounty gerenciado e AI red teaming), Web e WebSystems. Mercado **bilíngue desde
+o dia 1**: Brasil e exterior. Modelo de negócio orientado a **MRR** (assinaturas),
+não a projeto avulso.
+
+Nomes já descartados e por quê — não sugerir de novo:
+- **Hyperion Intelligence**: colide com Oracle Hyperion; "Intelligence" subvende craft.
+- **Apsis**: `apsis.com.br` é da APSIS Consultoria Empresarial (valuation, BR).
+- **Umbral**: no Espiritismo kardecista brasileiro é a zona astral de sofrimento
+  de "Nosso Lar". Alify é espírita. Termo culturalmente pesado no mercado BR.
+
+**Why:** decisões de marca já custaram uma sessão inteira de pesquisa; re-abrir
+sem motivo desperdiça tempo e o contexto cultural do "Umbral" não é óbvio.
+
+**How to apply:** "Umbra" em copy, package names e docs; "umbraa" só em domínio,
+e-mail e redes. Ao sugerir nomes para qualquer coisa, checar contexto cultural BR.
+
+Decisões completas em `docs/produto-v1.md` e `docs/decisoes/` do repo.
+Related: [[github-account-devalify]], [[umbra-escala-internacional]], [[pago-avisar-antes]]

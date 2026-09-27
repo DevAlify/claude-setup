@@ -1,0 +1,17 @@
+# Whitelist: só o setup vai para o git. Credenciais, sessões e caches ficam de fora.
+/*
+!/.gitignore
+!/README.md
+!/CLAUDE.md
+!/settings.json
+!/agents/
+!/skills/
+/skills/synced/
+/skills/.trash/
+*.bak
+!/projects/
+/projects/*
+!/projects/c--Users-alify-Documents-GitHub/
+!/projects/c--Users-alify-Documents-GitHub-hyperion/
+/projects/*/*
+!/projects/*/memory/

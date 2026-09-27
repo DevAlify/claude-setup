@@ -1,0 +1,2 @@
+- [Recolocação 2026-09](recolocacao-2026-09.md) — desligado da GE em 09/2026; ge-finance apagado; gh logado na conta corporativa ge-alify; CVs/manuais em Carreira/Recolocacao_2026-09
+- [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto

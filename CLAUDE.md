@@ -1,0 +1,35 @@
+# graphify
+- **graphify** (`~/.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+
+# Como trabalhamos (Alify, Umbra e SypherWay)
+
+Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no tempo certo, sem retrabalho e sem quebrar nada, fiel ou melhor do que o que foi aprovado.
+
+## Processo e escopo
+- **Processo: superpowers.** Funcionalidade nova ou mudança em vários arquivos segue brainstorming → spec aprovada → writing-plans → subagent-driven-development → verification-before-completion. Bug passa por systematic-debugging antes de qualquer mudança. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto.
+- **Escopo: ponytail.** Plano e código do tamanho mínimo que resolve. Se o conflito é sobre *quanto* construir, vale o ponytail; se é sobre *como* seguir, vale o superpowers.
+- **Testes:** TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug. No resto, um teste só por lógica não trivial.
+
+## Time de agentes (padrão no desenvolvimento)
+- Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido.
+- O modelo segue o nível da tarefa:
+  - `haiku`: busca e tarefa mecânica;
+  - `sonnet`: implementar tarefa bem especificada e revisar;
+  - `opus`: arquitetura, revisão final e depuração difícil.
+- Revisor nunca abaixo de `sonnet`: um revisor barato já inventou número de linha.
+- Especialista próprio (`.claude/agents/`) só quando um trabalho recorrente pedir conhecimento nosso, como o agente `legal` do umbra-web.
+
+## Front-end
+- Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.
+- Usar as skills de design instaladas: design-taste-frontend, high-end-visual-design, impeccable e redesign-existing-projects.
+
+## Regras da casa
+- **Nada pago sem aviso:** o padrão é grátis. Se precisar de algo pago, trazer o preço e uma alternativa grátis, e esperar a aprovação.
+- **Segredos** nunca vão para o chat, o repositório ou um log. Ficam no servidor ou no gerenciador de segredos.
+- **GitHub:** conta `DevAlify`. Conferir `gh auth status` antes de qualquer push.
+- **Linear:** workspace `umbraa`, times Umbraa e Sypher. O `hyperionint` é o errado.
+- **Landing pages captam leads:** texto jurídico (privacidade, termos) fica só na página dedicada, nunca espalhado pelas páginas de venda.
+- **Empresa:** Sypher Way & Umbra Ltda., com CNPJ em emissão desde 25/09/2026. São duas marcas:
+  - Umbra: software, IA, segurança, sites e sistemas (`umbraa.dev`);
+  - SypherWay: posicionamento digital (`sypherway.com.br`).

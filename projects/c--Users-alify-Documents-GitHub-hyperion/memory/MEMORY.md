@@ -1,0 +1,9 @@
+- [GitHub account is DevAlify](github-account-devalify.md) — gh CLI was still authed to the dead ge-alify account; check before any push.
+- [Empresa Umbra](umbra-empresa.md) — Sypher Way & Umbra Ltda. (CNPJ em emissão, 3 sócios-adm); marcas Umbra (umbraa.dev) e SypherWay; MEI antigo; sem revisor jurídico.
+- [Escala internacional de produto](umbra-escala-internacional.md) — vender software fora do BR afeta backend e dados, não o site.
+- [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
+- [Infra Umbra](umbra-infra.md) — SITES NO AR (25/09): Hostinger KVM 4 + Coolify self-hosted + Cloudflare Tunnel; o que falta está no arquivo.
+- [Site da Sypher Way](sypherway-site.md) — repo DevAlify/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
+- [Linear: workspace certo](linear-workspace-certo.md) — usar o workspace umbraa (times Umbraa e Sypher); hyperionint é o errado.
+- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível nos sites: mostrar a ideia/antes-depois e esperar o ok.
+- [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
