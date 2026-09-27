@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 96832b1e-4314-4cfc-aa23-ba69166b802b
-  modified: 2026-09-27T02:03:35.358Z
+  modified: 2026-09-27T06:30:28.556Z
 ---
 
 - **Decisão (ADR 0003, 24/09/2026):** Hostinger VPS **KVM 4** (4 vCPU, 16 GB, 200 GB;
@@ -97,10 +97,21 @@ metadata:
   auto mode bloqueou duas vezes ("Production Deploy" / "Modify Shared Resources"), então o Alify roda, ou libera a
   permissão.
 - **O agente global** `~/.claude/agents/tech-lead.md` (opus) faz a revisão final dos PRs.
-- **Monitor (UMB-15, 26/09):** código pronto e revisado em `Documents/GitHub/monitor` (local, sem remoto). É um
-  Cloudflare Worker com cron a cada minuto e D1 `umbra-monitor`. O alerta vai de `site@` para `contato@`, pela chave
-  da Resend do site. **Falta o deploy**, que roda na VPS com `deploy.sh` (os comandos estão no UMB-15) e espera a
-  aprovação do Alify.
+- **Monitor NO AR (UMB-15, 27/09):**
+  - Worker `umbra-monitor`, com cron a cada minuto, D1 `umbra-monitor` e o código em `Documents/GitHub/monitor`
+    (cópia em `/root/monitor` na VPS).
+  - Para o cron funcionar, foi preciso criar o subdomínio `umbraa.workers.dev` na conta. O Worker fica com
+    `workers_dev = false`.
+  - **Quando o Alify perguntar pelo monitor, consultar assim, na VPS** (token sempre pelo ambiente, nunca na linha de
+    comando):
+    ```
+    cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)" CLOUDFLARE_ACCOUNT_ID=791ff0612e898c7e937f300dee23b737 && docker run --rm --network bridge -v "$PWD":/app -w /app -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID node:24-alpine ./node_modules/.bin/wrangler d1 execute umbra-monitor --remote --config=wrangler.deploy.toml --json --command "SELECT ..."
+    ```
+    Tabelas: `checks(site, ts, ok, status, ms)` e `state(site, fails, down)`.
+  - Para redeploy: `git archive` para a VPS e `bash deploy.sh`.
+  - O painel dev-ops com tela é o card UMB-25.
+- **Outra frente (27/09):** uma sessão na VM Linux planeja um **ERP piloto pequeno** que estão vendendo a alguns
+  clientes. O escopo foi fechado lá; não é assunto desta sessão.
 - **Outros PRs abertos:** `umbra-web#22` (o `docs/pendencias.md` atualizado), para o Alify revisar.
 - **DNSSEC do `umbraa.dev`:** ainda sem DS em 26/09 à noite, mais de 24 h depois de ligado. Se passar de 2 dias,
   conferir no painel do Cloudflare Registrar.
