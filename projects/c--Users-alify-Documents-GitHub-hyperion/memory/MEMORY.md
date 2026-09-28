@@ -9,3 +9,4 @@
 - [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo DevAlify/claude-config; mudou regra/skill/memória → push e avisar para dar pull na VM.
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
+- [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
