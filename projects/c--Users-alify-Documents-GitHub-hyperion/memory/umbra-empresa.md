@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 96832b1e-4314-4cfc-aa23-ba69166b802b
-  modified: 2026-09-26T06:08:22.699Z
+  modified: 2026-09-28T05:17:00.564Z
 ---
 
 A empresa do Alify chama-se **Umbra** — é a **razão social**, com um "a" só.
@@ -47,7 +47,8 @@ Umbra = a parte pesada de software (sites, aplicações web/sistemas, agentes de
 controlador na página de privacidade dela) e como as duas marcas se apresentam juntas.
 
 **Sócios (26/09):** Alify (tecnologia, produto, visão de negócio), **Gustavo** (marketing) e
-**Paulo** (social media e um pouco de tecnologia). Três pessoas, "meio atoladas" — por isso a
+**Paulo** (social media e um pouco de tecnologia). E-mails do Workspace (informados em 28/09):
+`gustavo@umbraa.dev` e `paulo@umbraa.dev` — são os logins deles no backoffice. Três pessoas, "meio atoladas" — por isso a
 aposta em agentes de IA internos (UMB-6) e no backoffice (UMB-16).
 
 Repo: `DevAlify/umbra-web` (privado) — é o **site institucional** (front) só.
