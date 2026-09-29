@@ -10,3 +10,4 @@
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
 - [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
+- [Design system, brand kit e arquitetura](umbra-design-arquitetura.md) — repos su-design-system, su-brandkit e architecture-design; atualizar a arquitetura sempre com os 2 artefatos.
