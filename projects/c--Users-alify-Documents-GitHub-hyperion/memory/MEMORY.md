@@ -11,3 +11,4 @@
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
 - [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
 - [Design system, brand kit e arquitetura](umbra-design-arquitetura.md) — repos su-design-system, su-brandkit e architecture-design; atualizar a arquitetura sempre com os 2 artefatos.
+- [Docs, devops e armazenamento](backoffice-docs-devops-storage.md) — docs = área do backoffice (docs.umbraa.dev); devops vira seção; arquivos na VPS; backup VPS+Drive, sem R2.
