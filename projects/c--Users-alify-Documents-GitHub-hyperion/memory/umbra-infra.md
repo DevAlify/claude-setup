@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 96832b1e-4314-4cfc-aa23-ba69166b802b
-  modified: 2026-09-27T06:30:28.556Z
+  modified: 2026-09-29T22:48:41.123Z
 ---
 
 - **Decisão (ADR 0003, 24/09/2026):** Hostinger VPS **KVM 4** (4 vCPU, 16 GB, 200 GB;
@@ -127,3 +127,12 @@ Related: [[umbra-empresa]], [[pago-avisar-antes]], [[sypherway-site]]
   - Access: equipe `morning-tooth-fb95`, app "Painel dev-ops" em `painel.umbraa.dev` (OTP por e-mail; libera alify.lopes@gmail.com e @umbraa.dev). O painel está NO AR.
   - A API do Coolify fica sem allowed_ips: o gateway do Docker quebraria os scripts.
   - Pendente: DNSSEC do umbraa.dev (os passos estão no UMB-26).
+- **Backoffice Fase 1B NO AR (29/09/2026, PR DevAlify/backoffice#2):**
+  - Login próprio com Google (ADR 0005), cliente OAuth Interno; credenciais em `/root/.coolify/backoffice-google-oauth` (linha 1 = ID, linha 2 = secret). O Alify testou: login OK.
+  - A aplicação do Access do backoffice foi removida, e `ACCESS_*` saiu do Coolify. O Access segue só no `painel.umbraa.dev`.
+  - Rate limit: a única regra grátis da zona `umbraa.dev` agora cobre `/api/contact` (POST) **e** `starts_with(path, "/api/auth/")`, com 5 requisições a cada 10 s por IP.
+  - Variáveis no Coolify (app `mzojpmamcevmnhiykiso4san`): `GOOGLE_*`, `APP_URL`, `RESEND_API_KEY` e `DIGEST_FROM`.
+  - Scripts em `/root/.coolify/`: `backoffice-part3.py` (variáveis), `backoffice-ratelimit.py` e `backoffice-access-off.py`.
+  - Worker: sincronização a cada hora; às 07:00 avisa das tarefas e apaga as sessões vencidas; às 08:00, de segunda a sexta, envia o resumo pela Resend.
+  - Pendente do Alify: reclassificar status e origem das contas que vieram da 1A. Todas ficaram `lead`/`other`, o que infla o Painel.
+  - Arquitetura atualizada no repo `DevAlify/architecture-design` e no artefato, conforme [[umbra-design-arquitetura]].
