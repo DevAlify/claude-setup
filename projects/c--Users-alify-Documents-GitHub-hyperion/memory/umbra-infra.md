@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 96832b1e-4314-4cfc-aa23-ba69166b802b
-  modified: 2026-09-29T22:48:41.123Z
+  modified: 2026-09-30T07:20:04.642Z
 ---
 
 - **Decisão (ADR 0003, 24/09/2026):** Hostinger VPS **KVM 4** (4 vCPU, 16 GB, 200 GB;
@@ -136,3 +136,16 @@ Related: [[umbra-empresa]], [[pago-avisar-antes]], [[sypherway-site]]
   - Worker: sincronização a cada hora; às 07:00 avisa das tarefas e apaga as sessões vencidas; às 08:00, de segunda a sexta, envia o resumo pela Resend.
   - Pendente do Alify: reclassificar status e origem das contas que vieram da 1A. Todas ficaram `lead`/`other`, o que infla o Painel.
   - Arquitetura atualizada no repo `DevAlify/architecture-design` e no artefato, conforme [[umbra-design-arquitetura]].
+- **Fase 1C NO AR em 30/09 (backoffice#3): DevOps e Docs.**
+  - Coleta do host: `/usr/local/sbin/umbra-ops-collect`, pelo cron `/etc/cron.d/umbra-ops` a cada 5 min. Os logins SSH vêm do journal, porque o Ubuntu 26.04 não tem `last`.
+  - Backup: `pg-backup` (cópia em `ops/host/` no repo) chama `umbra-ops-backup-mark`. O resultado fica em `/var/lib/umbra-ops`, que o worker monta como `/ops:ro`.
+  - Arquivos do Docs: `/data/backoffice-files`, dono 1001, montado em `/files` no app.
+  - Segredos em `/root/.coolify/`:
+    - `coolify-readonly-token`: token id 4, só leitura;
+    - `github-webhook-docs-secret`;
+    - `backoffice-github-token`: fine-grained, **vence em 1 ano**; hoje lê só os repos públicos, falta o Alify incluir `architecture-design` e `backoffice`.
+  - Scripts: `backoffice-part4.py` (variáveis de ambiente), `backoffice-redirects.py`, `painel-off.py`.
+  - Redirecionamentos 301 de `docs.umbraa.dev` e `devops.umbraa.dev` para o backoffice, em Single Redirects, junto com a regra www→apex.
+  - `painel.umbraa.dev` desativado (custom domain do Worker, Access e DNS). O cron do `umbra-monitor` continua.
+  - O token da Cloudflare do backoffice (id …6289) ainda está sem Zone/DNS/Analytics Read.
+  - Coolify, app em compose: variável nova só vale depois de **redeploy** (`POST /deploy`); o `/restart` não aplica.
