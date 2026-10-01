@@ -32,7 +32,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.
 - Usar as skills de design instaladas: design-taste-frontend, high-end-visual-design, impeccable e redesign-existing-projects.
 - Componentes: shadcn mais o registry do 21st.dev antes de construir do zero.
-- Referência ou site atual de cliente: `getdesign` extrai o `design.md` (cores, tipografia, componentes) antes do mockup. Serve para entender a identidade, não para copiar site de terceiros.
+- Referência ou site atual de cliente: `getdesign` extrai o `design.md` (cores, tipografia, componentes) antes do mockup. Serve para entender a identidade, não para copiar site de terceiros. Sem site do cliente, extrair de 2 ou 3 grandes referências de design do segmento.
 - Revisão de front: `web-design-guidelines` (checklist da Vercel: acessibilidade, foco, formulários, estados) junto com o impeccable.
 - `getdesign` e `web-design-guidelines` precisam de internet: rodam no Claude, não no Codex.
 
