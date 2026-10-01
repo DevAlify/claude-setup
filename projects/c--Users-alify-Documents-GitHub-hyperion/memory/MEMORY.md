@@ -16,4 +16,5 @@
 - [Codex: modelos e créditos](codex-modelos-e-creditos.md) — Astra≈Fable, Sol carro-chefe, Luna ~20x mais barato; local e nuvem no mesmo pote → Codex local.
 - [Fonte oficial primeiro](feedback-fonte-oficial-primeiro.md) — preço/limite: doc oficial antes, terceiros depois.
 - [Linear sempre atualizado](feedback-linear-manter-atualizado.md) — Linear é a fila dos agentes; Claude mantém em dia.
+- [Executar plano por subagentes](feedback-execucao-por-subagentes.md) — sempre subagent-driven + revisor; não perguntar inline.
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).

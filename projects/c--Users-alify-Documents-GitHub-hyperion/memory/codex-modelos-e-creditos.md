@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: e112c96a-2914-4bc0-b186-e17f23ffc2da
-  modified: 2026-10-01T04:36:15.396Z
+  modified: 2026-10-01T17:38:52.484Z
 ---
 
 Codex (conta do Alify, créditos que renovam): CLI `codex` 0.159 instalado via npm (01/10/2026); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
@@ -18,7 +18,7 @@ Local e nuvem **dividem o mesmo pote**, e tarefa na nuvem gasta mais. Por isso o
 
 O `config.toml` tinha `model_reasoning_effort = "high"` como padrão: era isso que comia as sessões no app.
 
-Delegar: `codex exec -m <modelo> -s <read-only|workspace-write> -C <dir> -o <arquivo-final> "<prompt>"`. Revisão: `codex exec review --base main`. Não existe mais `codex mcp-server`; há `codex remote-control` (daemon) e `codex queue`.
+Delegar: usar a skill `delegate` (`~/.claude/skills/delegate`): cartão → `node delegate.mjs run <card>` em background; a função no `roles.json` fixa modelo/esforço/agente; a ponte commita (a sandbox do Codex deixa o `.git` só leitura). Primeiro E2E real em 01/10/2026: Luna/low, 33 s, ~102k tokens de entrada (79k em cache), PR DevAlify/umbra-web#27. Não existe mais `codex mcp-server`; há `codex remote-control` (daemon) e `codex queue`.
 
 Créditos do ciclo vencem em 03/10/2026.
 
