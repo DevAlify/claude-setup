@@ -92,15 +92,22 @@ If any value is inferred rather than read from CSS, mark it `(inferred)`.
 
 ## 8. Responsive Behavior
 
-- `### Breakpoints` — table from `@media (min-width: …)` queries:
+- `### Breakpoints` — table from all responsive conditions, including `@media` min-width, max-width, range syntax, and `@container` queries:
 
 ```markdown
-| Name | Min width | Primary changes                      |
-| ---- | --------- | ------------------------------------ |
-| sm   | 640px     | single-col → 2-col card grid         |
-| md   | 768px     | nav: hamburger → horizontal          |
-| lg   | 1024px    | sidebar appears                      |
-| xl   | 1280px    | max-width container locks at 1200px  |
+| Name | Query | Direction | Primary changes |
+| ---- | ----- | --------- | --------------- |
+| md-up | `@media (min-width: 768px)` | up | nav: hamburger → horizontal |
+| sm-down | `@media (max-width: 640px)` | down | cards stack in one column |
+| tablet | `@media (400px <= width <= 700px)` | between | compact two-column layout |
+
+### Approach
+
+Declare mobile-first, desktop-first, or mixed, with evidence from the observed responsive conditions.
+
+### Container Queries
+
+List each container query with its component, condition, and change. Write `None observed` if there are no container queries.
 ```
 
 - `### Touch Targets` — minimum tappable size on mobile.
