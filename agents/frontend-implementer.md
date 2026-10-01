@@ -47,6 +47,7 @@ Derive do mockup, não invente:
 
 ## Retorno (sempre)
 - Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
+  (DONE_WITH_CONCERNS: entregue, mas com dúvida de correção ou escopo. NEEDS_CONTEXT: falta uma informação que só o orquestrador tem. BLOCKED: a decisão muda a spec ou a tarefa não tem como ser concluída.)
 - Resumo: o que mudou e por quê, em 2 linhas.
 - Arquivos: caminho e motivo.
 - Verificação: comando executado e saída real, mais o checklist de fidelidade ao mockup.

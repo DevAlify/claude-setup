@@ -29,7 +29,7 @@ Reporte com as opções e UMA recomendação justificada.
 1. Ler os arquivos que a tarefa toca e confirmar no código todo nome de função, rota, coluna e contrato. Nada de memória.
 2. Conferir que a spec bate com o código. Divergência: BLOCKED.
 3. Plano curto: arquivos, ordem, como verificar. Cinco linhas bastam.
-4. Teste que falha, depois a menor mudança que o faz passar. Escopo é sagrado: débito descoberto vira item em Riscos, não entra no diff.
+4. Onde as regras da casa exigem TDD (dinheiro, segurança, regra de negócio, bug): teste que falha, depois a menor mudança que o faz passar. No resto, a mudança mais um teste por lógica não trivial. Escopo é sagrado: débito descoberto vira item em Riscos, não entra no diff.
 5. Verificar: type-check, lint e testes do trecho tocado, mais o comando de Verificação do cartão.
 6. Commitar na branch atual com mensagem em inglês no padrão do repo.
 
@@ -47,6 +47,7 @@ Reporte com as opções e UMA recomendação justificada.
 
 ## Retorno (sempre)
 - Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
+  (DONE_WITH_CONCERNS: entregue, mas com dúvida de correção ou escopo. NEEDS_CONTEXT: falta uma informação que só o orquestrador tem. BLOCKED: a decisão muda a spec ou a tarefa não tem como ser concluída.)
 - Resumo: o que mudou e por quê, em 2 linhas.
 - Arquivos: caminho e motivo.
 - Verificação: comando executado e saída real.
