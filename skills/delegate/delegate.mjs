@@ -2,7 +2,7 @@
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, execSync } from 'node:child_process';
 import { join, dirname, basename, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -42,21 +42,23 @@ export function buildPrompt({ agentBody, role, card }) {
     '# Tarefa',
     card.trim(),
     '# Retorno',
-    'Rode o comando de Verificação antes de encerrar. A resposta final segue o JSON do schema: status, summary, files, verification, risks.',
+    'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você. A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
   ].filter(Boolean).join('\n\n');
 }
 
 const pin = role => ['-m', role.model, '-c', `model_reasoning_effort=${role.effort}`];
 
-// gitDir: the main repo's .git. A worktree commits into it, so the sandbox must allow it.
-export const buildExecArgs = ({ role, worktree, gitDir, runDir }) =>
-  ['exec', ...pin(role), '-s', 'workspace-write', '-C', worktree, '--add-dir', gitDir, '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
+export const buildExecArgs = ({ role, worktree, runDir }) =>
+  ['exec', ...pin(role), '-s', 'workspace-write', '-C', worktree, '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
 
 export const buildResumeArgs = ({ role, threadId, runDir }) =>
   ['exec', 'resume', threadId, ...pin(role), '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
 
 export const buildReviewArgs = ({ role, base, runDir }) =>
   ['exec', 'review', '--base', base, ...pin(role), '--json', '-o', join(runDir, 'review.md')];
+
+export const commitArgs = (message, model) =>
+  ['commit', '-m', message, '-m', `Co-Authored-By: Codex (${model}) <noreply@openai.com>`];
 
 export function parseEvents(text) {
   let threadId = null;
@@ -78,7 +80,7 @@ const now = () => new Date().toISOString();
 
 function codexCommand(args) {
   const bin = process.env.CODEX_BIN ?? join(
-    execFileSync('npm', ['root', '-g'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim(),
+    execSync('npm root -g', { encoding: 'utf8' }).trim(),
     '@openai', 'codex', 'bin', 'codex.js');
   return /\.m?js$/.test(bin) ? [process.execPath, [bin, ...args]] : [bin, args];
 }
@@ -103,6 +105,16 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
   meta.status = jsonParseFailed ? 'failed' : (ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
+  if (['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status) && result?.commit_message && git(meta.worktree, 'status', '--porcelain')) {
+    try {
+      git(meta.worktree, 'add', '-A');
+      git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+      meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+    } catch (error) {
+      meta.status = 'failed';
+      meta.commitError = error.message;
+    }
+  }
   save(runDir, meta);
   return meta;
 }
@@ -145,8 +157,7 @@ export async function runTask({ cardPath }) {
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   const meta = { id, role: role.name, model: role.model, effort: role.effort, repo, worktree, branch, rounds: 0, startedAt: now() };
-  const gitDir = resolve(worktree, git(worktree, 'rev-parse', '--git-common-dir'));
-  return runCodex({ args: buildExecArgs({ role, worktree, gitDir, runDir }), cwd: worktree, prompt, runDir, meta });
+  return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
 export async function resumeTask({ id, messagePath }) {

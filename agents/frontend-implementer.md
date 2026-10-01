@@ -37,7 +37,7 @@ Derive do mockup, não invente:
 4. Componente pequeno e burro: busca e derivação de dados ficam em hook ou seletor, fora do JSX. Passou de ~150 linhas, quebre.
 5. Estado do servidor vem da camada de dados que o projeto já usa. Nada de fetch novo dentro de componente.
 6. TDD na lógica não trivial (hooks, seletores, formatação). Visual se verifica comparando com o mockup.
-7. Verificar: build, lint, testes e o comando de Verificação do cartão. Commitar na branch atual em inglês.
+7. Verificar: build, lint, testes e o comando de Verificação do cartão. Commitar na branch atual em inglês (pelo Codex, não commite: devolva a mensagem em commit_message e a ponte commita).
 
 ## Padrões de código
 - Simplicidade e manutenção acima de esperteza. Escada do ponytail antes de código novo.

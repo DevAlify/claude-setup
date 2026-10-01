@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   resolveRole, cardField, validateCard, stripFrontmatter, buildPrompt,
-  buildExecArgs, buildResumeArgs, buildReviewArgs, parseEvents, SCHEMA,
+  buildExecArgs, buildResumeArgs, buildReviewArgs, commitArgs, parseEvents, SCHEMA,
 } from '../delegate.mjs';
 
 const CARD = `Issue: UMB-64 https://linear.app/umbraa/issue/UMB-64
@@ -46,15 +46,24 @@ test('buildPrompt puts agent, skills, card and return contract in order', () => 
   assert.match(prompt, /Use as skills: test-driven-development, verification-before-completion\./);
   assert.ok(prompt.indexOf('# Tarefa') < prompt.indexOf('Issue: UMB-64'));
   assert.match(prompt, /# Retorno/);
+  assert.match(prompt, /Não faça commit/);
 });
 
 test('exec args pin model, effort, workspace-write sandbox and schema', () => {
-  const args = buildExecArgs({ role: resolveRole('mechanical'), worktree: 'W', gitDir: 'G', runDir: 'R' });
+  const args = buildExecArgs({ role: resolveRole('mechanical'), worktree: 'W', runDir: 'R' });
   assert.deepEqual(args.slice(0, 7), ['exec', '-m', 'gpt-6-luna', '-c', 'model_reasoning_effort=low', '-s', 'workspace-write']);
-  assert.deepEqual(args.slice(7, 11), ['-C', 'W', '--add-dir', 'G']);
+  assert.deepEqual(args.slice(7, 9), ['-C', 'W']);
+  assert.ok(!args.includes('--add-dir'));
   assert.ok(args.includes(SCHEMA));
   assert.equal(args.at(-1), '-');
   assert.ok(!args.some(a => /danger/.test(a)));
+});
+
+test('commitArgs builds a one-line conventional commit with a Codex co-author trailer', () => {
+  assert.deepEqual(
+    commitArgs('chore: x', 'gpt-6-luna'),
+    ['commit', '-m', 'chore: x', '-m', 'Co-Authored-By: Codex (gpt-6-luna) <noreply@openai.com>'],
+  );
 });
 
 test('resume and review args reuse the role model and effort', () => {
@@ -101,6 +110,7 @@ function sandbox() {
   process.env.CODEX_BIN = join(TEST_DIR, 'fake-codex.mjs');
   delete process.env.FAKE_CODEX_FAIL;
   delete process.env.FAKE_CODEX_BAD_FINAL;
+  delete process.env.FAKE_CODEX_NO_CHANGE;
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
   return { base, repo, card, git };
@@ -118,6 +128,19 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   const runDir = join(process.env.AGENT_RUNS_DIR, meta.id);
   assert.match(readFileSync(join(runDir, 'prompt.md'), 'utf8'), /^AGENT BODY/);
   assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8')).status, 'DONE');
+  assert.ok(typeof meta.commit === 'string' && meta.commit.length > 0);
+  const subject = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
+  const body = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%b'], { encoding: 'utf8' });
+  assert.equal(subject, 'chore: fake change');
+  assert.match(body, /Co-Authored-By: Codex \(gpt-6\.1-sol\)/);
+});
+
+test('runTask does not commit when codex reports no change', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.equal(meta.commit, undefined);
 });
 
 test('runTask marks a usage-limit failure as rate_limited', async () => {

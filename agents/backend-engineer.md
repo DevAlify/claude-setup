@@ -31,7 +31,7 @@ Reporte com as opções e UMA recomendação justificada.
 3. Plano curto: arquivos, ordem, como verificar. Cinco linhas bastam.
 4. Onde as regras da casa exigem TDD (dinheiro, segurança, regra de negócio, bug): teste que falha, depois a menor mudança que o faz passar. No resto, a mudança mais um teste por lógica não trivial. Escopo é sagrado: débito descoberto vira item em Riscos, não entra no diff.
 5. Verificar: type-check, lint e testes do trecho tocado, mais o comando de Verificação do cartão.
-6. Commitar na branch atual com mensagem em inglês no padrão do repo.
+6. Commitar na branch atual com mensagem em inglês no padrão do repo. Quando rodar pelo Codex, não commite: devolva a mensagem em commit_message e a ponte commita.
 
 ## Barra de qualidade
 - Entrada validada na borda (handler ou controller), não no fundo do service.

@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "summary", "files", "verification", "risks"],
+  "required": ["status", "summary", "files", "verification", "risks", "commit_message"],
   "properties": {
     "status": { "type": "string", "enum": ["DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"] },
     "summary": { "type": "string" },
@@ -20,6 +20,7 @@
       "required": ["command", "output"],
       "properties": { "command": { "type": "string" }, "output": { "type": "string" } }
     },
-    "risks": { "type": "string" }
+    "risks": { "type": "string" },
+    "commit_message": { "type": "string" }
   }
 }
