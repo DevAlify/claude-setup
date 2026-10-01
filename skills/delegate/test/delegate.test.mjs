@@ -46,7 +46,7 @@ test('buildPrompt puts agent, skills, card and return contract in order', () => 
   assert.match(prompt, /Use as skills: test-driven-development, verification-before-completion\./);
   assert.ok(prompt.indexOf('# Tarefa') < prompt.indexOf('Issue: UMB-64'));
   assert.match(prompt, /# Retorno/);
-  assert.match(prompt, /Não faça commit/);
+  assert.match(prompt, /Não faça commit: a ponte commita por você depois que você terminar \(não diga que não houve commit\)\./);
 });
 
 test('exec args pin model, effort, workspace-write sandbox and schema', () => {
@@ -68,10 +68,16 @@ test('commitArgs builds a one-line conventional commit with a Codex co-author tr
 
 test('resume and review args reuse the role model and effort', () => {
   const role = resolveRole('review');
-  assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 7),
-    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium']);
+  assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 9),
+    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-c', 'sandbox_mode="workspace-write"']);
   assert.deepEqual(buildReviewArgs({ role, base: 'main', runDir: 'R' }).slice(0, 8),
     ['exec', 'review', '--base', 'main', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium']);
+});
+
+test('resume args pin the workspace-write sandbox right after the effort pin', () => {
+  const args = buildResumeArgs({ role: resolveRole('mechanical'), threadId: 'T', runDir: 'R' });
+  const effortIdx = args.indexOf('model_reasoning_effort=low');
+  assert.deepEqual(args.slice(effortIdx + 1, effortIdx + 3), ['-c', 'sandbox_mode="workspace-write"']);
 });
 
 test('parseEvents reads the thread id and sums usage across turns', () => {
@@ -84,10 +90,10 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
 });
 
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTask, resumeTask, reviewTask } from '../delegate.mjs';
 
@@ -99,9 +105,11 @@ function sandbox() {
   mkdirSync(repo);
   const git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' });
   git('init', '-b', 'main');
+  git('config', 'user.name', 't');
+  git('config', 'user.email', 't@t');
   writeFileSync(join(repo, 'README.md'), 'x');
   git('add', '.');
-  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init');
+  git('commit', '-m', 'init');
   const agents = join(base, 'agents');
   mkdirSync(agents);
   writeFileSync(join(agents, 'backend-engineer.md'), '---\nname: backend-engineer\ndescription: d\n---\nAGENT BODY');
@@ -112,6 +120,7 @@ function sandbox() {
   delete process.env.FAKE_CODEX_BAD_FINAL;
   delete process.env.FAKE_CODEX_NO_CHANGE;
   delete process.env.FAKE_CODEX_BREAK_GIT;
+  delete process.env.FAKE_CODEX_NO_MESSAGE;
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
   return { base, repo, card, git };
@@ -130,6 +139,7 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   assert.match(readFileSync(join(runDir, 'prompt.md'), 'utf8'), /^AGENT BODY/);
   assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8')).status, 'DONE');
   assert.ok(typeof meta.commit === 'string' && meta.commit.length > 0);
+  assert.ok(meta.changedFiles.some(f => f.endsWith('fake-change.txt')));
   const subject = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
   const body = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%b'], { encoding: 'utf8' });
   assert.equal(subject, 'chore: fake change');
@@ -150,6 +160,14 @@ test('runTask ends failed with a commitError when the worktree git is broken', a
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'failed');
   assert.ok(typeof meta.commitError === 'string' && meta.commitError.length > 0);
+});
+
+test('runTask fails with a commitError when codex reports DONE but leaves no commit_message with a dirty tree', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_NO_MESSAGE = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.commitError, 'empty commit_message with uncommitted changes');
 });
 
 test('resumeTask commits again when the retry leaves a new change', async () => {
@@ -192,6 +210,41 @@ test('reviewTask writes review.md and reports DONE', async () => {
   assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
 });
 
+test('reviewTask id gets the same 2-char random suffix as runTask ids, so same-millisecond dispatches do not collide', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const realNow = Date.now;
+  Date.now = () => 1700000000000; // freeze the clock: only a random suffix can tell the two ids apart
+  let meta1, meta2;
+  try {
+    [meta1, meta2] = await Promise.all([
+      reviewTask({ worktree, base: 'main' }),
+      reviewTask({ worktree, base: 'main' }),
+    ]);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.notEqual(meta1.id, meta2.id);
+});
+
+test('reviewTask reviews against origin/<base> when that ref exists in the worktree, else <base>', async () => {
+  const { base, card, git } = sandbox();
+  // No origin remote configured: falls back to the plain base.
+  const { worktree: worktreeNoOrigin } = await runTask({ cardPath: card });
+  const metaNoOrigin = await reviewTask({ worktree: worktreeNoOrigin, base: 'main' });
+  assert.equal(metaNoOrigin.base, 'main');
+
+  // Add an origin remote with a fetchable main: runTask's own baseRef fetch
+  // populates refs/remotes/origin/main, visible from the worktree it creates.
+  const originDir = join(base, 'origin.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', originDir], { stdio: 'pipe' });
+  git('remote', 'add', 'origin', originDir);
+  git('push', 'origin', 'main');
+  const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card });
+  const metaWithOrigin = await reviewTask({ worktree: worktreeWithOrigin, base: 'main' });
+  assert.equal(metaWithOrigin.base, 'origin/main');
+});
+
 test('runTask generates unique ids for concurrent runs on the same card', async () => {
   const { card, git } = sandbox();
   const meta1 = await runTask({ cardPath: card });
@@ -211,4 +264,25 @@ test('runTask with malformed final.json records status as failed', async () => {
   assert.equal(meta.status, 'failed');
   const savedMeta = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8'));
   assert.equal(savedMeta.status, 'failed');
+});
+
+test('runTask rejects and saves a failed meta.json with error.message when the codex binary cannot be spawned', async () => {
+  const { base, card } = sandbox();
+  process.env.CODEX_BIN = join(base, 'no-such-codex-binary');
+  await assert.rejects(runTask({ cardPath: card }));
+  const runsDir = process.env.AGENT_RUNS_DIR;
+  const [id] = readdirSync(runsDir);
+  const meta = JSON.parse(readFileSync(join(runsDir, id, 'meta.json'), 'utf8'));
+  assert.equal(meta.status, 'failed');
+  assert.match(meta.error, /ENOENT|no-such-codex-binary/);
+});
+
+test('CLI main guard runs through a symlinked module path (junction), not just a literal path match', () => {
+  const { card } = sandbox();
+  const linkBase = mkdtempSync(join(tmpdir(), 'delegate-link-'));
+  const junction = join(linkBase, 'delegate-link');
+  symlinkSync(resolve(TEST_DIR, '..'), junction, 'junction');
+  const stdout = execFileSync(process.execPath, [join(junction, 'delegate.mjs'), 'run', card], { encoding: 'utf8' });
+  const meta = JSON.parse(stdout);
+  assert.equal(meta.status, 'DONE');
 });

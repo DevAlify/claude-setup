@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Mirrors our Claude setup into Codex: the agents used by roles.json (md -> toml)
 // and the design skills Codex does not ship. Run again after any agent or skill change.
-import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, cpSync, realpathSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,6 @@ export function sync({ claudeHome = join(homedir(), '.claude'), codexHome = join
   return { agents, skills: SKILLS };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   console.log(JSON.stringify(sync(), null, 2));
 }

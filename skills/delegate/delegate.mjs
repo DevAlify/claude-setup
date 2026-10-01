@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { spawn, execFileSync, execSync } from 'node:child_process';
 import { join, dirname, basename, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -42,7 +42,7 @@ export function buildPrompt({ agentBody, role, card }) {
     '# Tarefa',
     card.trim(),
     '# Retorno',
-    'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você. A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
+    'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você depois que você terminar (não diga que não houve commit). A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
   ].filter(Boolean).join('\n\n');
 }
 
@@ -52,7 +52,7 @@ export const buildExecArgs = ({ role, worktree, runDir }) =>
   ['exec', ...pin(role), '-s', 'workspace-write', '-C', worktree, '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
 
 export const buildResumeArgs = ({ role, threadId, runDir }) =>
-  ['exec', 'resume', threadId, ...pin(role), '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
+  ['exec', 'resume', threadId, ...pin(role), '-c', 'sandbox_mode="workspace-write"', '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
 
 export const buildReviewArgs = ({ role, base, runDir }) =>
   ['exec', 'review', '--base', base, ...pin(role), '--json', '-o', join(runDir, 'review.md')];
@@ -89,6 +89,10 @@ function baseRef(repo, base) {
   try { git(repo, 'fetch', 'origin', base); return `origin/${base}`; } catch { return base; }
 }
 
+function reviewBaseRef(worktree, base) {
+  try { git(worktree, 'rev-parse', '--verify', `origin/${base}`); return `origin/${base}`; } catch { return base; }
+}
+
 function finish({ code, runDir, meta, stderr, finalFile }) {
   const { threadId, usage } = parseEvents(readFileSync(join(runDir, 'events.jsonl'), 'utf8'));
   const finalPath = join(runDir, finalFile);
@@ -105,16 +109,23 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
   meta.status = jsonParseFailed ? 'failed' : (ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
-  if (['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status) && result?.commit_message) {
-    try {
-      if (git(meta.worktree, 'status', '--porcelain')) {
-        git(meta.worktree, 'add', '-A');
-        git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
-        meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+  if (['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
+    if (result?.commit_message) {
+      try {
+        const status = git(meta.worktree, 'status', '--porcelain');
+        if (status) {
+          meta.changedFiles = status.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+          git(meta.worktree, 'add', '-A');
+          git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+          meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+        }
+      } catch (error) {
+        meta.status = 'failed';
+        meta.commitError = error.message;
       }
-    } catch (error) {
+    } else if (git(meta.worktree, 'status', '--porcelain')) {
       meta.status = 'failed';
-      meta.commitError = error.message;
+      meta.commitError = 'empty commit_message with uncommitted changes';
     }
   }
   save(runDir, meta);
@@ -126,7 +137,12 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
     const [cmd, argv] = codexCommand(args);
     const child = spawn(cmd, argv, { cwd });
     const out = [], err = [];
-    child.on('error', fail);
+    child.on('error', error => {
+      meta.status = 'failed';
+      meta.error = error.message;
+      save(runDir, meta);
+      fail(error);
+    });
     child.stdout.on('data', chunk => out.push(chunk));
     child.stderr.on('data', chunk => err.push(chunk));
     Object.assign(meta, { pid: child.pid, status: 'running' });
@@ -177,11 +193,12 @@ export async function resumeTask({ id, messagePath }) {
 export async function reviewTask({ worktree, base = 'main' }) {
   const role = resolveRole('review');
   const dir = resolve(worktree);
-  const id = `review-${basename(dir)}-${Date.now().toString(36)}`;
+  const resolvedBase = reviewBaseRef(dir, base);
+  const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base, rounds: 0, startedAt: now() };
-  return runCodex({ args: buildReviewArgs({ role, base, runDir }), cwd: dir, prompt: '', runDir, meta, finalFile: 'review.md' });
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
+  return runCodex({ args: buildReviewArgs({ role, base: resolvedBase, runDir }), cwd: dir, prompt: '', runDir, meta, finalFile: 'review.md' });
 }
 
 const commands = {
@@ -190,7 +207,7 @@ const commands = {
   review: ([worktree, base]) => reviewTask({ worktree, base }),
 };
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
     console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base]');
