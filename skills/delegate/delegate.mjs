@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { join, dirname, basename, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -66,4 +68,113 @@ export function parseEvents(text) {
     if (event.type === 'turn.completed') for (const key of Object.keys(usage)) usage[key] += event.usage?.[key] ?? 0;
   }
   return { threadId, usage };
+}
+
+const runsDir = () => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
+const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
+const now = () => new Date().toISOString();
+
+function codexCommand(args) {
+  const bin = process.env.CODEX_BIN ?? join(
+    execFileSync('npm', ['root', '-g'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim(),
+    '@openai', 'codex', 'bin', 'codex.js');
+  return /\.m?js$/.test(bin) ? [process.execPath, [bin, ...args]] : [bin, args];
+}
+
+function baseRef(repo, base) {
+  try { git(repo, 'fetch', 'origin', base); return `origin/${base}`; } catch { return base; }
+}
+
+function finish({ code, runDir, meta, stderr, finalFile }) {
+  const { threadId, usage } = parseEvents(readFileSync(join(runDir, 'events.jsonl'), 'utf8'));
+  const finalPath = join(runDir, finalFile);
+  const ok = code === 0 && existsSync(finalPath);
+  const result = ok && finalFile.endsWith('.json') ? JSON.parse(readFileSync(finalPath, 'utf8')) : null;
+  Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
+  meta.status = ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed');
+  save(runDir, meta);
+  return meta;
+}
+
+function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' }) {
+  return new Promise((done, fail) => {
+    const [cmd, argv] = codexCommand(args);
+    const child = spawn(cmd, argv, { cwd });
+    const out = [], err = [];
+    child.on('error', fail);
+    child.stdout.on('data', chunk => out.push(chunk));
+    child.stderr.on('data', chunk => err.push(chunk));
+    Object.assign(meta, { pid: child.pid, status: 'running' });
+    save(runDir, meta);
+    console.error(`started ${meta.id} pid=${child.pid} run=${runDir}`);
+    child.stdin.end(prompt, 'utf8');
+    child.on('close', code => {
+      appendFileSync(join(runDir, 'events.jsonl'), Buffer.concat(out));
+      const stderr = Buffer.concat(err).toString('utf8');
+      appendFileSync(join(runDir, 'stderr.txt'), stderr);
+      done(finish({ code, runDir, meta, stderr, finalFile }));
+    });
+  });
+}
+
+export async function runTask({ cardPath }) {
+  const card = validateCard(readFileSync(cardPath, 'utf8'));
+  const role = resolveRole(cardField(card, 'Função'));
+  const repo = resolve(cardField(card, 'Repositório'));
+  const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const id = `${issue}-${Date.now().toString(36)}`;
+  const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
+  if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
+  const branch = `agent/${id}`;
+  git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, cardField(card, 'Base') || 'main'));
+  const runDir = join(runsDir(), id);
+  mkdirSync(runDir, { recursive: true });
+  const agentBody = role.agent ? stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8')) : '';
+  const prompt = buildPrompt({ agentBody, role, card });
+  writeFileSync(join(runDir, 'card.md'), card);
+  writeFileSync(join(runDir, 'prompt.md'), prompt);
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, repo, worktree, branch, rounds: 0, startedAt: now() };
+  const gitDir = resolve(worktree, git(worktree, 'rev-parse', '--git-common-dir'));
+  return runCodex({ args: buildExecArgs({ role, worktree, gitDir, runDir }), cwd: worktree, prompt, runDir, meta });
+}
+
+export async function resumeTask({ id, messagePath }) {
+  const runDir = join(runsDir(), id);
+  const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+  if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
+  if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
+  const role = resolveRole(meta.role);
+  meta.rounds += 1;
+  rmSync(join(runDir, 'final.json'), { force: true });
+  const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
+  return runCodex({ args, cwd: meta.worktree, prompt: readFileSync(messagePath, 'utf8'), runDir, meta });
+}
+
+export async function reviewTask({ worktree, base = 'main' }) {
+  const role = resolveRole('review');
+  const dir = resolve(worktree);
+  const id = `review-${basename(dir)}-${Date.now().toString(36)}`;
+  const runDir = join(runsDir(), id);
+  mkdirSync(runDir, { recursive: true });
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base, rounds: 0, startedAt: now() };
+  return runCodex({ args: buildReviewArgs({ role, base, runDir }), cwd: dir, prompt: '', runDir, meta, finalFile: 'review.md' });
+}
+
+const commands = {
+  run: ([cardPath]) => runTask({ cardPath }),
+  resume: ([id, messagePath]) => resumeTask({ id, messagePath }),
+  review: ([worktree, base]) => reviewTask({ worktree, base }),
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [name, ...rest] = process.argv.slice(2);
+  if (!commands[name]) {
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base]');
+    process.exit(2);
+  }
+  commands[name](rest)
+    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited'].includes(meta.status) ? 1 : 0); })
+    .catch(error => { console.error(error.message); process.exit(2); });
 }

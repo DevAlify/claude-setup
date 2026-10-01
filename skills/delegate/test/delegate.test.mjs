@@ -74,3 +74,72 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
   ].join('\n');
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
 });
+
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runTask, resumeTask, reviewTask } from '../delegate.mjs';
+
+const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+
+function sandbox() {
+  const base = mkdtempSync(join(tmpdir(), 'delegate-'));
+  const repo = join(base, 'repo');
+  mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' });
+  git('init', '-b', 'main');
+  writeFileSync(join(repo, 'README.md'), 'x');
+  git('add', '.');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init');
+  const agents = join(base, 'agents');
+  mkdirSync(agents);
+  writeFileSync(join(agents, 'backend-engineer.md'), '---\nname: backend-engineer\ndescription: d\n---\nAGENT BODY');
+  process.env.AGENT_RUNS_DIR = join(base, 'runs');
+  process.env.AGENTS_DIR = agents;
+  process.env.CODEX_BIN = join(TEST_DIR, 'fake-codex.mjs');
+  delete process.env.FAKE_CODEX_FAIL;
+  const card = join(base, 'card.md');
+  writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
+  return { base, repo, card, git };
+}
+
+test('runTask creates the worktree, runs codex and records a DONE run', async () => {
+  const { repo, card, git } = sandbox();
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.equal(meta.model, 'gpt-6.1-sol');
+  assert.equal(meta.threadId, 'thread-123');
+  assert.equal(meta.usage.input_tokens, 10);
+  assert.ok(existsSync(meta.worktree));
+  assert.match(git('branch', '--list', meta.branch).toString(), /agent\/umb-64-/);
+  const runDir = join(process.env.AGENT_RUNS_DIR, meta.id);
+  assert.match(readFileSync(join(runDir, 'prompt.md'), 'utf8'), /^AGENT BODY/);
+  assert.deepEqual(JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8')).status, 'DONE');
+});
+
+test('runTask marks a usage-limit failure as rate_limited', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'rate_limited');
+});
+
+test('resumeTask counts rounds and stops at MAX_FIX_ROUNDS', async () => {
+  const { base, card } = sandbox();
+  const { id } = await runTask({ cardPath: card });
+  const msg = join(base, 'msg.md');
+  writeFileSync(msg, 'fix the test');
+  assert.equal((await resumeTask({ id, messagePath: msg })).rounds, 1);
+  assert.equal((await resumeTask({ id, messagePath: msg })).rounds, 2);
+  await assert.rejects(resumeTask({ id, messagePath: msg }), /max fix rounds \(2\)/);
+});
+
+test('reviewTask writes review.md and reports DONE', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const meta = await reviewTask({ worktree, base: 'main' });
+  assert.equal(meta.status, 'DONE');
+  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
+});
