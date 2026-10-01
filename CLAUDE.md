@@ -20,6 +20,13 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - Revisor nunca abaixo de `sonnet`: um revisor barato já inventou número de linha.
 - Especialista próprio (`.claude/agents/`) só quando um trabalho recorrente pedir conhecimento nosso, como o agente `legal` do umbra-web.
 
+## Multimodelo: Claude orquestra, Codex executa (automático, sem pedido)
+- Toda implementação de spec ou plano aprovado, e toda tarefa mecânica, vai para o Codex pela skill `delegate`. A função no `~/.claude/skills/delegate/roles.json` fixa modelo, esforço e agente: `mockup` = Astra, `frontend` e `backend` = Sol com `frontend-implementer` e `backend-engineer`, `mechanical` = Luna.
+- O Claude continua com brainstorming, spec, plano, decisões e Linear.
+- Revisão sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`.
+- Subagente Claude implementando só quando o Codex estiver sem limite (`rate_limited`), fora do ar ou quando a tarefa precisar de algo que só existe aqui (MCP, conectores).
+- Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes ou skills.
+
 ## Front-end
 - Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.
 - Usar as skills de design instaladas: design-taste-frontend, high-end-visual-design, impeccable e redesign-existing-projects.
