@@ -109,23 +109,21 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
   meta.status = jsonParseFailed ? 'failed' : (ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
-  if (['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
-    if (result?.commit_message) {
-      try {
-        const status = git(meta.worktree, 'status', '--porcelain');
-        if (status) {
-          meta.changedFiles = status.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-          git(meta.worktree, 'add', '-A');
-          git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
-          meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
-        }
-      } catch (error) {
+  if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
+    try {
+      const status = git(meta.worktree, 'status', '--porcelain');
+      if (status && result.commit_message) {
+        meta.changedFiles = status.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        git(meta.worktree, 'add', '-A');
+        git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+        meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+      } else if (status) {
         meta.status = 'failed';
-        meta.commitError = error.message;
+        meta.commitError = 'empty commit_message with uncommitted changes';
       }
-    } else if (git(meta.worktree, 'status', '--porcelain')) {
+    } catch (error) {
       meta.status = 'failed';
-      meta.commitError = 'empty commit_message with uncommitted changes';
+      meta.commitError = error.message;
     }
   }
   save(runDir, meta);
