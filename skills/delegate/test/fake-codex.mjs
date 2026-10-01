@@ -11,5 +11,5 @@ if (process.env.FAKE_CODEX_FAIL) {
 console.log(JSON.stringify({ type: 'thread.started', thread_id: 'thread-123' }));
 console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 } }));
 writeFileSync(out, out.endsWith('.json')
-  ? JSON.stringify({ status: 'DONE', summary: `prompt had ${prompt.length} chars`, files: [], verification: { command: 'true', output: '' }, risks: 'none' })
+  ? (process.env.FAKE_CODEX_BAD_FINAL ? 'not json' : JSON.stringify({ status: 'DONE', summary: `prompt had ${prompt.length} chars`, files: [], verification: { command: 'true', output: '' }, risks: 'none' }))
   : 'no findings');

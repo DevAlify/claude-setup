@@ -100,6 +100,7 @@ function sandbox() {
   process.env.AGENTS_DIR = agents;
   process.env.CODEX_BIN = join(TEST_DIR, 'fake-codex.mjs');
   delete process.env.FAKE_CODEX_FAIL;
+  delete process.env.FAKE_CODEX_BAD_FINAL;
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
   return { base, repo, card, git };
@@ -142,4 +143,25 @@ test('reviewTask writes review.md and reports DONE', async () => {
   const meta = await reviewTask({ worktree, base: 'main' });
   assert.equal(meta.status, 'DONE');
   assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
+});
+
+test('runTask generates unique ids for concurrent runs on the same card', async () => {
+  const { card, git } = sandbox();
+  const meta1 = await runTask({ cardPath: card });
+  const meta2 = await runTask({ cardPath: card });
+  assert.equal(meta1.status, 'DONE');
+  assert.equal(meta2.status, 'DONE');
+  assert.notEqual(meta1.id, meta2.id);
+  assert.notEqual(meta1.worktree, meta2.worktree);
+  assert.match(meta1.branch, /agent\/umb-64-/);
+  assert.match(meta2.branch, /agent\/umb-64-/);
+});
+
+test('runTask with malformed final.json records status as failed', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_BAD_FINAL = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  const savedMeta = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8'));
+  assert.equal(savedMeta.status, 'failed');
 });

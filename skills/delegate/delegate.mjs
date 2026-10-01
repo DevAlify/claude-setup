@@ -91,9 +91,18 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   const { threadId, usage } = parseEvents(readFileSync(join(runDir, 'events.jsonl'), 'utf8'));
   const finalPath = join(runDir, finalFile);
   const ok = code === 0 && existsSync(finalPath);
-  const result = ok && finalFile.endsWith('.json') ? JSON.parse(readFileSync(finalPath, 'utf8')) : null;
+  let result = null;
+  let jsonParseFailed = false;
+  if (ok && finalFile.endsWith('.json')) {
+    try {
+      result = JSON.parse(readFileSync(finalPath, 'utf8'));
+    } catch {
+      // Malformed JSON in final.json yields failed status
+      jsonParseFailed = true;
+    }
+  }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
-  meta.status = ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed');
+  meta.status = jsonParseFailed ? 'failed' : (ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
   save(runDir, meta);
   return meta;
 }
@@ -124,7 +133,7 @@ export async function runTask({ cardPath }) {
   const role = resolveRole(cardField(card, 'Função'));
   const repo = resolve(cardField(card, 'Repositório'));
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
-  const id = `${issue}-${Date.now().toString(36)}`;
+  const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
   if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
   const branch = `agent/${id}`;
