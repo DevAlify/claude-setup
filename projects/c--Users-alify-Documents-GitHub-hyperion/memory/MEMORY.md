@@ -17,4 +17,5 @@
 - [Fonte oficial primeiro](feedback-fonte-oficial-primeiro.md) — preço/limite: doc oficial antes, terceiros depois.
 - [Linear sempre atualizado](feedback-linear-manter-atualizado.md) — Linear é a fila dos agentes; Claude mantém em dia.
 - [Executar plano por subagentes](feedback-execucao-por-subagentes.md) — sempre subagent-driven + revisor; não perguntar inline.
+- [PRs empilhados miram a main](feedback-prs-empilhados.md) — trocar a base antes do merge; merge liberado após revisão cruzada aprovada.
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).
