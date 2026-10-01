@@ -24,12 +24,17 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - Toda implementação de spec ou plano aprovado, e toda tarefa mecânica, vai para o Codex pela skill `delegate`. A função no `~/.claude/skills/delegate/roles.json` fixa modelo, esforço e agente: `mockup` = Astra, `frontend` e `backend` = Sol com `frontend-implementer` e `backend-engineer`, `mechanical` = Luna.
 - O Claude continua com brainstorming, spec, plano, decisões e Linear.
 - Revisão sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`.
+- Merge: depois de abrir o PR e a revisão cruzada aprovar, o próprio Claude faz o merge. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
 - Subagente Claude implementando só quando o Codex estiver sem limite (`rate_limited`), fora do ar ou quando a tarefa precisar de algo que só existe aqui (MCP, conectores).
 - Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes ou skills.
 
 ## Front-end
 - Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.
 - Usar as skills de design instaladas: design-taste-frontend, high-end-visual-design, impeccable e redesign-existing-projects.
+- Componentes: shadcn mais o registry do 21st.dev antes de construir do zero.
+- Referência ou site atual de cliente: `getdesign` extrai o `design.md` (cores, tipografia, componentes) antes do mockup. Serve para entender a identidade, não para copiar site de terceiros.
+- Revisão de front: `web-design-guidelines` (checklist da Vercel: acessibilidade, foco, formulários, estados) junto com o impeccable.
+- `getdesign` e `web-design-guidelines` precisam de internet: rodam no Claude, não no Codex.
 
 ## Regras da casa
 - **Nada pago sem aviso:** o padrão é grátis. Se precisar de algo pago, trazer o preço e uma alternativa grátis, e esperar a aprovação.
