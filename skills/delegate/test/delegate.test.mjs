@@ -210,6 +210,28 @@ test('reviewTask writes review.md and reports DONE', async () => {
   assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
 });
 
+test('reviewTask on a dirty worktree stays DONE and makes no commit', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const head = () => execFileSync('git', ['-C', worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const before = head();
+  writeFileSync(join(worktree, 'untracked.txt'), 'dirty');
+  const meta = await reviewTask({ worktree, base: 'main' });
+  assert.equal(meta.status, 'DONE');
+  assert.equal(meta.commitError, undefined);
+  assert.equal(head(), before);
+  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
+});
+
+test('empty commit_message on a broken git ends failed without crashing', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_NO_MESSAGE = '1';
+  process.env.FAKE_CODEX_BREAK_GIT = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.ok(typeof meta.commitError === 'string' && meta.commitError.length > 0);
+});
+
 test('reviewTask id gets the same 2-char random suffix as runTask ids, so same-millisecond dispatches do not collide', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
