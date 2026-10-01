@@ -12,4 +12,8 @@
 - [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
 - [Design system, brand kit e arquitetura](umbra-design-arquitetura.md) — repos su-design-system, su-brandkit e architecture-design; atualizar a arquitetura sempre com os 2 artefatos.
 - [Docs, devops e armazenamento](backoffice-docs-devops-storage.md) — docs = área do backoffice (docs.umbraa.dev); devops vira seção; arquivos na VPS; backup VPS+Drive, sem R2.
+- [Front com bibliotecas de componentes](feedback-front-bibliotecas-componentes.md) — shadcn + 21st.dev em todo front; Magic MCP é pago.
+- [Codex: modelos e créditos](codex-modelos-e-creditos.md) — Astra≈Fable, Sol carro-chefe, Luna ~20x mais barato; local e nuvem no mesmo pote → Codex local.
+- [Fonte oficial primeiro](feedback-fonte-oficial-primeiro.md) — preço/limite: doc oficial antes, terceiros depois.
+- [Linear sempre atualizado](feedback-linear-manter-atualizado.md) — Linear é a fila dos agentes; Claude mantém em dia.
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).

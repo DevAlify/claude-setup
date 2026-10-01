@@ -1,0 +1,25 @@
+---
+name: codex-modelos-e-creditos
+description: "Modelos do Codex (Astra/Sol/Luna), custo oficial por modelo, local x nuvem e como delegar pelo CLI"
+metadata:
+  node_type: memory
+  type: reference
+  originSessionId: e112c96a-2914-4bc0-b186-e17f23ffc2da
+  modified: 2026-10-01T04:36:15.396Z
+---
+
+Codex (conta do Alify, créditos que renovam): CLI `codex` 0.159 instalado via npm (01/10/2026); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
+
+Modelos: **gpt-6-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.1-sol** = carro-chefe. **gpt-6-luna** = rápido/barato.
+
+Limites oficiais, Plus, mensagens locais por 5h (learn.chatgpt.com/docs/pricing, 01/10/2026): Astra 5-45, Sol 15-160, Luna 350-3.000. Luna custa ~20x menos que Sol por token (Sol 50/2,5/250 créditos por milhão de input/cached/output; Luna 2,5/0,25/12,5). Astra é escasso: só para mockup e decisão difícil.
+
+Local e nuvem **dividem o mesmo pote**, e tarefa na nuvem gasta mais. Por isso o Codex roda **local** e o Claude roda na nuvem dele (mesmo limite em qualquer lugar). Sites de terceiros diziam o contrário: errado.
+
+O `config.toml` tinha `model_reasoning_effort = "high"` como padrão: era isso que comia as sessões no app.
+
+Delegar: `codex exec -m <modelo> -s <read-only|workspace-write> -C <dir> -o <arquivo-final> "<prompt>"`. Revisão: `codex exec review --base main`. Não existe mais `codex mcp-server`; há `codex remote-control` (daemon) e `codex queue`.
+
+Créditos do ciclo vencem em 03/10/2026.
+
+Relacionado: [[pago-avisar-antes]], [[feedback-matar-processo-por-pid]], [[feedback-fonte-oficial-primeiro]].

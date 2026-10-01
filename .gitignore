@@ -6,6 +6,7 @@
 !/settings.json
 !/agents/
 !/skills/
+!/docs/
 /skills/synced/
 /skills/.trash/
 *.bak
