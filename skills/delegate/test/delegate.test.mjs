@@ -111,6 +111,7 @@ function sandbox() {
   delete process.env.FAKE_CODEX_FAIL;
   delete process.env.FAKE_CODEX_BAD_FINAL;
   delete process.env.FAKE_CODEX_NO_CHANGE;
+  delete process.env.FAKE_CODEX_BREAK_GIT;
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
   return { base, repo, card, git };
@@ -141,6 +142,29 @@ test('runTask does not commit when codex reports no change', async () => {
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'DONE');
   assert.equal(meta.commit, undefined);
+});
+
+test('runTask ends failed with a commitError when the worktree git is broken', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_BREAK_GIT = '1';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.ok(typeof meta.commitError === 'string' && meta.commitError.length > 0);
+});
+
+test('resumeTask commits again when the retry leaves a new change', async () => {
+  const { base, card } = sandbox();
+  const first = await runTask({ cardPath: card });
+  assert.ok(typeof first.commit === 'string' && first.commit.length > 0);
+  const msg = join(base, 'msg.md');
+  writeFileSync(msg, 'fix the test');
+  const second = await resumeTask({ id: first.id, messagePath: msg });
+  assert.equal(second.status, 'DONE');
+  assert.ok(typeof second.commit === 'string' && second.commit.length > 0);
+  assert.notEqual(second.commit, first.commit);
+  const subjects = execFileSync('git', ['-C', first.worktree, 'log', '--format=%s'], { encoding: 'utf8' })
+    .trim().split('\n').filter(s => s === 'chore: fake change');
+  assert.equal(subjects.length, 2);
 });
 
 test('runTask marks a usage-limit failure as rate_limited', async () => {
