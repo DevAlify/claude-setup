@@ -24,12 +24,9 @@ WHOIS com controle. Foi assim que errei antes.
 Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores e **qualquer um assina sozinho**:
 Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
 encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
-consultoria em publicidade. **Segurança/pentest não aparece explícito**: perguntar ao contador. **CNPJ
-69.341.042/0001-92** (informado em 26/09; dígitos conferidos; ainda fora das bases públicas). Contador contratado. Quando o CNPJ sair, trocar:
-- o controlador nas páginas de privacidade dos dois sites (hoje o MEI);
-- a parte nas minutas de contrato;
-- a titularidade dos domínios e contas;
-- a conta de pagamento (Asaas).
+consultoria em publicidade. Segurança/pentest não aparece explícito (pergunta ao contador: UMB-78). **CNPJ
+69.341.042/0001-92**, com atividades desde 25/09/2026. Contador contratado. A troca de controlador, contratos, domínios e
+contas para a Ltda. foi feita na UMB-22.
 
 O cartão da empresa vai pagar as renovações (umbraa.dev está sem auto-renovação à espera dele).
 Não guardar CPF nem endereço dos sócios aqui.

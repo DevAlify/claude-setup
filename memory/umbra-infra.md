@@ -1,0 +1,56 @@
+---
+name: umbra-infra
+description: Estado atual da infraestrutura da Umbra e da SypherWay — VPS Hostinger com Coolify self-hosted atrás do Cloudflare Tunnel, apps no ar, borda, e-mail, domínios, monitor e backoffice
+metadata:
+  type: project
+  modified: 2026-10-02
+---
+
+Estado em 02/10/2026. Pendências não ficam aqui: estão no Linear (workspace umbraa). Onde ficam segredos e scripts: [[umbra-infra-segredos]].
+
+**VPS:** Hostinger KVM 4, `srv2009963.hstgr.cloud`, IPv4 `2.25.248.100`, Ubuntu 26.04.1, 4 vCPU / 15 GiB / 193 GB. Veio em Boston, não no Brasil, e o plano real está a confirmar (UMB-74).
+- SSH só por chave e com algoritmos modernos. UFW libera só a 22, com regras ufw-docker em `after.rules` **e** `after6.rules` (sem a de IPv6 o Docker abre portas pelo IPv6).
+- Atualizações automáticas, fail2ban e Traefik 3.7.13.
+
+**Coolify 4.3.23 self-hosted** (o Coolify Cloud não é usado; o pagamento por engano foi reembolsado). O painel só abre por túnel SSH (portas 8000, 6001 e 6002), e o cadastro de usuários está desligado.
+- Apps: servidor `9chxyrslqp6d009ykwn2kuwv`; `umbra-web` = `zou49osjhoefwuktqjuvsbpz`; `sypherway-web` = `or7qgeovjm56nykqd70nmu1t`; backoffice (compose) = `mzojpmamcevmnhiykiso4san`.
+- Dockerfile na porta 3000, com domínios em `http://`: a Cloudflare faz o TLS, e `is_force_https_enabled=false` evita loop. O healthcheck é `/robots.txt` em `127.0.0.1` (com `localhost` a busybox tenta o ::1 e falha).
+- Deploy: push na `main` → webhook assinado em `hooks.umbraa.dev` → build. Cada repo tem deploy key somente leitura.
+- App em compose: variável nova só vale depois de um **redeploy** (`POST /deploy`); o `/restart` não aplica.
+- A API do Coolify fica sem `allowed_ips`, porque o gateway do Docker quebraria os scripts.
+
+**Cloudflare:**
+- Túnel `umbra-vps` (`deddc948-81a3-45d7-9aa1-f9bcc65c01c7`), com `cloudflared` 2026.9.3 fixado e `--network host`. Os sites vão para `localhost:80` (Traefik); `hooks.umbraa.dev` só aceita a rota do webhook, o resto é 404.
+- Na borda: www→apex, http→https, TLS 1.2 mínimo, CAA nas 3 zonas e DNSSEC.
+- Single Redirects: `docs.umbraa.dev` e `devops.umbraa.dev` vão para o backoffice.
+- Rate limit (a única regra grátis da zona): POST em `/api/contact` e `/api/auth/*`, 5 por 10 s por IP.
+- Cache de `/pt`, `/en` e `/es` por 5 min; `/` e a API ficam fora. Um deploy leva até 5 min para aparecer; para ver na hora, purgar o cache.
+- O Web Analytics é injetado na borda, e a CSP libera `static.cloudflareinsights.com`.
+- O token da API tem filtro de IP (só a VPS): chamar sempre com `curl -4`. Ele fica global por decisão do Alify; não reabrir.
+- Access: equipe `morning-tooth-fb95`. O `painel.umbraa.dev` foi desativado, e o devops agora vive no backoffice.
+
+**E-mail:** Google Workspace, com 1 conta paga e aliases grátis (`contato@`, `privacidade@`, `privacy@`, `security@`, `suporte@`). MX, SPF, DKIM (2048) e DMARC `p=none` publicados (subir para quarantine: UMB-73). O formulário envia pela Resend na região sa-east-1, com `CONTACT_TO=contato@umbraa.dev`.
+
+**Domínios:**
+- `umbraa.dev`: Cloudflare Registrar, vence 23/09/2027, **auto-renovação desligada**;
+- `umbraa.com.br`: Registro.br, vence 22/09/2027, faz 301 para `/pt`;
+- `sypherway.com.br`: Registro.br, vence 24/09/2028.
+
+**Monitor (UMB-15):** Worker `umbra-monitor` com cron por minuto e D1 `umbra-monitor` (tabelas `checks(site, ts, ok, status, ms)` e `state(site, fails, down)`). O código fica em `Documents/GitHub/monitor` e em `/root/monitor` na VPS; o redeploy é `git archive` para a VPS e `bash deploy.sh`. Para consultar, rodar na VPS, com o token pelo ambiente e nunca na linha de comando:
+```
+cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)" CLOUDFLARE_ACCOUNT_ID=791ff0612e898c7e937f300dee23b737 && docker run --rm --network bridge -v "$PWD":/app -w /app -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID node:24-alpine ./node_modules/.bin/wrangler d1 execute umbra-monitor --remote --config=wrangler.deploy.toml --json --command "SELECT ..."
+```
+
+**Backoffice no ar** (Fases 1B e 1C, DevAlify/backoffice):
+- Login próprio com Google (ADR 0005).
+- Worker: sincroniza a cada hora; às 07:00 avisa das tarefas e limpa as sessões vencidas; às 08:00 (seg–sex) manda o resumo pela Resend.
+- DevOps: o coletor `umbra-ops-collect` roda pelo cron a cada 5 min, e os logins SSH vêm do journal (o Ubuntu 26.04 não tem `last`). O resultado fica em `/var/lib/umbra-ops`, que o worker monta como `/ops:ro`.
+- Docs: os arquivos ficam em `/data/backoffice-files` (dono 1001), montado em `/files`.
+
+**Backup:** VPS + Google Drive, via rclone e criptografado (UMB-27), mais o snapshot semanal da Hostinger. Sem R2. Ver [[backoffice-docs-devops-storage]].
+
+**Clientes:** a infraestrutura fica na conta do cliente. AWS é o padrão da fase paga, e a Oracle paga é opção de custo. A conta Oracle grátis (tenancy `umbraa`) é só laboratório.
+
+**Auto mode:** o classificador bloqueia ações de produção ("Production Deploy", "Modify Shared Resources"). Nesse caso, o Alify roda o script ou libera a permissão.
+
+Related: [[umbra-empresa]], [[pago-avisar-antes]], [[sypherway-site]], [[umbra-design-arquitetura]]
