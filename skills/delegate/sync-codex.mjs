@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Mirrors our Claude setup into Codex: the agents used by roles.json (md -> toml)
-// and the design skills Codex does not ship. Run again after any agent or skill change.
+// and the skills Codex does not ship (design, humanizer, graphify). Run again after any agent or skill change.
 import { readFileSync, writeFileSync, mkdirSync, cpSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const SKILLS = ['design-taste-frontend', 'high-end-visual-design', 'redesign-existing-projects', 'humanizer'];
+export const SKILLS = ['design-taste-frontend', 'high-end-visual-design', 'redesign-existing-projects', 'humanizer', 'graphify'];
 
 export function parseAgent(md) {
   const match = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
