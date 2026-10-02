@@ -5,5 +5,5 @@
   "frontend":     { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "frontend-implementer", "skills": ["impeccable", "test-driven-development", "verification-before-completion"] },
   "backend":      { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "backend-engineer", "skills": ["test-driven-development", "verification-before-completion"] },
   "mechanical":   { "executor": "codex", "model": "gpt-6-luna",  "effort": "low",    "agent": null, "skills": ["ponytail"] },
-  "review":       { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": null, "skills": [] }
+  "review":       { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "cross-reviewer", "skills": [] }
 }

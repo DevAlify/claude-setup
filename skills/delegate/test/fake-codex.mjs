@@ -11,7 +11,10 @@ if (process.env.FAKE_CODEX_FAIL) {
 }
 console.log(JSON.stringify({ type: 'thread.started', thread_id: 'thread-123' }));
 console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 } }));
-if (out.endsWith('.json')) {
+writeFileSync(join(out, '..', 'received-prompt.txt'), prompt);
+if (out.endsWith('review.json')) {
+  writeFileSync(out, process.env.FAKE_CODEX_BAD_FINAL ? 'not json' : JSON.stringify({ verdict: process.env.FAKE_CODEX_VERDICT ?? 'APPROVE', summary: 'reviewed', findings: [] }));
+} else if (out.endsWith('.json')) {
   // Break the worktree's git repo so any later `git -C <worktree>` call fails,
   // simulating a broken sandbox for the commit-error test.
   if (process.env.FAKE_CODEX_BREAK_GIT) rmSync(join(process.cwd(), '.git'), { force: true });
