@@ -100,6 +100,7 @@ If any value is inferred rather than read from CSS, mark it `(inferred)`.
 | md-up | `@media (min-width: 768px)` | up | nav: hamburger → horizontal |
 | sm-down | `@media (max-width: 640px)` | down | cards stack in one column |
 | tablet | `@media (400px <= width <= 700px)` | between | compact two-column layout |
+```
 
 ### Approach
 
@@ -108,7 +109,6 @@ Declare mobile-first, desktop-first, or mixed, with evidence from the observed r
 ### Container Queries
 
 List each container query with its component, condition, and change. Write `None observed` if there are no container queries.
-```
 
 - `### Touch Targets` — minimum tappable size on mobile.
 - `### Collapsing Strategy` — how navigation and dense components collapse on narrow viewports.

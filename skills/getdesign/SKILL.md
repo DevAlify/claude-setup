@@ -5,7 +5,7 @@ description: Turn any public URL into a production-grade 9-section design.md spe
 
 # getdesign
 
-> Versão 2.0 local (Umbra): responsividade completa (min-width, max-width, range e container queries). Original: github.com/mohtashammurshid/getdesign.
+> Local version 2.0 (Umbra): complete responsive coverage (min-width, max-width, ranges, and container queries). Original: github.com/mohtashammurshid/getdesign.
 
 Generate a grounded, production-grade `design.md` for any public URL using the coding agent's own tools. This skill is the portable twin of the hosted [getdesign.app](https://getdesign.app) agent — same 9-section output, no sandbox required.
 
@@ -100,7 +100,7 @@ Produce an internal `DesignTokens` object with:
 - `radii`: named scale you can infer (`sm`, `md`, `lg`, `pill`).
 - `shadows`: each `box-shadow` you observed, with a role guess.
 - `borders`: widths and colors.
-  - `breakpoints`: every responsive condition exactly as written, including `min-width`, `max-width`, range syntax such as `(width >= 768px)` and `(400px <= width <= 700px)`, and `@container` conditions. Record the px value or range, direction (`up` for min-width, `down` for max-width, `between` for ranges), and affected selector or component. Infer the site's approach from the conditions: mobile-first (most conditions are min-width), desktop-first (most are max-width), or mixed.
+- `breakpoints`: every responsive condition exactly as written, including `min-width`, `max-width`, and range syntax such as `(width >= 768px)` and `(400px <= width <= 700px)`. Record the px value or range, direction (`up` for min-width, `down` for max-width, `between` for bounded ranges), and affected selector or component. List `@container` conditions separately with their component, condition, and change. Infer the site's approach from media queries: mobile-first when most conditions are min-width, desktop-first when most are max-width, or mixed when counts tie. Count each range query by its open edge: `width >= X` counts as min-width, `width <= X` counts as max-width, and a bounded range counts as mixed.
 
 If a CSS value has low frequency (< 2 occurrences) and no variable name, treat it as incidental and exclude it from the palette.
 
@@ -117,7 +117,7 @@ Key per-section reminders:
 - **Layout Principles** — spacing scale, grid / max-widths, whitespace philosophy, radius scale.
 - **Depth & Elevation** — named elevation levels with their shadow values and a 1-sentence philosophy.
 - **Interaction & Motion** — hover states, focus states, transition durations/easings you observed or can infer. Mark inferences explicitly.
-- **Responsive Behavior** — state the site's approach, list breakpoint conditions in both directions, and put container queries in their own list. Include touch-target minimum, how navigation collapses, and image behavior.
+- **Responsive Behavior**: state the site's approach, list breakpoint conditions in both directions, and put container queries in their own list. Include touch-target minimum, how navigation collapses, and image behavior.
 - If both light and dark mode exist, call out the major theme differences in the relevant sections instead of silently collapsing them into one palette.
 - **Agent Prompt Guide** — a quick color reference (just the key hexes), 3 example prompts another AI could use to replicate this style, and 4–6 iteration tips.
 
@@ -137,7 +137,7 @@ Before writing the final file, run this self-check:
 - [ ] All 9 H2 section headings are present, in the exact order, spelled as listed.
 - [ ] Every hex code in the Color Palette section appears in your internal notes with a CSS source.
 - [ ] The font families in Typography appear in the fetched CSS or `@font-face` blocks.
-- [ ] Every breakpoint matches an actual `@media` or `@container` condition in any direction.
+- [ ] Every breakpoint in the Direction table matches an actual `@media` condition in any direction. List container queries only in the Container Queries list.
 - [ ] The responsive approach is declared as mobile-first, desktop-first, or mixed.
 - [ ] Light mode and dark mode were both checked whenever the site exposes or implies dual-theme support.
 - [ ] Real screenshots are saved beside the document, referenced with relative Markdown paths, and every referenced file opens. The only exception is an explicitly selected and visibly labeled text-only run.
