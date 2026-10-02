@@ -73,7 +73,7 @@ metadata:
   do Registro.br só pede keytag + digest). `umbraa.dev` está no **Cloudflare Registrar**: o DS é
   publicado sozinho em 1–2 dias (ativado 25/09 23:03 UTC) — conferir com
   `dns.google/resolve?name=umbraa.dev&type=DS`. **Token CF fica global por decisão do Alify**
-  ("é seu"); não reabrir. **Backup: só o semanal da Hostinger por decisão dele** (R2 depois).
+  ("é seu"); não reabrir.
 - **Domínios:** `umbraa.dev` vence 23/09/2027 com **auto-renovação DESLIGADA** no Cloudflare
   Registrar; `umbraa.com.br` vence 22/09/2027; `sypherway.com.br` 24/09/2028 (Registro.br).
 - **26/09 (noite):**

@@ -20,9 +20,9 @@ um produto, e sob qual regime de dados.
 - Quando o primeiro produto for definido, decidir ANTES de construir:
   residência de dados (GDPR para cliente EU, LGPD, leis estaduais dos EUA),
   multi-região ou região única, faturamento e impostos internacionais.
-- A origem Oracle Cloud SP Always Free serve o site de um estúdio BR; **não** é
-  fundação para produto em produção internacional (capacidade instável,
-  instância ociosa reciclada).
+- Os sites rodam na Hostinger (Coolify + Cloudflare Tunnel, ver [[umbra-infra]]).
+  Produto internacional em produção pede outra base: AWS é o padrão da fase paga
+  (ADR 0003). Oracle Always Free é só laboratório.
 - Nomear repositórios para múltiplos produtos (`umbra-web`, `umbra-api`, um por
   produto) para não colidir.
 

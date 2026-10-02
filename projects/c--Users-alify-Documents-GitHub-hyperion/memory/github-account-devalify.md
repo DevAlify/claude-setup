@@ -8,7 +8,7 @@ metadata:
   modified: 2026-09-27T05:20:04.916Z
 ---
 
-A conta ativa do Alify no GitHub é **DevAlify**, e é a única logada no `gh` e no Git Credential Manager desta máquina (conferido em 27/09/2026). O `git config --global user.email` é `alify.alves@hotmail.com`, e o email da conta Claude é alify.lopes@gmail.com.
+A conta ativa do Alify no GitHub é **DevAlify**, e é a única logada no `gh` e no Git Credential Manager desta máquina (conferido em 27/09/2026). O `git config --global user.email` é `alify.alves@hotmail.com`, e há duas contas Claude: alify.lopes@gmail.com (a original) e alify@umbraa.dev (desde 02/10/2026, quando a primeira bateu o limite semanal). As duas usam a mesma máquina, o mesmo `~/.claude` e o mesmo histórico de sessões; os conectores do claude.ai (Linear, Higgsfield) são por conta e precisam ser conferidos ao trocar.
 
 **Why:** um repo criado ou um push feito na conta errada vai parar no lugar errado, com commits atribuídos a outra identidade.
 

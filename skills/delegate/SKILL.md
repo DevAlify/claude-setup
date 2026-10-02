@@ -41,7 +41,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
 6. **Revisão cruzada.** Para código do Codex, abra um subagente Claude Sonnet com o prompt de revisor do superpowers (`subagent-driven-development/task-reviewer-prompt.md`), apontando para a worktree e o diff `git -C <worktree> diff origin/<base>...HEAD`. Achado crítico: mande a correção via `resume`, no máximo 2 rodadas (a ponte bloqueia a terceira). Depois disso, BLOCKED.
 7. **PR.** Confira `gh auth status` (conta DevAlify), dê push na branch `agent/<id>` e abra o PR com `gh pr create`, terminando o corpo com a linha de atribuição da sessão.
 8. **Linear.** Mova a issue para "In Review" e comente com o link do PR e o resumo do `final.json`.
-9. **Revisão final** com o agente `tech-lead`. O merge é do Alify.
+9. **Revisão final** com o agente `tech-lead`. Aprovada, o próprio Claude faz o merge (`gh pr merge`). Sem revisão aprovada, não sai merge.
 10. **Limpeza** depois do merge: `git worktree remove <worktree>`.
 
 ## Código feito pelo Claude
