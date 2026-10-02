@@ -128,6 +128,22 @@ test('runTask commits out-of-scope changes and downgrades DONE', async () => {
   assert.ok(meta.commit);
 });
 
+test('finish checks each new file inside a new directory against a narrow glob', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: dir/sub/*.ts\n');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const first = await runTask({ cardPath: card });
+  mkdirSync(join(first.worktree, 'dir', 'sub'), { recursive: true });
+  writeFileSync(join(first.worktree, 'dir', 'sub', 'new.ts'), 'export const value = 1;\n');
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'verify the new file');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.status, 'DONE');
+  assert.deepEqual(meta.changedFiles, ['dir/sub/new.ts']);
+  assert.deepEqual(meta.outOfScope, []);
+  assert.ok(meta.commit);
+});
+
 test('resume uses saved card scope and replaces verification from message', async () => {
   const { base, card } = sandbox();
   const first = await runTask({ cardPath: card });

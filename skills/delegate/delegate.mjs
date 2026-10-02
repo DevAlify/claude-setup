@@ -133,7 +133,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     try {
-      const status = git(meta.worktree, 'status', '--porcelain');
+      const status = git(meta.worktree, 'status', '--porcelain', '-uall');
       if (status && result.commit_message) {
         meta.changedFiles = parsePorcelain(status);
         const globs = cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
