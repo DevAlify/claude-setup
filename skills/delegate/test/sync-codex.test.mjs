@@ -29,14 +29,14 @@ test('sync writes the codex agents from roles.json and copies the design skills'
   const base = mkdtempSync(join(tmpdir(), 'sync-'));
   const claudeHome = join(base, 'claude'), codexHome = join(base, 'codex');
   mkdirSync(join(claudeHome, 'agents'), { recursive: true });
-  for (const name of ['backend-engineer', 'frontend-implementer'])
+  for (const name of ['backend-engineer', 'frontend-implementer', 'cross-reviewer'])
     writeFileSync(join(claudeHome, 'agents', `${name}.md`), MD.replace('backend-engineer', name));
   for (const skill of SKILLS) {
     mkdirSync(join(claudeHome, 'skills', skill), { recursive: true });
     writeFileSync(join(claudeHome, 'skills', skill, 'SKILL.md'), `# ${skill}`);
   }
   const result = sync({ claudeHome, codexHome });
-  assert.deepEqual(result.agents.sort(), ['backend-engineer', 'frontend-implementer']);
+  assert.deepEqual(result.agents.sort(), ['backend-engineer', 'cross-reviewer', 'frontend-implementer']);
   assert.match(readFileSync(join(codexHome, 'agents', 'frontend-implementer.toml'), 'utf8'), /^name = "frontend-implementer"/);
   for (const skill of SKILLS) assert.ok(existsSync(join(codexHome, 'skills', skill, 'SKILL.md')));
 });

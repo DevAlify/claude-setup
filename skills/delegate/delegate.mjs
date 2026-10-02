@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync } from 'node:fs';
 import { spawn, execFileSync, execSync } from 'node:child_process';
-import { join, dirname, basename, resolve } from 'node:path';
+import { join, dirname, basename, resolve, matchesGlob } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = join(HERE, 'result.schema.json');
+export const REVIEW_SCHEMA = join(HERE, 'review.schema.json');
 export const MAX_FIX_ROUNDS = 2;
 const REQUIRED = ['Issue', 'Função', 'Repositório', 'Objetivo', 'Critérios de aceite', 'Verificação'];
 
@@ -24,6 +25,27 @@ export function resolveRole(name) {
 
 export function cardField(card, field) {
   return card.match(new RegExp(`^${field}:[ \\t]*(.*)$`, 'm'))?.[1].trim() ?? '';
+}
+
+export function outOfScope(files, globs = []) {
+  return globs.length ? files.filter(file => !globs.some(glob => matchesGlob(file, glob))) : [];
+}
+
+export function parsePorcelain(text) {
+  return text.split(/\r?\n/).filter(Boolean).map(line => {
+    let file = line.slice(3);
+    if (/[RC]/.test(line.slice(0, 2))) {
+      file = file.match(/^("(?:\\.|[^"\\])*"|.*?) -> (.*)$/)?.[2] ?? file;
+    }
+    if (file.startsWith('"')) {
+      // Git quotes UTF-8 bytes as octal escapes, alongside JSON-style escapes.
+      file = JSON.parse(file.replace(/(?:\\[0-7]{3})+|\\./g, bytes =>
+        /^\\[0-7]{3}/.test(bytes)
+          ? JSON.stringify(Buffer.from(bytes.match(/[0-7]{3}/g).map(byte => parseInt(byte, 8))).toString('utf8')).slice(1, -1)
+          : bytes));
+    }
+    return file;
+  });
 }
 
 export function validateCard(card) {
@@ -54,8 +76,8 @@ export const buildExecArgs = ({ role, worktree, runDir }) =>
 export const buildResumeArgs = ({ role, threadId, runDir }) =>
   ['exec', 'resume', threadId, ...pin(role), '-c', 'sandbox_mode="workspace-write"', '--json', '--output-schema', SCHEMA, '-o', join(runDir, 'final.json'), '-'];
 
-export const buildReviewArgs = ({ role, base, runDir }) =>
-  ['exec', 'review', '--base', base, ...pin(role), '--json', '-o', join(runDir, 'review.md')];
+export const buildReviewArgs = ({ role, worktree, runDir }) =>
+  ['exec', ...pin(role), '-s', 'read-only', '-C', worktree, '--json', '--output-schema', REVIEW_SCHEMA, '-o', join(runDir, 'review.json'), '-'];
 
 export const commitArgs = (message, model) =>
   ['commit', '-m', message, '-m', `Co-Authored-By: Codex (${model}) <noreply@openai.com>`];
@@ -74,7 +96,7 @@ export function parseEvents(text) {
 
 const runsDir = () => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
 const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -108,12 +130,15 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     }
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
-  meta.status = jsonParseFailed ? 'failed' : (ok ? (result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
+  meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     try {
       const status = git(meta.worktree, 'status', '--porcelain');
       if (status && result.commit_message) {
-        meta.changedFiles = status.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        meta.changedFiles = parsePorcelain(status);
+        const globs = cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
+        meta.outOfScope = outOfScope(meta.changedFiles, globs);
+        if (meta.outOfScope.length && meta.status === 'DONE') meta.status = 'DONE_WITH_CONCERNS';
         git(meta.worktree, 'add', '-A');
         git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
         meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
@@ -173,6 +198,18 @@ export async function runTask({ cardPath }) {
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   const meta = { id, role: role.name, model: role.model, effort: role.effort, repo, worktree, branch, rounds: 0, startedAt: now() };
+  if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
+    const log = openSync(join(runDir, 'install.txt'), 'w');
+    try {
+      execSync('npm ci', { cwd: worktree, stdio: ['ignore', log, log] });
+    } catch (error) {
+      Object.assign(meta, { status: 'failed', installError: `npm ci failed: ${error.message}`, endedAt: now() });
+      save(runDir, meta);
+      return meta;
+    } finally {
+      closeSync(log);
+    }
+  }
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
@@ -185,7 +222,10 @@ export async function resumeTask({ id, messagePath }) {
   meta.rounds += 1;
   rmSync(join(runDir, 'final.json'), { force: true });
   const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
-  return runCodex({ args, cwd: meta.worktree, prompt: readFileSync(messagePath, 'utf8'), runDir, meta });
+  const message = readFileSync(messagePath, 'utf8');
+  if (/^Verificação:/m.test(message)) meta.verification = cardField(message, 'Verificação');
+  const prompt = `${message}\n\nSe esta mensagem tiver uma linha \`Verificação:\`, ela substitui a Verificação do cartão.`;
+  return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
 export async function reviewTask({ worktree, base = 'main' }) {
@@ -196,7 +236,10 @@ export async function reviewTask({ worktree, base = 'main' }) {
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
   const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
-  return runCodex({ args: buildReviewArgs({ role, base: resolvedBase, runDir }), cwd: dir, prompt: '', runDir, meta, finalFile: 'review.md' });
+  const agentBody = stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8'));
+  const prompt = `${agentBody.trim()}\n\nBase resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD. Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
+  writeFileSync(join(runDir, 'prompt.md'), prompt);
+  return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
 }
 
 const commands = {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as bridge from '../delegate.mjs';
 import {
   resolveRole, cardField, validateCard, stripFrontmatter, buildPrompt,
   buildExecArgs, buildResumeArgs, buildReviewArgs, commitArgs, parseEvents, SCHEMA,
@@ -70,8 +71,8 @@ test('resume and review args reuse the role model and effort', () => {
   const role = resolveRole('review');
   assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 9),
     ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-c', 'sandbox_mode="workspace-write"']);
-  assert.deepEqual(buildReviewArgs({ role, base: 'main', runDir: 'R' }).slice(0, 8),
-    ['exec', 'review', '--base', 'main', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium']);
+  assert.deepEqual(buildReviewArgs({ role, worktree: 'W', runDir: 'R' }),
+    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
 });
 
 test('resume args pin the workspace-write sandbox right after the effort pin', () => {
@@ -99,6 +100,124 @@ import { runTask, resumeTask, reviewTask } from '../delegate.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 
+test('outOfScope matches globs and returns only disallowed paths', () => {
+  assert.deepEqual(bridge.outOfScope(['skills/delegate/a.mjs', 'agents/cross-reviewer.md', 'other.txt'], ['skills/delegate/**', 'agents/cross-reviewer.md']), ['other.txt']);
+});
+
+test('outOfScope disables checking when globs are empty or absent', () => {
+  assert.deepEqual(bridge.outOfScope(['other.txt'], []), []);
+  assert.deepEqual(bridge.outOfScope(['other.txt']), []);
+});
+
+test('parsePorcelain extracts modified, new, renamed and quoted paths', () => {
+  assert.deepEqual(bridge.parsePorcelain(' M file.txt\n?? new.txt\nR  old.txt -> new-name.txt\n M "with space.txt"\nR  "old -> name.txt" -> "new -> name.txt"\n M "caf\\303\\251.txt"\n'),
+    ['file.txt', 'new.txt', 'new-name.txt', 'with space.txt', 'new -> name.txt', 'café.txt']);
+});
+
+test('parsePorcelain preserves quoted literal backslashes instead of decoding them as octal', () => {
+  assert.deepEqual(bridge.parsePorcelain(String.raw` M "literal\\303.txt"`), [String.raw`literal\303.txt`]);
+});
+
+test('runTask commits out-of-scope changes and downgrades DONE', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**, agents/** docs/**\n');
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.deepEqual(meta.changedFiles, ['fake-change.txt']);
+  assert.deepEqual(meta.outOfScope, ['fake-change.txt']);
+  assert.ok(meta.commit);
+});
+
+test('resume uses saved card scope and replaces verification from message', async () => {
+  const { base, card } = sandbox();
+  const first = await runTask({ cardPath: card });
+  const runDir = join(process.env.AGENT_RUNS_DIR, first.id);
+  writeFileSync(join(runDir, 'card.md'), readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'fix it\nVerificação: node --test new.test.mjs\n');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.verification, 'node --test new.test.mjs');
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.deepEqual(meta.outOfScope, ['fake-change.txt']);
+  assert.ok(readFileSync(join(runDir, 'received-prompt.txt'), 'utf8').endsWith('Se esta mensagem tiver uma linha `Verificação:`, ela substitui a Verificação do cartão.'));
+});
+
+function lockRepo(git, repo) {
+  writeFileSync(join(repo, 'package-lock.json'), 'invalid lock');
+  git('add', '.');
+  git('commit', '-m', 'add lock');
+}
+
+test('runTask skips npm ci when DELEGATE_SKIP_INSTALL=1', async () => {
+  const { card, git, repo } = sandbox();
+  lockRepo(git, repo);
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.ok(!existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'install.txt')));
+});
+
+test('runTask skips npm ci when the worktree already has node_modules', async () => {
+  const { card, git, repo } = sandbox();
+  lockRepo(git, repo);
+  mkdirSync(join(repo, 'node_modules'));
+  writeFileSync(join(repo, 'node_modules', 'fixture.txt'), 'present');
+  git('add', '.');
+  git('commit', '-m', 'add installed fixture');
+  delete process.env.DELEGATE_SKIP_INSTALL;
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.ok(!existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'install.txt')));
+});
+
+test('runTask records npm ci failure and never calls Codex', async () => {
+  const { card, git, repo } = sandbox();
+  lockRepo(git, repo);
+  delete process.env.DELEGATE_SKIP_INSTALL;
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.match(meta.installError, /npm ci/);
+  const runDir = join(process.env.AGENT_RUNS_DIR, meta.id);
+  assert.match(readFileSync(join(runDir, 'install.txt'), 'utf8'), /npm error/i);
+  assert.ok(!existsSync(join(runDir, 'received-prompt.txt')));
+  assert.equal(JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8')).status, 'failed');
+});
+
+test('runTask installs npm dependencies and captures stdout and stderr before Codex', async () => {
+  const { card, git, repo } = sandbox();
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: {
+    postinstall: 'node -e "console.log(\'installed\'); console.error(\'install diagnostic\')"',
+  } }));
+  writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'fixture', version: '1.0.0', hasInstallScript: true } } }));
+  git('add', '.');
+  git('commit', '-m', 'add install fixture');
+  delete process.env.DELEGATE_SKIP_INSTALL;
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  const runDir = join(process.env.AGENT_RUNS_DIR, meta.id);
+  const log = readFileSync(join(runDir, 'install.txt'), 'utf8');
+  assert.match(log, /installed/);
+  assert.match(log, /^install diagnostic\r?$/m);
+  assert.ok(existsSync(join(runDir, 'received-prompt.txt')));
+});
+
+test('review CLI returns exit zero for both verdicts', () => {
+  const { repo } = sandbox();
+  for (const verdict of ['APPROVE', 'CHANGES_REQUIRED']) {
+    process.env.FAKE_CODEX_VERDICT = verdict;
+    const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'review', repo], { encoding: 'utf8' });
+    assert.equal(JSON.parse(stdout).status, verdict);
+  }
+});
+
+test('reviewTask retains failure and rate-limit statuses', async () => {
+  const { repo } = sandbox();
+  process.env.FAKE_CODEX_BAD_FINAL = '1';
+  assert.equal((await reviewTask({ worktree: repo })).status, 'failed');
+  delete process.env.FAKE_CODEX_BAD_FINAL;
+  process.env.FAKE_CODEX_FAIL = '1';
+  assert.equal((await reviewTask({ worktree: repo })).status, 'rate_limited');
+});
+
 function sandbox() {
   const base = mkdtempSync(join(tmpdir(), 'delegate-'));
   const repo = join(base, 'repo');
@@ -113,6 +232,7 @@ function sandbox() {
   const agents = join(base, 'agents');
   mkdirSync(agents);
   writeFileSync(join(agents, 'backend-engineer.md'), '---\nname: backend-engineer\ndescription: d\n---\nAGENT BODY');
+  writeFileSync(join(agents, 'cross-reviewer.md'), '---\nname: cross-reviewer\n---\nREVIEW BODY');
   process.env.AGENT_RUNS_DIR = join(base, 'runs');
   process.env.AGENTS_DIR = agents;
   process.env.CODEX_BIN = join(TEST_DIR, 'fake-codex.mjs');
@@ -121,6 +241,8 @@ function sandbox() {
   delete process.env.FAKE_CODEX_NO_CHANGE;
   delete process.env.FAKE_CODEX_BREAK_GIT;
   delete process.env.FAKE_CODEX_NO_MESSAGE;
+  delete process.env.FAKE_CODEX_VERDICT;
+  process.env.DELEGATE_SKIP_INSTALL = '1';
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
   return { base, repo, card, git };
@@ -202,25 +324,32 @@ test('resumeTask counts rounds and stops at MAX_FIX_ROUNDS', async () => {
   await assert.rejects(resumeTask({ id, messagePath: msg }), /max fix rounds \(2\)/);
 });
 
-test('reviewTask writes review.md and reports DONE', async () => {
+test('reviewTask writes review.json and reports APPROVE with agent and diff instructions', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
   const meta = await reviewTask({ worktree, base: 'main' });
-  assert.equal(meta.status, 'DONE');
-  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
+  assert.equal(meta.status, 'APPROVE');
+  const runDir = join(process.env.AGENT_RUNS_DIR, meta.id);
+  assert.ok(existsSync(join(runDir, 'review.json')));
+  const prompt = readFileSync(join(runDir, 'prompt.md'), 'utf8');
+  assert.match(prompt, /^REVIEW BODY/);
+  assert.match(prompt, /git diff main/);
+  assert.match(prompt, /git log main\.\.HEAD/);
+  assert.doesNotMatch(prompt, /name: cross-reviewer/);
 });
 
-test('reviewTask on a dirty worktree stays DONE and makes no commit', async () => {
+test('reviewTask on a dirty worktree reports CHANGES_REQUIRED and makes no commit', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
   const head = () => execFileSync('git', ['-C', worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const before = head();
   writeFileSync(join(worktree, 'untracked.txt'), 'dirty');
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
   const meta = await reviewTask({ worktree, base: 'main' });
-  assert.equal(meta.status, 'DONE');
+  assert.equal(meta.status, 'CHANGES_REQUIRED');
   assert.equal(meta.commitError, undefined);
   assert.equal(head(), before);
-  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.md')));
+  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'review.json')));
 });
 
 test('empty commit_message on a broken git ends failed without crashing', async () => {
