@@ -28,6 +28,6 @@ cd ~/.claude && git pull
 
 ## Memória
 
-A memória fica em `projects/<caminho-do-projeto>/memory/`, e o nome dessa pasta vem do caminho do projeto no Windows.
-Na VM, essas pastas são **só para leitura**, como contexto da empresa. Cada projeto da VM tem a sua própria memória, que o git ignora.
+- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e na VM.
+- **De um projeto:** `projects/<caminho-do-projeto>/memory/` (o nome vem do caminho do projeto). Todos os projetos do Windows vão para o git. Os da VM (caminhos que começam com `-`) ficam fora.
 A VM nunca faz commit nem push neste repo, só pull.

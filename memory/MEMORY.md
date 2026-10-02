@@ -1,0 +1,23 @@
+# Memória da empresa (arquivos em ~/.claude/memory/)
+- [GitHub account is DevAlify](github-account-devalify.md) — única conta logada; conferir gh auth status antes de qualquer push.
+- [Empresa Umbra](umbra-empresa.md) — Sypher Way & Umbra Ltda. (CNPJ 69.341.042/0001-92, 3 sócios-adm); marcas Umbra (umbraa.dev) e SypherWay; MEI antigo; sem revisor jurídico.
+- [Escala internacional de produto](umbra-escala-internacional.md) — vender software fora do BR afeta backend e dados, não o site.
+- [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
+- [Infra Umbra](umbra-infra.md) — estado atual: Hostinger KVM 4 + Coolify self-hosted + Cloudflare Tunnel, apps, borda, e-mail, domínios, monitor, backoffice.
+- [Mapa de segredos e scripts](umbra-infra-segredos.md) — onde fica cada token e script no PC e na VPS (só caminhos, nunca valores).
+- [Site da Sypher Way](sypherway-site.md) — repo DevAlify/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
+- [Linear: workspace certo](linear-workspace-certo.md) — usar o workspace umbraa (times Umbraa e Sypher); hyperionint é o errado.
+- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível nos sites: mostrar a ideia/antes-depois e esperar o ok.
+- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo DevAlify/claude-config; mudou regra/skill/memória → push e avisar para dar pull na VM.
+- [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
+- [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
+- [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
+- [Design system, brand kit e arquitetura](umbra-design-arquitetura.md) — repos su-design-system, su-brandkit e architecture-design; atualizar a arquitetura sempre com os 2 artefatos.
+- [Docs, devops e armazenamento](backoffice-docs-devops-storage.md) — docs = área do backoffice (docs.umbraa.dev); devops vira seção; arquivos na VPS; backup VPS+Drive, sem R2.
+- [Front com bibliotecas de componentes](feedback-front-bibliotecas-componentes.md) — shadcn + 21st.dev em todo front; Magic MCP é pago.
+- [Codex: modelos e créditos](codex-modelos-e-creditos.md) — Astra≈Fable, Sol carro-chefe, Luna ~20x mais barato; local e nuvem no mesmo pote → Codex local.
+- [Fonte oficial primeiro](feedback-fonte-oficial-primeiro.md) — preço/limite: doc oficial antes, terceiros depois.
+- [Linear sempre atualizado](feedback-linear-manter-atualizado.md) — Linear é a fila dos agentes; Claude mantém em dia.
+- [Executar plano por subagentes](feedback-execucao-por-subagentes.md) — sempre subagent-driven + revisor; não perguntar inline.
+- [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).
+- [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto
