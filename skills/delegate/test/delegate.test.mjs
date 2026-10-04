@@ -460,11 +460,11 @@ test('readUsage reads the newest session rate limits and reserveReason applies t
   const { join } = await import('node:path');
   const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
   mkdirSync(join(dir, '2026', '10', '04'), { recursive: true });
-  const line = (weekly) => JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: 10, window_minutes: 300, resets_at: 1 }, secondary: { used_percent: weekly, window_minutes: 10080, resets_at: 1791585707 } } } });
+  const line = (weekly, ts = '2026-10-04T00:00:00Z') => JSON.stringify({ timestamp: ts, type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: 10, window_minutes: 300, resets_at: 1 }, secondary: { used_percent: weekly, window_minutes: 10080, resets_at: 1791585707 } } } });
   const old = join(dir, '2026', '10', '04', 'old.jsonl');
   const fresh = join(dir, '2026', '10', '04', 'fresh.jsonl');
-  writeFileSync(old, line(10) + '\n');
-  writeFileSync(fresh, line(50) + '\n' + line(76) + '\n{"type":"other"}\n');
+  writeFileSync(old, line(10, '2026-10-03T00:00:00Z') + '\n');
+  writeFileSync(fresh, line(50, '2026-10-04T01:00:00Z') + '\n' + line(76, '2026-10-04T02:00:00Z') + '\n{"type":"other"}\n');
   utimesSync(old, new Date(1000), new Date(1000));
   const usage = bridge.readUsage(dir);
   assert.equal(usage.weekly, 76);
@@ -494,11 +494,36 @@ test('readUsage skips a newer session without rate limits; reserveReason ignores
   mkdirSync(join(dir, 'a'), { recursive: true });
   const older = join(dir, 'a', 'older.jsonl');
   const newer = join(dir, 'a', 'newer.jsonl');
-  writeFileSync(older, JSON.stringify({ payload: { rate_limits: { primary: { used_percent: 5 }, secondary: { used_percent: 80, resets_at: 2000000000 } } } }) + '\n');
+  writeFileSync(older, JSON.stringify({ timestamp: '2026-10-04T00:00:00Z', payload: { rate_limits: { primary: { used_percent: 5 }, secondary: { used_percent: 80, resets_at: 2000000000 } } } }) + '\n');
   writeFileSync(newer, '{"type":"session_meta"}\n');
   utimesSync(older, new Date(1000), new Date(1000));
   const usage = bridge.readUsage(dir);
   assert.equal(usage.weekly, 80);
   assert.match(bridge.reserveReason(usage, 1_000_000_000_000), /80%/);
   assert.equal(bridge.reserveReason(usage, 2_000_000_001_000), null);
+});
+
+test('readUsage picks the latest event across interleaved sessions; resume respects the reserve and keeps artifacts', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, utimesSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  mkdirSync(join(dir, 'x'), { recursive: true });
+  const ev = (ts, weekly) => JSON.stringify({ timestamp: ts, payload: { rate_limits: { primary: { used_percent: 1 }, secondary: { used_percent: weekly, resets_at: 2000000000 } } } });
+  const a = join(dir, 'x', 'a.jsonl'), b = join(dir, 'x', 'b.jsonl');
+  writeFileSync(a, [ev('2026-10-04T01:00:00Z', 50), ev('2026-10-04T03:00:00Z', 55)].join('\n') + '\n');
+  writeFileSync(b, ev('2026-10-04T04:00:00Z', 80) + '\n');
+  utimesSync(b, new Date(1000), new Date(1000)); // b written earlier on disk, but has the latest event
+  assert.equal(bridge.readUsage(dir).weekly, 80);
+
+  const runs = mkdtempSync(join(tmpdir(), 'runs-'));
+  process.env.AGENT_RUNS_DIR = runs;
+  mkdirSync(join(runs, 'r1'), { recursive: true });
+  writeFileSync(join(runs, 'r1', 'meta.json'), JSON.stringify({ id: 'r1', role: 'backend', rounds: 0, threadId: 't', worktree: dir }));
+  writeFileSync(join(runs, 'r1', 'final.json'), '{}');
+  const msg = join(runs, 'msg.md'); writeFileSync(msg, 'fix');
+  const meta = await bridge.resumeTask({ id: 'r1', messagePath: msg, usage: { weekly: 90, fiveHour: 1, weeklyResetsAt: 2000000000 } });
+  assert.equal(meta.status, 'reserved');
+  assert.ok(existsSync(join(runs, 'r1', 'final.json')));
+  delete process.env.AGENT_RUNS_DIR;
 });

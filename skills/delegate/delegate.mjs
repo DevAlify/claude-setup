@@ -32,21 +32,25 @@ function jsonlNewestFirst(dir) {
   return files.sort((a, b) => b.t - a.t).map(f => f.p);
 }
 
-/** Latest Codex rate limits found in the local session logs (newest file that has them), or null. */
+/** Latest Codex rate limits across the local session logs, picked by the event timestamp, or null. */
 export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
-  // ponytail: scans files newest-first and stops at the first one with rate_limits; fine for a few hundred sessions.
-  for (const file of jsonlNewestFirst(sessionsDir)) {
-    const lines = readFileSync(file, 'utf8').split(/\r?\n/).reverse();
-    for (const line of lines) {
+  // ponytail: reads the 20 most recently written sessions; the latest event lives in one of them.
+  let best = null;
+  for (const file of jsonlNewestFirst(sessionsDir).slice(0, 20)) {
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
       if (!line.includes('"rate_limits"')) continue;
       try {
-        const limits = JSON.parse(line)?.payload?.rate_limits;
-        if (!limits) continue;
-        return { fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
+        const event = JSON.parse(line);
+        const limits = event?.payload?.rate_limits;
+        const at = Date.parse(event?.timestamp ?? '');
+        if (!limits || Number.isNaN(at) || (best && at <= best.at)) continue;
+        best = { at, fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
       } catch { /* skip a partial line */ }
     }
   }
-  return null;
+  if (!best) return null;
+  const { at, ...usage } = best;
+  return usage;
 }
 
 export function reserveReason(usage, now = Date.now()) {
@@ -257,9 +261,11 @@ export async function runTask({ cardPath, usage = null }) {
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
-export async function resumeTask({ id, messagePath }) {
+export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+  const reserved = process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : reserveReason(usage);
+  if (reserved) return { id, status: 'reserved', role: meta.role, message: reserved, usage };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = resolveRole(meta.role);
@@ -288,7 +294,7 @@ export async function reviewTask({ worktree, base = 'main' }) {
 
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
-  resume: ([id, messagePath]) => resumeTask({ id, messagePath }),
+  resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
   review: ([worktree, base]) => reviewTask({ worktree, base }),
   usage: async () => ({ ...(readUsage() ?? { status: 'unknown' }), reserve: reserveReason(readUsage()) }),
 };
