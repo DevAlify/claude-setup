@@ -470,7 +470,7 @@ test('readUsage reads the newest session rate limits and reserveReason applies t
   assert.equal(usage.weekly, 76);
   assert.equal(usage.fiveHour, 10);
   assert.equal(usage.weeklyResetsAt, 1791585707);
-  assert.match(bridge.reserveReason(usage), /76%/);
+  assert.match(bridge.reserveReason(usage, 1_700_000_000_000), /76%/);
   assert.equal(bridge.reserveReason({ weekly: 69, fiveHour: 99 }), null);
   assert.equal(bridge.reserveReason(null), null);
 });
@@ -526,4 +526,17 @@ test('readUsage picks the latest event across interleaved sessions; resume respe
   assert.equal(meta.status, 'reserved');
   assert.ok(existsSync(join(runs, 'r1', 'final.json')));
   delete process.env.AGENT_RUNS_DIR;
+});
+
+test('readUsage finds a valid reading behind more than 20 newer sessions without limits', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  mkdirSync(join(dir, 's'), { recursive: true });
+  const valid = join(dir, 's', 'valid.jsonl');
+  writeFileSync(valid, JSON.stringify({ timestamp: '2026-10-04T00:00:00Z', payload: { rate_limits: { primary: { used_percent: 1 }, secondary: { used_percent: 90, resets_at: 2000000000 } } } }) + '\n');
+  utimesSync(valid, new Date(1000), new Date(1000));
+  for (let i = 0; i < 25; i++) writeFileSync(join(dir, 's', `empty-${i}.jsonl`), '{"type":"session_meta"}\n');
+  assert.equal(bridge.readUsage(dir).weekly, 90);
 });

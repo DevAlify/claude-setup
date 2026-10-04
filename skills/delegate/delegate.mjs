@@ -34,9 +34,9 @@ function jsonlNewestFirst(dir) {
 
 /** Latest Codex rate limits across the local session logs, picked by the event timestamp, or null. */
 export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
-  // ponytail: reads the 20 most recently written sessions; the latest event lives in one of them.
+  // ponytail: reads every session file on each call; fine for hundreds of sessions, cache by mtime if it gets slow.
   let best = null;
-  for (const file of jsonlNewestFirst(sessionsDir).slice(0, 20)) {
+  for (const file of jsonlNewestFirst(sessionsDir)) {
     for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
       if (!line.includes('"rate_limits"')) continue;
       try {
