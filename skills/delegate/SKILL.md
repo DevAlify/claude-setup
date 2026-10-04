@@ -24,6 +24,10 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
 - O revisor é sempre de outro fornecedor: código do Codex é revisado por um subagente Claude Sonnet; código do Claude, pelo `delegate.mjs review`.
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
+- **Reserva de revisão (decisão do Alify, 04/10/2026).**
+  - **Antes de cada onda de tarefas:** rode `node ~/.claude/skills/delegate/delegate.mjs usage`. Ele lê o uso dos limites de 5h e semanal no log de sessão do Codex.
+  - **A partir de 70% do semanal:** o Codex só revisa, e a implementação vai para subagentes Claude da mesma função (Sonnet com o mesmo agente; Opus no que for difícil). O `run` recusa a tarefa com status `reserved` e a mensagem. `DELEGATE_IGNORE_RESERVE=1` força, mas só com um motivo explícito.
+  - **Se o limite zerar mesmo assim:** o Claude segue desenvolvendo, e a revisão cruzada vira pendência marcada no Linear ("revisão Codex pendente"), disparada quando o limite voltar. Nada entra em `main` sem a revisão cruzada aprovada.
 
 ## Fluxo
 1. **Cartão.** Copie `~/.claude/skills/delegate/card-template.md` para o scratchpad e preencha todos os campos. `Repositório` é o caminho absoluto; `Verificação` é um comando que roda sem rede (a sandbox `workspace-write` bloqueia a rede). Antes do Codex, a ponte instala as dependências npm com `npm ci` na worktree, fora da sandbox e com rede, se houver `package-lock.json` e não houver `node_modules`. A saída fica em `<run>/install.txt`; `DELEGATE_SKIP_INSTALL=1` pula a instalação.
@@ -37,7 +41,8 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
    - `BLOCKED` dentro da spec: decida e mande a decisão via `resume`. `BLOCKED` que muda a spec (arquitetura, auth, dinheiro, migração destrutiva): leve ao Alify com opções e a sua recomendação.
    - `failed`: leia `<run>/stderr.txt` e `events.jsonl`; se houver `meta.installError`, confira `<run>/install.txt`. Corrija o cartão e despache de novo uma única vez. Falhou de novo: trate como BLOCKED.
    - `failed` com `commitError` no meta.json: o trabalho do Codex já está na worktree. Corrija a causa ali (ex.: hook de pre-commit sem node_modules) e commite à mão com o `commit_message` do `final.json`. Não redespache.
-   - `rate_limited`: espere a janela ou rode a mesma tarefa num subagente Claude da mesma função (Sonnet + o mesmo agente).
+   - `rate_limited`: rode a mesma tarefa num subagente Claude da mesma função (Sonnet com o mesmo agente) e deixe a revisão do Codex pendente, conforme a reserva de revisão acima.
+   - `reserved`: a reserva de revisão está ativa. Implemente com um subagente Claude; o Codex só revisa.
 6. **Revisão cruzada.** Para código do Codex, abra um subagente Claude Sonnet com `subagent_type: cross-reviewer`, apontando para o cartão, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`: `verdict`, `summary` e `findings`. `APPROVE` libera o passo 7; `CHANGES_REQUIRED` exige correção via `resume`, no máximo 2 rodadas (a ponte bloqueia a terceira). Depois disso, BLOCKED.
 7. **PR.** Confira `gh auth status` (conta DevAlify), dê push na branch `agent/<id>` e abra o PR com `gh pr create`, terminando o corpo com a linha de atribuição da sessão.
 8. **Linear.** Mova a issue para "In Review" e comente com o link do PR e o resumo do `final.json`.

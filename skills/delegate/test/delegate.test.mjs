@@ -449,7 +449,39 @@ test('CLI main guard runs through a symlinked module path (junction), not just a
   const linkBase = mkdtempSync(join(tmpdir(), 'delegate-link-'));
   const junction = join(linkBase, 'delegate-link');
   symlinkSync(resolve(TEST_DIR, '..'), junction, 'junction');
-  const stdout = execFileSync(process.execPath, [join(junction, 'delegate.mjs'), 'run', card], { encoding: 'utf8' });
+  const stdout = execFileSync(process.execPath, [join(junction, 'delegate.mjs'), 'run', card], { encoding: 'utf8', env: { ...process.env, DELEGATE_IGNORE_RESERVE: '1' } });
   const meta = JSON.parse(stdout);
   assert.equal(meta.status, 'DONE');
+});
+
+test('readUsage reads the newest session rate limits and reserveReason applies the 70% weekly rule', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  mkdirSync(join(dir, '2026', '10', '04'), { recursive: true });
+  const line = (weekly) => JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', rate_limits: { primary: { used_percent: 10, window_minutes: 300, resets_at: 1 }, secondary: { used_percent: weekly, window_minutes: 10080, resets_at: 1791585707 } } } });
+  const old = join(dir, '2026', '10', '04', 'old.jsonl');
+  const fresh = join(dir, '2026', '10', '04', 'fresh.jsonl');
+  writeFileSync(old, line(10) + '\n');
+  writeFileSync(fresh, line(50) + '\n' + line(76) + '\n{"type":"other"}\n');
+  utimesSync(old, new Date(1000), new Date(1000));
+  const usage = bridge.readUsage(dir);
+  assert.equal(usage.weekly, 76);
+  assert.equal(usage.fiveHour, 10);
+  assert.equal(usage.weeklyResetsAt, 1791585707);
+  assert.match(bridge.reserveReason(usage), /76%/);
+  assert.equal(bridge.reserveReason({ weekly: 69, fiveHour: 99 }), null);
+  assert.equal(bridge.reserveReason(null), null);
+});
+
+test('runTask refuses to implement while the review reserve is active', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const card = join(mkdtempSync(join(tmpdir(), 'card-')), 'card.md');
+  writeFileSync(card, CARD.replace('mechanical', 'backend'));
+  const meta = await bridge.runTask({ cardPath: card, usage: { weekly: 80, fiveHour: 1, weeklyResetsAt: null } });
+  assert.equal(meta.status, 'reserved');
+  assert.match(meta.message, /80%/);
 });
