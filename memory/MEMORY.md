@@ -21,3 +21,5 @@
 - [Executar plano por subagentes](feedback-execucao-por-subagentes.md) — sempre subagent-driven + revisor; não perguntar inline.
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).
 - [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto
+- [Responder em português](feedback-responder-em-portugues.md) — chat com o Alify sempre em português; código/commits seguem em inglês.
+- [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — 70%+ do semanal: Codex só revisa, Claude implementa; zerou: revisão pendente, merge espera.

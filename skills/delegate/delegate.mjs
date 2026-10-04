@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync, readdirSync, statSync } from 'node:fs';
 import { spawn, execFileSync, execSync } from 'node:child_process';
 import { join, dirname, basename, resolve, matchesGlob } from 'node:path';
 import { homedir } from 'node:os';
@@ -14,6 +14,53 @@ export const MAX_FIX_ROUNDS = 2;
 const REQUIRED = ['Issue', 'Função', 'Repositório', 'Objetivo', 'Critérios de aceite', 'Verificação'];
 
 const roles = () => JSON.parse(readFileSync(join(HERE, 'roles.json'), 'utf8'));
+
+// Review reserve (Alify, 04/10/2026): once the weekly Codex limit reaches this share, Codex only
+// reviews; implementation goes to Claude subagents so cross-review never runs out mid-phase.
+export const RESERVE_PERCENT = 70;
+
+function jsonlNewestFirst(dir) {
+  const files = [];
+  const walk = d => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (entry.name.endsWith('.jsonl')) files.push({ p, t: statSync(p).mtimeMs });
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return files.sort((a, b) => b.t - a.t).map(f => f.p);
+}
+
+/** Latest Codex rate limits across the local session logs, picked by the event timestamp, or null. */
+export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
+  // ponytail: reads every session file on each call; fine for hundreds of sessions, cache by mtime if it gets slow.
+  let best = null;
+  for (const file of jsonlNewestFirst(sessionsDir)) {
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      if (!line.includes('"rate_limits"')) continue;
+      try {
+        const event = JSON.parse(line);
+        const limits = event?.payload?.rate_limits;
+        const at = Date.parse(event?.timestamp ?? '');
+        if (!limits || (limits.limit_id ?? 'codex') !== 'codex' || limits.secondary?.used_percent == null) continue;
+        if (Number.isNaN(at) || (best && at <= best.at)) continue;
+        best = { at, fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
+      } catch { /* skip a partial line */ }
+    }
+  }
+  if (!best) return null;
+  const { at, ...usage } = best;
+  return usage;
+}
+
+export function reserveReason(usage, now = Date.now()) {
+  if (!usage || usage.weekly == null || usage.weekly < RESERVE_PERCENT) return null;
+  // A reading from before the weekly reset is stale: treat usage as unknown until Codex logs a new one.
+  if (usage.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now) return null;
+  const when = usage.weeklyResetsAt ? new Date(usage.weeklyResetsAt * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'desconhecido';
+  return `reserva de revisão: limite semanal do Codex em ${usage.weekly}% (≥ ${RESERVE_PERCENT}%), reinicia em ${when}; implemente com um subagente Claude e use o Codex só para revisar (DELEGATE_IGNORE_RESERVE=1 força)`;
+}
 
 export function resolveRole(name) {
   const all = roles();
@@ -181,9 +228,11 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
   });
 }
 
-export async function runTask({ cardPath }) {
+export async function runTask({ cardPath, usage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
   const role = resolveRole(cardField(card, 'Função'));
+  const reserved = process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : reserveReason(usage);
+  if (reserved) return { status: 'reserved', role: role.name, message: reserved, usage };
   const repo = resolve(cardField(card, 'Repositório'));
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
@@ -213,9 +262,11 @@ export async function runTask({ cardPath }) {
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
-export async function resumeTask({ id, messagePath }) {
+export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+  const reserved = process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : reserveReason(usage);
+  if (reserved) return { id, status: 'reserved', role: meta.role, message: reserved, usage };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = resolveRole(meta.role);
@@ -243,18 +294,19 @@ export async function reviewTask({ worktree, base = 'main' }) {
 }
 
 const commands = {
-  run: ([cardPath]) => runTask({ cardPath }),
-  resume: ([id, messagePath]) => resumeTask({ id, messagePath }),
+  run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
+  resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
   review: ([worktree, base]) => reviewTask({ worktree, base }),
+  usage: async () => ({ ...(readUsage() ?? { status: 'unknown' }), reserve: reserveReason(readUsage()) }),
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base]');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] | usage');
     process.exit(2);
   }
   commands[name](rest)
-    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited'].includes(meta.status) ? 1 : 0); })
+    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved'].includes(meta.status) ? 1 : 0); })
     .catch(error => { console.error(error.message); process.exit(2); });
 }
