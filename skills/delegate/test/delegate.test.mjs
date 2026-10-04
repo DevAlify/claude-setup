@@ -540,3 +540,17 @@ test('readUsage finds a valid reading behind more than 20 newer sessions without
   for (let i = 0; i < 25; i++) writeFileSync(join(dir, 's', `empty-${i}.jsonl`), '{"type":"session_meta"}\n');
   assert.equal(bridge.readUsage(dir).weekly, 90);
 });
+
+test('readUsage ignores later events of other limits (premium) and keeps the codex reading', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  mkdirSync(join(dir, 'p'), { recursive: true });
+  const codex = { timestamp: '2026-10-04T01:00:00Z', payload: { rate_limits: { limit_id: 'codex', primary: { used_percent: 1 }, secondary: { used_percent: 79, resets_at: 2000000000 } } } };
+  const premium = { timestamp: '2026-10-04T02:00:00Z', payload: { rate_limits: { limit_id: 'premium', primary: null, secondary: null } } };
+  writeFileSync(join(dir, 'p', 's.jsonl'), JSON.stringify(codex) + '\n' + JSON.stringify(premium) + '\n');
+  const usage = bridge.readUsage(dir);
+  assert.equal(usage.weekly, 79);
+  assert.match(bridge.reserveReason(usage, 1_700_000_000_000), /79%/);
+});
