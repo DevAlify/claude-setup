@@ -485,3 +485,20 @@ test('runTask refuses to implement while the review reserve is active', async ()
   assert.equal(meta.status, 'reserved');
   assert.match(meta.message, /80%/);
 });
+
+test('readUsage skips a newer session without rate limits; reserveReason ignores a reading past its weekly reset', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  mkdirSync(join(dir, 'a'), { recursive: true });
+  const older = join(dir, 'a', 'older.jsonl');
+  const newer = join(dir, 'a', 'newer.jsonl');
+  writeFileSync(older, JSON.stringify({ payload: { rate_limits: { primary: { used_percent: 5 }, secondary: { used_percent: 80, resets_at: 2000000000 } } } }) + '\n');
+  writeFileSync(newer, '{"type":"session_meta"}\n');
+  utimesSync(older, new Date(1000), new Date(1000));
+  const usage = bridge.readUsage(dir);
+  assert.equal(usage.weekly, 80);
+  assert.match(bridge.reserveReason(usage, 1_000_000_000_000), /80%/);
+  assert.equal(bridge.reserveReason(usage, 2_000_000_001_000), null);
+});

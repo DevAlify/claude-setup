@@ -19,40 +19,40 @@ const roles = () => JSON.parse(readFileSync(join(HERE, 'roles.json'), 'utf8'));
 // reviews; implementation goes to Claude subagents so cross-review never runs out mid-phase.
 export const RESERVE_PERCENT = 70;
 
-function newestJsonl(dir) {
-  let best = null;
+function jsonlNewestFirst(dir) {
+  const files = [];
   const walk = d => {
     for (const entry of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, entry.name);
       if (entry.isDirectory()) walk(p);
-      else if (entry.name.endsWith('.jsonl')) {
-        const t = statSync(p).mtimeMs;
-        if (!best || t > best.t) best = { p, t };
-      }
+      else if (entry.name.endsWith('.jsonl')) files.push({ p, t: statSync(p).mtimeMs });
     }
   };
   if (existsSync(dir)) walk(dir);
-  return best?.p ?? null;
+  return files.sort((a, b) => b.t - a.t).map(f => f.p);
 }
 
-/** Latest Codex rate limits from the newest local session log, or null if unknown. */
+/** Latest Codex rate limits found in the local session logs (newest file that has them), or null. */
 export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
-  const file = newestJsonl(sessionsDir);
-  if (!file) return null;
-  const lines = readFileSync(file, 'utf8').split(/\r?\n/).reverse();
-  for (const line of lines) {
-    if (!line.includes('"rate_limits"')) continue;
-    try {
-      const limits = JSON.parse(line)?.payload?.rate_limits;
-      if (!limits) continue;
-      return { fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
-    } catch { /* skip a partial line */ }
+  // ponytail: scans files newest-first and stops at the first one with rate_limits; fine for a few hundred sessions.
+  for (const file of jsonlNewestFirst(sessionsDir)) {
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/).reverse();
+    for (const line of lines) {
+      if (!line.includes('"rate_limits"')) continue;
+      try {
+        const limits = JSON.parse(line)?.payload?.rate_limits;
+        if (!limits) continue;
+        return { fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
+      } catch { /* skip a partial line */ }
+    }
   }
   return null;
 }
 
-export function reserveReason(usage) {
+export function reserveReason(usage, now = Date.now()) {
   if (!usage || usage.weekly == null || usage.weekly < RESERVE_PERCENT) return null;
+  // A reading from before the weekly reset is stale: treat usage as unknown until Codex logs a new one.
+  if (usage.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now) return null;
   const when = usage.weeklyResetsAt ? new Date(usage.weeklyResetsAt * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'desconhecido';
   return `reserva de revisão: limite semanal do Codex em ${usage.weekly}% (≥ ${RESERVE_PERCENT}%), reinicia em ${when}; implemente com um subagente Claude e use o Codex só para revisar (DELEGATE_IGNORE_RESERVE=1 força)`;
 }
