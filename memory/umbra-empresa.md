@@ -24,7 +24,7 @@ Atenção: RDAP via rdap.org devolve 404 para `.io`/`.co` mesmo registrados — 
 WHOIS com controle. Foi assim que errei antes.
 
 **Empresa nova (contrato social de 25/09/2026, lido em Downloads/CONTRATO_SPB2650234967_ASSINADO.pdf):**
-**SYPHER WAY & UMBRA LIMITADA**, com nome fantasia "SYPHER WAY | UMBRA", EPP (LC 123), sede em São Paulo/SP.
+**SYPHER WAY & UMBRA LIMITADA**, com nome fantasia SyphraX desde 06/10/2026 (antes "SYPHER WAY | UMBRA"), EPP (LC 123), sede em São Paulo/SP.
 Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores e **qualquer um assina sozinho**:
 Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
 encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
