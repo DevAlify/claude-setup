@@ -1,6 +1,8 @@
 # graphify
-- **graphify** (`~/.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+- **graphify** (`~/.claude/skills/graphify/SKILL.md`): grafo de conhecimento do código. Trigger: `/graphify`.
+- **Grafo primeiro.** Repositório com `graphify-out/graph.json` (backoffice, hyperion, monitor, sites-preview, sypherway-web): para entender código, achar quem chama o quê ou o impacto de uma mudança, rode antes `graphify query "<pergunta>"`, `graphify path "A" "B"`, `graphify explain "X"` ou `graphify affected "X"`, e só depois abra os arquivos que o grafo apontou.
+- **Em worktree** (`.worktrees/...`), o grafo não existe na pasta: passe `--graph <checkout principal>/graphify-out/graph.json`.
+- **Atualização:** o hook de commit do checkout principal refaz o grafo sozinho (só AST, sem LLM, em segundo plano). Grafo novo num repositório: `graphify extract . --code-only` e depois `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`. Nunca rodar modos que chamam LLM sem aviso de custo.
 
 # Como trabalhamos (Alify, Umbra e SypherWay)
 
