@@ -8,6 +8,8 @@ metadata:
   modified: 2026-09-28T05:17:00.564Z
 ---
 
+**SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). Ainda a confirmar: se Umbra e SypherWay continuam como marcas de produto, e quando sites, backoffice e contratos migram para SyphraX.
+
 A empresa do Alify chama-se **Umbra** — é a **razão social**, com um "a" só.
 **Domínio e Instagram usam "umbraa"** (dois "a" no final), porque "umbra" está
 praticamente tomado (decidido 2026-09-22). `umbra.io` e `umbra.co` estão
