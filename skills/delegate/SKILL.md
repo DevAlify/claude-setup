@@ -24,9 +24,9 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
 - O revisor é sempre de outro fornecedor: código do Codex é revisado por um subagente Claude Sonnet; código do Claude, pelo `delegate.mjs review`.
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
-- **Reserva de revisão (decisão do Alify, 04/10/2026).**
+- **Reserva de revisão (decisão do Alify, 05/10/2026, A + C).**
   - **Antes de cada onda de tarefas:** rode `node ~/.claude/skills/delegate/delegate.mjs usage`. Ele lê o uso dos limites de 5h e semanal no log de sessão do Codex.
-  - **A partir de 70% do semanal:** o Codex só revisa, e a implementação vai para subagentes Claude da mesma função (Sonnet com o mesmo agente; Opus no que for difícil). O `run` recusa a tarefa com status `reserved` e a mensagem. `DELEGATE_IGNORE_RESERVE=1` força, mas só com um motivo explícito.
+  - **Teto por função:** mockup 40%, frontend/backend 70%, mechanical 85%. `run` e `resume` seguem o plano B ordenado do `roles.json`: mockup usa Sol high até 70%, depois Claude Opus; frontend/backend usam Claude Sonnet com o mesmo agente; mechanical usa Claude Haiku. Revisão sempre liberada. Destino Codex herda o teto das funções com o mesmo modelo (Sol 70%); a rota fica em `meta.json`. Destino Claude devolve `reserved` com modelo e agente. `usage` mostra as rotas atuais; leitura vencida conta 0%. `DELEGATE_IGNORE_RESERVE=1` força o papel original, só com motivo explícito.
   - **Se o limite zerar mesmo assim:** o Claude segue desenvolvendo, e a revisão cruzada vira pendência marcada no Linear ("revisão Codex pendente"), disparada quando o limite voltar. Nada entra em `main` sem a revisão cruzada aprovada.
 
 ## Fluxo
@@ -42,7 +42,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
    - `failed`: leia `<run>/stderr.txt` e `events.jsonl`; se houver `meta.installError`, confira `<run>/install.txt`. Corrija o cartão e despache de novo uma única vez. Falhou de novo: trate como BLOCKED.
    - `failed` com `commitError` no meta.json: o trabalho do Codex já está na worktree. Corrija a causa ali (ex.: hook de pre-commit sem node_modules) e commite à mão com o `commit_message` do `final.json`. Não redespache.
    - `rate_limited`: rode a mesma tarefa num subagente Claude da mesma função (Sonnet com o mesmo agente) e deixe a revisão do Codex pendente, conforme a reserva de revisão acima.
-   - `reserved`: a reserva de revisão está ativa. Implemente com um subagente Claude; o Codex só revisa.
+   - `reserved`: execute o plano B com o modelo e agente Claude indicados na mensagem. Revisão sempre liberada.
 6. **Revisão cruzada.** Para código do Codex, abra um subagente Claude Sonnet com `subagent_type: cross-reviewer`, apontando para o cartão, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`: `verdict`, `summary` e `findings`. `APPROVE` libera o passo 7; `CHANGES_REQUIRED` exige correção via `resume`, no máximo 2 rodadas (a ponte bloqueia a terceira). Depois disso, BLOCKED.
 7. **PR.** Confira `gh auth status` (conta DevAlify), dê push na branch `agent/<id>` e abra o PR com `gh pr create`, terminando o corpo com a linha de atribuição da sessão.
 8. **Linear.** Mova a issue para "In Review" e comente com o link do PR e o resumo do `final.json`.
@@ -52,8 +52,8 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
 ## Código feito pelo Claude
 Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base]` em background. A revisão usa o agente `cross-reviewer` em sandbox `read-only`. O parecer sai em `<run>/review.json`, validado por `review.schema.json`, com o veredito `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`. Ambos retornam código de saída 0; confira o veredito antes de prosseguir. Falhas continuam com `failed` ou `rate_limited`.
 
-## Mudou um agente ou uma skill de design?
-Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança.
+## Mudou um agente, uma skill de design ou o CLAUDE.md?
+Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele gera também o `~/.codex/AGENTS.md`, com instrução para ler a memória da empresa ao vivo em `~/.claude/memory/` e uma cópia do índice como reserva.
 
 ## Logs
 Cada execução fica em `%LOCALAPPDATA%/agent-runs/<id>/` no Windows e `~/.local/state/agent-runs/<id>/` no Linux (ou `AGENT_RUNS_DIR`): `card.md`, `prompt.md`, `install.txt` (quando há instalação), `events.jsonl`, `stderr.txt`, `final.json` ou `review.json`, `meta.json` (inclui `usage` com os tokens).

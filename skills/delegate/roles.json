@@ -1,9 +1,9 @@
 {
   "spec":         { "executor": "claude", "model": "opus" },
   "final-review": { "executor": "claude", "model": "opus", "agent": "tech-lead" },
-  "mockup":       { "executor": "codex", "model": "gpt-6-astra", "effort": "high",   "agent": null, "skills": ["impeccable", "high-end-visual-design", "design-taste-frontend"] },
-  "frontend":     { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "frontend-implementer", "skills": ["impeccable", "test-driven-development", "verification-before-completion"] },
-  "backend":      { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "backend-engineer", "skills": ["test-driven-development", "verification-before-completion"] },
-  "mechanical":   { "executor": "codex", "model": "gpt-6-luna",  "effort": "low",    "agent": null, "skills": ["ponytail"] },
+  "mockup":       { "executor": "codex", "model": "gpt-6-astra", "effort": "high",   "agent": null, "maxWeekly": 40, "fallback": [{"executor":"codex","model":"gpt-6.1-sol","effort":"high"},{"executor":"claude","model":"opus"}], "skills": ["impeccable", "high-end-visual-design", "design-taste-frontend"] },
+  "frontend":     { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "frontend-implementer", "maxWeekly": 70, "fallback": [{"executor":"claude","model":"sonnet","agent":"frontend-implementer"}], "skills": ["impeccable", "test-driven-development", "verification-before-completion"] },
+  "backend":      { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "backend-engineer", "maxWeekly": 70, "fallback": [{"executor":"claude","model":"sonnet","agent":"backend-engineer"}], "skills": ["test-driven-development", "verification-before-completion"] },
+  "mechanical":   { "executor": "codex", "model": "gpt-6-luna",  "effort": "low",    "agent": null, "maxWeekly": 85, "fallback": [{"executor":"claude","model":"haiku"}], "skills": ["ponytail"] },
   "review":       { "executor": "codex", "model": "gpt-6.1-sol", "effort": "medium", "agent": "cross-reviewer", "skills": [] }
 }

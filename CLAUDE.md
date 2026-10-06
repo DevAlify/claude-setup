@@ -26,7 +26,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - Revisão sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`.
 - Merge: depois de abrir o PR e a revisão cruzada aprovar, o próprio Claude faz o merge. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
 - Subagente Claude implementando só quando o Codex estiver sem limite (`rate_limited`), fora do ar ou quando a tarefa precisar de algo que só existe aqui (MCP, conectores).
-- **Reserva de revisão (04/10/2026):** antes de cada onda de tarefas, `delegate.mjs usage`. Com 70% ou mais do limite semanal do Codex usado, o Codex só revisa e os subagentes Claude implementam. Se o limite zerar, o Claude segue desenvolvendo e a revisão do Codex fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada.
+- **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`; revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada.
 - Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes ou skills.
 
 ## Front-end

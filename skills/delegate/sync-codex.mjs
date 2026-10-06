@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Mirrors our Claude setup into Codex: the agents used by roles.json (md -> toml)
-// and the skills Codex does not ship (design, humanizer, graphify). Run again after any agent or skill change.
+// skills Codex does not ship, and company instructions. Run again after any configuration change.
 import { readFileSync, writeFileSync, mkdirSync, cpSync, realpathSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -24,9 +24,20 @@ export function agentToToml({ name, description, body }) {
 }
 
 export function sync({ claudeHome = join(homedir(), '.claude'), codexHome = join(homedir(), '.codex') } = {}) {
+  claudeHome = resolve(claudeHome);
+  const memoryHome = join(claudeHome, 'memory');
+  const memoryPath = join(memoryHome, 'MEMORY.md').replaceAll('\\', '/');
+  const memory = readFileSync(memoryPath, 'utf8').replace(/\]\(([^)]+)\)/g, (link, target) =>
+    /^(?:[a-z]+:|#)/i.test(target) || isAbsolute(target) ? link : `](${resolve(memoryHome, target).replaceAll('\\', '/')})`);
+  const memorySection = `## Memória da empresa\n\nNo início de cada tarefa, ler \`${memoryPath}\` e abrir os arquivos relevantes. Memória nova vai para \`${memoryHome.replaceAll('\\', '/')}\`, no mesmo formato: frontmatter com \`name\`, \`description\` e \`metadata.type\`, e uma linha no índice.\n\n### Índice de reserva\n\n${memory}`;
+  const instructions = readFileSync(join(claudeHome, 'CLAUDE.md'), 'utf8')
+    .replace(/^@~\/\.claude\/memory\/MEMORY\.md\r?$/gm, () => memorySection.trimEnd())
+    .replace(/^@([^\r\n]+)\r?$/gm, (_, path) => `Ler \`${path}\`.`)
+    .replace(/~\/\.Codex\b/g, '~/.claude');
   const roles = JSON.parse(readFileSync(join(HERE, 'roles.json'), 'utf8'));
   const agents = [...new Set(Object.values(roles).filter(r => r.executor === 'codex' && r.agent).map(r => r.agent))];
   mkdirSync(join(codexHome, 'agents'), { recursive: true });
+  writeFileSync(join(codexHome, 'AGENTS.md'), `<!-- Arquivo gerado pelo sync-codex; editar à mão se perde na próxima sincronização. -->\n\n${instructions}`);
   for (const name of agents) {
     const md = readFileSync(join(claudeHome, 'agents', `${name}.md`), 'utf8');
     writeFileSync(join(codexHome, 'agents', `${name}.toml`), agentToToml(parseAgent(md)));

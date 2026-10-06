@@ -15,10 +15,6 @@ const REQUIRED = ['Issue', 'Função', 'Repositório', 'Objetivo', 'Critérios d
 
 const roles = () => JSON.parse(readFileSync(join(HERE, 'roles.json'), 'utf8'));
 
-// Review reserve (Alify, 04/10/2026): once the weekly Codex limit reaches this share, Codex only
-// reviews; implementation goes to Claude subagents so cross-review never runs out mid-phase.
-export const RESERVE_PERCENT = 70;
-
 function jsonlNewestFirst(dir) {
   const files = [];
   const walk = d => {
@@ -54,13 +50,23 @@ export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
   return usage;
 }
 
-export function reserveReason(usage, now = Date.now()) {
-  if (!usage || usage.weekly == null || usage.weekly < RESERVE_PERCENT) return null;
-  // A reading from before the weekly reset is stale: treat usage as unknown until Codex logs a new one.
-  if (usage.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now) return null;
-  const when = usage.weeklyResetsAt ? new Date(usage.weeklyResetsAt * 1000).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'desconhecido';
-  return `reserva de revisão: limite semanal do Codex em ${usage.weekly}% (≥ ${RESERVE_PERCENT}%), reinicia em ${when}; implemente com um subagente Claude e use o Codex só para revisar (DELEGATE_IGNORE_RESERVE=1 força)`;
+export function route(role, roles, usage, now = Date.now()) {
+  const original = { executor: role.executor, model: role.model, effort: role.effort, agent: role.agent, reason: null };
+  const weekly = usage?.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now ? 0 : usage?.weekly ?? 0;
+  if (role.name === 'review' || role.executor !== 'codex' || role.maxWeekly == null || weekly < role.maxWeekly) return original;
+  for (const alternative of role.fallback ?? []) {
+    // Match the destination model's capped roles; review has no ceiling and cannot lend its exemption.
+    const ceilings = Object.values(roles).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
+    if (alternative.executor === 'codex' && (!ceilings.length || weekly >= Math.min(...ceilings))) continue;
+    return { executor: alternative.executor, model: alternative.model, effort: alternative.effort, agent: alternative.agent,
+      reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); usar ${alternative.executor} ${alternative.model}${alternative.agent ? ` com agente ${alternative.agent}` : ''} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
+  }
+  throw new Error(`role ${role.name}: no fallback fits weekly usage ${weekly}%`);
 }
+
+const taskRoute = (role, usage) => route(role, roles(), process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage);
+const routingMeta = (original, destination) => ({ model: destination.model, effort: destination.effort,
+  routedFrom: { executor: original.executor, model: original.model, effort: original.effort, agent: original.agent }, routedTo: destination });
 
 export function resolveRole(name) {
   const all = roles();
@@ -230,9 +236,10 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
 
 export async function runTask({ cardPath, usage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
-  const role = resolveRole(cardField(card, 'Função'));
-  const reserved = process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : reserveReason(usage);
-  if (reserved) return { status: 'reserved', role: role.name, message: reserved, usage };
+  const original = resolveRole(cardField(card, 'Função'));
+  const destination = taskRoute(original, usage);
+  if (destination.executor === 'claude') return { status: 'reserved', role: original.name, message: destination.reason, usage, ...routingMeta(original, destination) };
+  const role = { ...original, model: destination.model, effort: destination.effort };
   const repo = resolve(cardField(card, 'Repositório'));
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
@@ -246,7 +253,7 @@ export async function runTask({ cardPath, usage = null }) {
   const prompt = buildPrompt({ agentBody, role, card });
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, repo, worktree, branch, rounds: 0, startedAt: now() };
+  const meta = { id, role: role.name, ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
@@ -265,11 +272,13 @@ export async function runTask({ cardPath, usage = null }) {
 export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
-  const reserved = process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : reserveReason(usage);
-  if (reserved) return { id, status: 'reserved', role: meta.role, message: reserved, usage };
+  const original = resolveRole(meta.role);
+  const destination = taskRoute(original, usage);
+  if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
-  const role = resolveRole(meta.role);
+  const role = { ...original, model: destination.model, effort: destination.effort };
+  Object.assign(meta, routingMeta(original, destination));
   meta.rounds += 1;
   rmSync(join(runDir, 'final.json'), { force: true });
   const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
@@ -297,7 +306,11 @@ const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
   review: ([worktree, base]) => reviewTask({ worktree, base }),
-  usage: async () => ({ ...(readUsage() ?? { status: 'unknown' }), reserve: reserveReason(readUsage()) }),
+  usage: async () => {
+    const usage = readUsage();
+    const all = roles();
+    return { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+  },
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
