@@ -25,7 +25,7 @@ test("agentToToml refuses a body that would break the TOML literal", () => {
   assert.throws(() => agentToToml({ name: 'x', description: 'd', body: "a ''' b" }), /cannot contain '''/);
 });
 
-test('sync writes the codex agents from roles.json and copies the design skills', () => {
+test('sync writes agents, skills and company instructions with live memory and an absolute fallback index', () => {
   const base = mkdtempSync(join(tmpdir(), 'sync-'));
   const claudeHome = join(base, 'claude'), codexHome = join(base, 'codex');
   mkdirSync(join(claudeHome, 'agents'), { recursive: true });
@@ -35,8 +35,31 @@ test('sync writes the codex agents from roles.json and copies the design skills'
     mkdirSync(join(claudeHome, 'skills', skill), { recursive: true });
     writeFileSync(join(claudeHome, 'skills', skill, 'SKILL.md'), `# ${skill}`);
   }
+  mkdirSync(join(claudeHome, 'memory'), { recursive: true });
+  const instructions = '# Regras\nClaude orquestra. Leia `~/.claude/skills/delegate/SKILL.md`.\n\n@~/.claude/memory/MEMORY.md\n@~/.claude/extra.md\n\n## Final\nTexto preservado.\n';
+  writeFileSync(join(claudeHome, 'CLAUDE.md'), instructions);
+  writeFileSync(join(claudeHome, 'memory', 'MEMORY.md'), '# Índice\n- [Reserva](feedback-reserva.md)\n- [Fonte](https://example.com/memory)\n');
   const result = sync({ claudeHome, codexHome });
   assert.deepEqual(result.agents.sort(), ['backend-engineer', 'cross-reviewer', 'frontend-implementer']);
   assert.match(readFileSync(join(codexHome, 'agents', 'frontend-implementer.toml'), 'utf8'), /^name = "frontend-implementer"/);
   for (const skill of SKILLS) assert.ok(existsSync(join(codexHome, 'skills', skill, 'SKILL.md')));
+  assert.ok(existsSync(join(codexHome, 'AGENTS.md')));
+  const agents = readFileSync(join(codexHome, 'AGENTS.md'), 'utf8');
+  const memoryHome = join(claudeHome, 'memory').replaceAll('\\', '/');
+  assert.match(agents, /gerado.*sync-codex/);
+  assert.match(agents, /editar à mão.*perde/);
+  assert.match(agents, /## Memória da empresa/);
+  assert.ok(agents.includes(`${memoryHome}/MEMORY.md`));
+  assert.match(agents, /início de cada tarefa/);
+  assert.match(agents, /frontmatter.*name.*description.*metadata\.type/);
+  assert.match(agents, /linha no índice/);
+  assert.ok(agents.includes(`[Reserva](${memoryHome}/feedback-reserva.md)`));
+  assert.ok(agents.includes('[Fonte](https://example.com/memory)'));
+  assert.doesNotMatch(agents, /^@/m);
+  assert.doesNotMatch(agents, /~\/\.Codex/);
+  assert.ok(agents.includes('# Regras\nClaude orquestra. Leia `~/.claude/skills/delegate/SKILL.md`.\n'));
+  assert.ok(agents.endsWith('\n## Final\nTexto preservado.\n'));
+  writeFileSync(join(claudeHome, 'memory', 'MEMORY.md'), '# Índice atualizado\n');
+  sync({ claudeHome, codexHome });
+  assert.ok(readFileSync(join(codexHome, 'AGENTS.md'), 'utf8').includes('# Índice atualizado'));
 });

@@ -454,7 +454,7 @@ test('CLI main guard runs through a symlinked module path (junction), not just a
   assert.equal(meta.status, 'DONE');
 });
 
-test('readUsage reads the newest session rate limits and reserveReason applies the 70% weekly rule', async () => {
+test('readUsage reads the newest session rate limits and routing applies the backend weekly ceiling', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
@@ -470,9 +470,9 @@ test('readUsage reads the newest session rate limits and reserveReason applies t
   assert.equal(usage.weekly, 76);
   assert.equal(usage.fiveHour, 10);
   assert.equal(usage.weeklyResetsAt, 1791585707);
-  assert.match(bridge.reserveReason(usage, 1_700_000_000_000), /76%/);
-  assert.equal(bridge.reserveReason({ weekly: 69, fiveHour: 99 }), null);
-  assert.equal(bridge.reserveReason(null), null);
+  assert.match(bridge.route(resolveRole('backend'), routingRoles, usage, 1_700_000_000_000).reason, /76%/);
+  assert.equal(bridge.route(resolveRole('backend'), routingRoles, { weekly: 69, fiveHour: 99 }).reason, null);
+  assert.equal(bridge.route(resolveRole('backend'), routingRoles, null).reason, null);
 });
 
 test('runTask refuses to implement while the review reserve is active', async () => {
@@ -484,9 +484,11 @@ test('runTask refuses to implement while the review reserve is active', async ()
   const meta = await bridge.runTask({ cardPath: card, usage: { weekly: 80, fiveHour: 1, weeklyResetsAt: null } });
   assert.equal(meta.status, 'reserved');
   assert.match(meta.message, /80%/);
+  assert.match(meta.message, /sonnet/);
+  assert.match(meta.message, /backend-engineer/);
 });
 
-test('readUsage skips a newer session without rate limits; reserveReason ignores a reading past its weekly reset', async () => {
+test('readUsage skips a newer session without rate limits; routing ignores a reading past its weekly reset', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
@@ -499,8 +501,8 @@ test('readUsage skips a newer session without rate limits; reserveReason ignores
   utimesSync(older, new Date(1000), new Date(1000));
   const usage = bridge.readUsage(dir);
   assert.equal(usage.weekly, 80);
-  assert.match(bridge.reserveReason(usage, 1_000_000_000_000), /80%/);
-  assert.equal(bridge.reserveReason(usage, 2_000_000_001_000), null);
+  assert.match(bridge.route(resolveRole('backend'), routingRoles, usage, 1_000_000_000_000).reason, /80%/);
+  assert.equal(bridge.route(resolveRole('backend'), routingRoles, usage, 2_000_000_001_000).reason, null);
 });
 
 test('readUsage picks the latest event across interleaved sessions; resume respects the reserve and keeps artifacts', async () => {
@@ -552,5 +554,62 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
   writeFileSync(join(dir, 'p', 's.jsonl'), JSON.stringify(codex) + '\n' + JSON.stringify(premium) + '\n');
   const usage = bridge.readUsage(dir);
   assert.equal(usage.weekly, 79);
-  assert.match(bridge.reserveReason(usage, 1_700_000_000_000), /79%/);
+  assert.match(bridge.route(resolveRole('backend'), routingRoles, usage, 1_700_000_000_000).reason, /79%/);
+});
+
+const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
+for (const [name, weekly, executor, model, effort, agent] of [
+  ['mockup', 39, 'codex', 'gpt-6-astra', 'high', null],
+  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'high', undefined],
+  ['mockup', 75, 'claude', 'opus', undefined, undefined],
+  ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
+  ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
+  ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', null],
+  ['mechanical', 85, 'claude', 'haiku', undefined, undefined],
+  ['review', 99, 'codex', 'gpt-6.1-sol', 'medium', 'cross-reviewer'],
+]) test('route ' + name + ' at ' + weekly + '%', () => {
+  assert.equal(typeof bridge.route, 'function');
+  const result = bridge.route(resolveRole(name), routingRoles, { weekly });
+  assert.deepEqual({ executor: result.executor, model: result.model, effort: result.effort, agent: result.agent }, { executor, model, effort, agent });
+});
+
+test('route treats an expired reading as zero and is independent of the environment', () => {
+  assert.equal(typeof bridge.route, 'function');
+  assert.equal(bridge.route(resolveRole('mockup'), routingRoles, { weekly: 99, weeklyResetsAt: 1 }, 1001).model, 'gpt-6-astra');
+});
+
+test('run and resume route mockup to Sol and persist both endpoints', async () => {
+  const { card, base } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
+  const first = await runTask({ cardPath: card, usage: { weekly: 50 } });
+  assert.equal(first.model, 'gpt-6.1-sol');
+  assert.equal(first.effort, 'high');
+  assert.equal(first.routedFrom.model, 'gpt-6-astra');
+  assert.equal(first.routedTo.model, 'gpt-6.1-sol');
+  const messagePath = join(base, 'message.md');
+  writeFileSync(messagePath, 'continue');
+  const second = await resumeTask({ id: first.id, messagePath, usage: { weekly: 50 } });
+  assert.equal(second.model, 'gpt-6.1-sol');
+  assert.equal(second.effort, 'high');
+  const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'meta.json'), 'utf8'));
+  assert.equal(saved.routedTo.model, 'gpt-6.1-sol');
+});
+
+test('DELEGATE_IGNORE_RESERVE forces the original role in run and resume', async () => {
+  const { card, base } = sandbox();
+  process.env.DELEGATE_IGNORE_RESERVE = '1';
+  try {
+    const first = await runTask({ cardPath: card, usage: { weekly: 99 } });
+    assert.equal(first.model, 'gpt-6.1-sol');
+    const messagePath = join(base, 'message.md');
+    writeFileSync(messagePath, 'continue');
+    assert.equal((await resumeTask({ id: first.id, messagePath, usage: { weekly: 99 } })).status, 'DONE');
+  } finally { delete process.env.DELEGATE_IGNORE_RESERVE; }
+});
+
+test('usage CLI includes current routes for all roles', () => {
+  const result = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
+  assert.equal(result.routes.review.executor, 'codex');
+  assert.equal(result.routes.spec.executor, 'claude');
+  assert.ok(result.routes.mockup.model);
 });
