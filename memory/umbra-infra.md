@@ -49,7 +49,7 @@ cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)"
 
 **Backup:** VPS + Google Drive, via rclone e criptografado (UMB-27), mais o snapshot semanal da Hostinger. Sem R2. Ver [[backoffice-docs-devops-storage]].
 
-**Clientes:** a infraestrutura fica na conta do cliente. AWS é o padrão da fase paga, e a Oracle paga é opção de custo. A conta Oracle grátis (tenancy `umbraa`) é só laboratório.
+**Clientes:** a infraestrutura fica na conta do cliente. A empresa não hospeda nem mantém projetos de clientes: desenvolve na infraestrutura deles, e a cobrança segue esse modelo (decisão confirmada pelo Alify em 07/10/2026). Por isso o DevOps do backoffice monitora só a nossa VPS. Aviso de site de cliente fora do ar, se vier, é outro mecanismo. AWS é o padrão da fase paga, e a Oracle paga é opção de custo. A conta Oracle grátis (tenancy `umbraa`) é só laboratório.
 
 **Auto mode:** o classificador bloqueia ações de produção ("Production Deploy", "Modify Shared Resources"). Nesse caso, o Alify roda o script ou libera a permissão.
 
