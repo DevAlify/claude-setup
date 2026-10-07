@@ -1,2 +1,1 @@
 - A memória da empresa fica em `~/.claude/memory/` (importada pelo `CLAUDE.md` global). Aqui, só o que for exclusivo do umbra-web.
-- [Permissões v2 fica local](founder-interno-local.md) — só essa spec fica em Documents/founder-interno (nunca git, Linear ou Artifact); o resto sobe normal.
