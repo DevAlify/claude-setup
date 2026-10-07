@@ -8,7 +8,7 @@ metadata:
   modified: 2026-09-28T05:17:00.564Z
 ---
 
-**Cadastro (CNPJ, conferido em 06/10/2026):** Sypher Way & Umbra Limitada, nome fantasia SyphraX (no CNPJ ainda aparece "Sypher Way Umbra"; atualização no governo pendente), EPP, inscrição em 26/09/2026; sede Rua Barros Penteado, 486, Jardim Roseli, São Paulo/SP, CEP 08380-012. É o endereço do contrato (variável COMPANY_ADDRESS do backoffice).
+**Cadastro (CNPJ, conferido em 06/10/2026):** Sypher Way & Umbra Limitada, nome fantasia syphrax (sempre minúsculo, no texto e no logo) (no CNPJ ainda aparece "Sypher Way Umbra"; atualização no governo pendente), EPP, inscrição em 26/09/2026; sede Rua Barros Penteado, 486, Jardim Roseli, São Paulo/SP, CEP 08380-012. É o endereço do contrato (variável COMPANY_ADDRESS do backoffice).
 
 **SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). Ainda a confirmar: se Umbra e SypherWay continuam como marcas de produto, e quando sites, backoffice e contratos migram para SyphraX.
 
@@ -24,7 +24,7 @@ Atenção: RDAP via rdap.org devolve 404 para `.io`/`.co` mesmo registrados — 
 WHOIS com controle. Foi assim que errei antes.
 
 **Empresa nova (contrato social de 25/09/2026, lido em Downloads/CONTRATO_SPB2650234967_ASSINADO.pdf):**
-**SYPHER WAY & UMBRA LIMITADA**, com nome fantasia SyphraX desde 06/10/2026 (antes "SYPHER WAY | UMBRA"), EPP (LC 123), sede em São Paulo/SP.
+**SYPHER WAY & UMBRA LIMITADA**, com nome fantasia syphrax (sempre minúsculo, no texto e no logo) desde 06/10/2026 (antes "SYPHER WAY | UMBRA"), EPP (LC 123), sede em São Paulo/SP.
 Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores e **qualquer um assina sozinho**:
 Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
 encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
