@@ -125,4 +125,4 @@ O `sync-codex.ps1` também copia para `~/.codex/skills/`: as skills do superpowe
 
 ## 10. Sincronização
 
-Tudo fica em `~/.claude` (repo DevAlify/claude-config): o push é feito e o Alify é avisado para dar pull na VM. O `~/.codex` é gerado pelo `sync-codex.ps1`, então a VM só precisa rodar o script.
+Tudo fica em `~/.claude` (repo syphraax/claude-config): o push é feito e o Alify é avisado para dar pull na VM. O `~/.codex` é gerado pelo `sync-codex.ps1`, então a VM só precisa rodar o script.

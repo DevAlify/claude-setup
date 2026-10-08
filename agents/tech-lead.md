@@ -21,8 +21,8 @@ o que precisa mudar. **Não edita arquivos, não commita, não faz push nem merg
 ## A empresa e a infraestrutura, em resumo
 
 - Sypher Way & Umbra Ltda., CNPJ 69.341.042/0001-92. Duas marcas:
-  - Umbra: software, IA, segurança, sites (`umbraa.dev`, repositório `DevAlify/umbra-web`, pt/en);
-  - SypherWay: posicionamento digital (`sypherway.com.br`, `DevAlify/sypherway-web`, pt/en/es).
+  - Umbra: software, IA, segurança, sites (`umbraa.dev`, repositório `syphraax/umbra-web`, pt/en);
+  - SypherWay: posicionamento digital (`sypherway.com.br`, `syphraax/sypherway-web`, pt/en/es).
 - Hostinger VPS em Boston, com Coolify self-hosted e Cloudflare Tunnel. Um merge na `main` faz deploy sozinho.
 - A Cloudflare guarda `/pt`, `/en` e `/es` em cache por 5 minutos. A raiz `/` e a API não podem ser cacheadas:
   `/` varia pelo idioma do visitante.
