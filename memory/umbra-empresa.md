@@ -52,7 +52,7 @@ controlador na página de privacidade dela) e como as duas marcas se apresentam 
 `gustavo@umbraa.dev` e `paulo@umbraa.dev` — são os logins deles no backoffice. Três pessoas, "meio atoladas" — por isso a
 aposta em agentes de IA internos (UMB-6) e no backoffice (UMB-16).
 
-Repo: `DevAlify/umbra-web` (privado) — é o **site institucional** (front) só.
+Repo: `syphraax/umbra-web` (privado) — é o **site institucional** (front) só.
 **Não renomear o repo nem o nome técnico** "umbra" em código/docs: só o que é
 domínio (URLs, e-mails, SITE_URL) muda para "umbraa".
 

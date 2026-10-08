@@ -10,7 +10,7 @@ metadata:
 
 Nos sistemas que desenvolvemos (produtos e projetos de clientes), o padrão de autenticação é o **Auth.js (NextAuth) na versão estável mais recente**. Sempre conferir a versão e a compatibilidade com o Next em uso antes de adotar.
 
-Exceção registrada: o backoffice interno (DevAlify/backoffice) usa login próprio com Google (OAuth + PKCE, verificação com `jose`, sessões em `app.sessions`), porque já tinha usuários, papéis e auditoria próprios — decidido em 28/09/2026 (ADR 0005 do backoffice).
+Exceção registrada: o backoffice interno (syphraax/backoffice) usa login próprio com Google (OAuth + PKCE, verificação com `jose`, sessões em `app.sessions`), porque já tinha usuários, papéis e auditoria próprios — decidido em 28/09/2026 (ADR 0005 do backoffice).
 
 **Why:** o Alify definiu como padrão da casa ao aprovar a exceção do backoffice.
 

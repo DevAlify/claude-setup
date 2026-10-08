@@ -1,6 +1,6 @@
 ---
 name: sypherway-site
-description: "Site da Sypher Way: repo DevAlify/sypherway-web (privado) em Documents/GitHub/sypherway-web; pt/en/es, WhatsApp + formulário; design do eclipse (Terra azul = Sypher, lua quente = Umbra)"
+description: "Site da Sypher Way: repo syphraax/sypherway-web (privado) em Documents/GitHub/sypherway-web; pt/en/es, WhatsApp + formulário; design do eclipse (Terra azul = Sypher, lua quente = Umbra)"
 metadata:
   type: project
 ---
@@ -10,7 +10,7 @@ agentes de IA); **Sypher Way = camada de frente** (publicidade e captação de l
 A Sypher vende serviço próprio (tráfego pago Meta/Google, criativos, redes sociais,
 atendimento de leads no WhatsApp) **e** revende a Umbra, mas **nunca constrói nada**.
 
-Repo: `DevAlify/sypherway-web` (privado), pasta `Documents/GitHub/sypherway-web`,
+Repo: `syphraax/sypherway-web` (privado), pasta `Documents/GitHub/sypherway-web`,
 criado 2026-09-24 com a infra do hyperion (Next 16, CI, Penumbra, Dockerfile,
 headers, proxy.ts). Entrevista registrada no `PRODUCT.md` de lá.
 

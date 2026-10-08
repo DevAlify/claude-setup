@@ -9,9 +9,9 @@ metadata:
 ---
 
 Fontes oficiais da Umbra (conta GitHub DevAlify):
-- **Design system:** https://github.com/DevAlify/su-design-system. Consultar antes de qualquer UI nova, junto com o mockup aprovado ([[feedback-mockup-antes-front]]).
-- **Brand kit:** https://github.com/DevAlify/su-brandkit. Cores, logo, tipografia e voz da empresa.
-- **Arquitetura:** https://github.com/DevAlify/architecture-design, com o desenho da arquitetura conforme os artefatos.
+- **Design system:** https://github.com/syphraax/su-design-system. Consultar antes de qualquer UI nova, junto com o mockup aprovado ([[feedback-mockup-antes-front]]).
+- **Brand kit:** https://github.com/syphraax/su-brandkit. Cores, logo, tipografia e voz da empresa.
+- **Arquitetura:** https://github.com/syphraax/architecture-design, com o desenho da arquitetura conforme os artefatos.
 
 **Regra (pedida pelo Alify em 2026-09-29):** manter a arquitetura sempre atualizada. Toda mudança de arquitetura, como serviço novo, infra, integração ou fluxo de dados, atualiza o repo architecture-design usando estes dois artefatos como base:
 - https://claude.ai/artifact/C2J4CRNF7XmCqYMd644Nz1

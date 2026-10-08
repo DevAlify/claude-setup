@@ -5,10 +5,10 @@
 - [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
 - [Infra Umbra](umbra-infra.md) — estado atual: Hostinger KVM 4 + Coolify self-hosted + Cloudflare Tunnel, apps, borda, e-mail, domínios, monitor, backoffice.
 - [Mapa de segredos e scripts](umbra-infra-segredos.md) — onde fica cada token e script no PC e na VPS (só caminhos, nunca valores).
-- [Site da Sypher Way](sypherway-site.md) — repo DevAlify/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
+- [Site da Sypher Way](sypherway-site.md) — repo syphraax/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
 - [Linear: workspace certo](linear-workspace-certo.md) — usar o workspace umbraa (times Umbraa e Sypher); hyperionint é o errado.
 - [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível nos sites: mostrar a ideia/antes-depois e esperar o ok.
-- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo DevAlify/claude-config; mudou regra/skill/memória → push e avisar para dar pull na VM.
+- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo syphraax/claude-config; mudou regra/skill/memória → push e avisar para dar pull na VM.
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
 - [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
@@ -24,3 +24,4 @@
 - [Responder em português](feedback-responder-em-portugues.md) — chat com o Alify sempre em português; código/commits seguem em inglês.
 - [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — A + C (05/10/2026), teto por função e plano B no roles.json; revisão sempre liberada, merge espera aprovação.
 - [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (rodadas de plano, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre.
+- [Organização GitHub syphraax](github-org-syphraax.md) — repos da empresa na org (free: sem proteção de branch em privado); chaves de deploy precisam estar ligadas na org.

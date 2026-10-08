@@ -18,7 +18,7 @@
 - Processos só morrem pelo PID salvo em `meta.json`, nunca pelo nome.
 - Nenhum segredo em cartão, prompt, log ou commit.
 - Nunca usar travessão longo (—) em código, comentário, doc ou commit.
-- Tudo vive em `~/.claude` (repo DevAlify/claude-config): `skills/`, `agents/` e `docs/` estão na lista de permissão do `.gitignore`. Os commits vão nesse repo; o push e o aviso para dar pull na VM ficam para a Task 7.
+- Tudo vive em `~/.claude` (repo syphraax/claude-config): `skills/`, `agents/` e `docs/` estão na lista de permissão do `.gitignore`. Os commits vão nesse repo; o push e o aviso para dar pull na VM ficam para a Task 7.
 - Fim de toda mensagem de commit: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 
 ## Desvios da spec (decididos no planejamento, com motivo)

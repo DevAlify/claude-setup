@@ -41,7 +41,7 @@ Estado em 02/10/2026. Pendências não ficam aqui: estão no Linear (workspace u
 cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)" CLOUDFLARE_ACCOUNT_ID=791ff0612e898c7e937f300dee23b737 && docker run --rm --network bridge -v "$PWD":/app -w /app -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID node:24-alpine ./node_modules/.bin/wrangler d1 execute umbra-monitor --remote --config=wrangler.deploy.toml --json --command "SELECT ..."
 ```
 
-**Backoffice no ar** (Fases 1B e 1C, DevAlify/backoffice):
+**Backoffice no ar** (Fases 1B e 1C, syphraax/backoffice):
 - Login próprio com Google (ADR 0005).
 - Worker: sincroniza a cada hora; às 07:00 avisa das tarefas e limpa as sessões vencidas; às 08:00 (seg–sex) manda o resumo pela Resend.
 - DevOps: o coletor `umbra-ops-collect` roda pelo cron a cada 5 min, e os logins SSH vêm do journal (o Ubuntu 26.04 não tem `last`). O resultado fica em `/var/lib/umbra-ops`, que o worker monta como `/ops:ro`.
