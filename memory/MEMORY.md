@@ -23,3 +23,4 @@
 - [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto
 - [Responder em português](feedback-responder-em-portugues.md) — chat com o Alify sempre em português; código/commits seguem em inglês.
 - [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — A + C (05/10/2026), teto por função e plano B no roles.json; revisão sempre liberada, merge espera aprovação.
+- [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (rodadas de plano, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre.
