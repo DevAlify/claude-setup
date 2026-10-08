@@ -10,7 +10,7 @@ metadata:
 
 **Cadastro (CNPJ, conferido em 06/10/2026):** Sypher Way & Umbra Limitada, nome fantasia syphrax (sempre minúsculo, no texto e no logo) (no CNPJ ainda aparece "Sypher Way Umbra"; atualização no governo pendente), EPP, inscrição em 26/09/2026; sede Rua Barros Penteado, 486, Jardim Roseli, São Paulo/SP, CEP 08380-012. É o endereço do contrato (variável COMPANY_ADDRESS do backoffice).
 
-**SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). Ainda a confirmar: se Umbra e SypherWay continuam como marcas de produto, e quando sites, backoffice e contratos migram para SyphraX.
+**SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). **Marca única (decisão do Alify em 07/10/2026):** a empresa opera só como syphrax; as marcas Umbra e SypherWay foram aposentadas. A empresa é de tecnologia e não vende serviços de marketing (tráfego pago, criativos, redes sociais), que saíram do catálogo. O contrato v3 identifica a contratada só pela razão social, pelo nome fantasia syphrax e pelo CNPJ, e foi publicado sem esperar a atualização do nome fantasia no CNPJ.
 
 A empresa do Alify chama-se **Umbra** — é a **razão social**, com um "a" só.
 **Domínio e Instagram usam "umbraa"** (dois "a" no final), porque "umbra" está
@@ -70,8 +70,7 @@ Nomes já descartados e por quê — não sugerir de novo:
 **Why:** decisões de marca já custaram uma sessão inteira de pesquisa; re-abrir
 sem motivo desperdiça tempo e o contexto cultural do "Umbral" não é óbvio.
 
-**How to apply:** "Umbra" em copy, package names e docs; "umbraa" só em domínio,
-e-mail e redes. Ao sugerir nomes para qualquer coisa, checar contexto cultural BR.
+**How to apply (atualizado em 07/10/2026):** em copy, documentos e contratos, a marca é só **syphrax**, sempre minúsculo. Umbra e SypherWay são históricas: não usar em texto novo nem oferecer serviços de marketing. Nomes técnicos e domínios que ainda estão em uso, como `umbraa.dev`, repositórios e e-mails `@umbraa.dev`, ficam como estão até uma migração planejada. Ao sugerir nomes para qualquer coisa, checar o contexto cultural BR.
 
 Decisões completas em `docs/produto-v1.md` e `docs/decisoes/` do repo.
 Related: [[github-account-devalify]], [[umbra-escala-internacional]], [[pago-avisar-antes]]
