@@ -70,8 +70,7 @@ Nomes já descartados e por quê — não sugerir de novo:
 **Why:** decisões de marca já custaram uma sessão inteira de pesquisa; re-abrir
 sem motivo desperdiça tempo e o contexto cultural do "Umbral" não é óbvio.
 
-**How to apply:** "Umbra" em copy, package names e docs; "umbraa" só em domínio,
-e-mail e redes. Ao sugerir nomes para qualquer coisa, checar contexto cultural BR.
+**How to apply (atualizado em 07/10/2026):** em copy, documentos e contratos, a marca é só **syphrax**, sempre minúsculo. Umbra e SypherWay são históricas: não usar em texto novo nem oferecer serviços de marketing. Nomes técnicos e domínios que ainda estão em uso, como `umbraa.dev`, repositórios e e-mails `@umbraa.dev`, ficam como estão até uma migração planejada. Ao sugerir nomes para qualquer coisa, checar o contexto cultural BR.
 
 Decisões completas em `docs/produto-v1.md` e `docs/decisoes/` do repo.
 Related: [[github-account-devalify]], [[umbra-escala-internacional]], [[pago-avisar-antes]]
