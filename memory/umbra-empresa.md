@@ -10,7 +10,7 @@ metadata:
 
 **Cadastro (CNPJ, conferido em 06/10/2026):** Sypher Way & Umbra Limitada, nome fantasia syphrax (sempre minúsculo, no texto e no logo) (no CNPJ ainda aparece "Sypher Way Umbra"; atualização no governo pendente), EPP, inscrição em 26/09/2026; sede Rua Barros Penteado, 486, Jardim Roseli, São Paulo/SP, CEP 08380-012. É o endereço do contrato (variável COMPANY_ADDRESS do backoffice).
 
-**SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). Ainda a confirmar: se Umbra e SypherWay continuam como marcas de produto, e quando sites, backoffice e contratos migram para SyphraX.
+**SyphraX (06/10/2026):** é o novo nome da empresa resultante da fusão da Sypher Way com a Umbra Ltda. O brand kit da SyphraX (v3) vive no repo `su-brandkit`; o kit antigo da Umbra fica em `legado/umbra/`. Propostas e orçamentos para clientes saem dos modelos SyphraX (`documentos-cliente/`, .docx e PDF). **Marca única (decisão do Alify em 07/10/2026):** a empresa opera só como syphrax; as marcas Umbra e SypherWay foram aposentadas. A empresa é de tecnologia e não vende serviços de marketing (tráfego pago, criativos, redes sociais), que saíram do catálogo. O contrato v3 identifica a contratada só pela razão social, pelo nome fantasia syphrax e pelo CNPJ, e foi publicado sem esperar a atualização do nome fantasia no CNPJ.
 
 A empresa do Alify chama-se **Umbra** — é a **razão social**, com um "a" só.
 **Domínio e Instagram usam "umbraa"** (dois "a" no final), porque "umbra" está

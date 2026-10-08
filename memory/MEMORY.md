@@ -1,6 +1,6 @@
 # Memória da empresa (arquivos em ~/.claude/memory/)
 - [GitHub account is DevAlify](github-account-devalify.md) — única conta logada; conferir gh auth status antes de qualquer push.
-- [Empresa Umbra](umbra-empresa.md) — syphrax, minúsculo (06/10: novo nome da fusão Sypher Way & Umbra Ltda.); (CNPJ 69.341.042/0001-92, 3 sócios-adm); marcas Umbra (umbraa.dev) e SypherWay; MEI antigo; sem revisor jurídico.
+- [Empresa Umbra](umbra-empresa.md) — syphrax, minúsculo (06/10: novo nome da fusão Sypher Way & Umbra Ltda.); (CNPJ 69.341.042/0001-92, 3 sócios-adm); marca única syphrax desde 07/10 (Umbra e SypherWay aposentadas; só tecnologia, sem marketing); MEI antigo; sem revisor jurídico.
 - [Escala internacional de produto](umbra-escala-internacional.md) — vender software fora do BR afeta backend e dados, não o site.
 - [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
 - [Infra Umbra](umbra-infra.md) — estado atual: Hostinger KVM 4 + Coolify self-hosted + Cloudflare Tunnel, apps, borda, e-mail, domínios, monitor, backoffice.
