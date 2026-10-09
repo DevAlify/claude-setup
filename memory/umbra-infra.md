@@ -49,6 +49,18 @@ cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)"
 
 **Backup:** VPS + Google Drive, via rclone e criptografado (UMB-27), mais o snapshot semanal da Hostinger. Sem R2. Ver [[backoffice-docs-devops-storage]].
 
+**Ops (08/10/2026):** repo `syphraax/ops`, projeto Ops no Coolify.
+- **Argos** (`pr-reviewer`, app `l5lpwnxedorbodi2oepfnv2o`): é o revisor de PRs. Ver [[github-org-syphraax]].
+- **WAHA** (serviço `4ia0tokmqlfqsy7l00tzhr5x`, engine GOWS): roda só em `127.0.0.1:3010`. O painel abre por túnel SSH (`-L 3010:localhost:3010`), com o usuário `admin`. A chave da API e a senha do painel ficam em /root/secrets. O Core aceita uma sessão só (`default`).
+- **Íris** (`ops/iris`): CLI Python instalada em /opt/iris, com o link /usr/local/bin/iris.
+  - Comandos: `iris send`, `iris report diario|semanal`, `iris groups`, `iris check`.
+  - A config fica em /root/secrets/iris.json (0400), com destinos numa lista fixa.
+  - O cron roda em UTC (a VPS está em Etc/UTC), às 11:00 de seg a sex e às 20:00 na sexta.
+  - Os reports vêm de `GET /api/reports/whatsapp`, com o token `REPORTS_TOKEN`.
+- **Lição:** `git archive` no Windows converte para CRLF por causa do autocrlf. Para mandar arquivos à VPS, usar `git -c core.autocrlf=false archive`.
+
+**Domínio syphrax.dev:** zona no padrão de borda, Resend verificada (sa-east-1) e alias no Workspace com MX, SPF, DKIM e DMARC. O site e a migração estão na UMB-124. A Cloudflare bloqueia com 403 o User-Agent padrão do Python-urllib, então script em Python que chama os nossos domínios manda um User-Agent próprio.
+
 **Clientes:** a infraestrutura fica na conta do cliente. A empresa não hospeda nem mantém projetos de clientes: desenvolve na infraestrutura deles, e a cobrança segue esse modelo (decisão confirmada pelo Alify em 07/10/2026). Por isso o DevOps do backoffice monitora só a nossa VPS. Aviso de site de cliente fora do ar, se vier, é outro mecanismo. AWS é o padrão da fase paga, e a Oracle paga é opção de custo. A conta Oracle grátis (tenancy `umbraa`) é só laboratório.
 
 **Auto mode:** o classificador bloqueia ações de produção ("Production Deploy", "Modify Shared Resources"). Nesse caso, o Alify roda o script ou libera a permissão.
