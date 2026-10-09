@@ -58,6 +58,15 @@ cd /root/monitor && export CLOUDFLARE_API_TOKEN="$(cat /root/.cloudflare/token)"
   - O cron roda em UTC (a VPS está em Etc/UTC), às 11:00 de seg a sex e às 20:00 na sexta.
   - Os reports vêm de `GET /api/reports/whatsapp`, com o token `REPORTS_TOKEN`.
 - **Lição:** `git archive` no Windows converte para CRLF por causa do autocrlf. Para mandar arquivos à VPS, usar `git -c core.autocrlf=false archive`.
+- **Lição (Coolify):** o `docker compose` roda dentro de um container auxiliar do Coolify.
+  - Um caminho de arquivo do host no compose não existe lá, como `seccomp=/root/...` e qualquer arquivo lido pelo cliente compose. Esse arquivo tem que vir do checkout do repositório, com caminho relativo.
+  - O que o daemon resolve funciona com recurso do host, como `apparmor=<perfil>` e bind mounts.
+  - Foi isso que derrubou o Argos por cerca de 20 minutos em 09/10.
+- **site syphrax.dev:** app `ntaq2dcud8dxr16tlpp7jgdh` no projeto syphrax do Coolify.
+  - umbraa.dev, sypherway.com.br e umbraa.com.br redirecionam (301) para ele desde 09/10. O script é `/root/.cloudflared/redirect-syphrax.py`.
+  - umbra-web e sypherway-web ficam como fallback.
+  - O monitor checa só syphrax.dev.
+- **E-mails:** o Workspace tem só alify@, contato@, financeiro@, gustavo@ e paulo@ (corte de custo em 09/10). Os públicos (privacidade, segurança e suporte) vão para contato@. Os remetentes de sistema (site@, backoffice@, comercial@) não precisam de caixa.
 
 **Domínio syphrax.dev:** zona no padrão de borda, Resend verificada (sa-east-1) e alias no Workspace com MX, SPF, DKIM e DMARC. O site e a migração estão na UMB-124. A Cloudflare bloqueia com 403 o User-Agent padrão do Python-urllib, então script em Python que chama os nossos domínios manda um User-Agent próprio.
 
