@@ -27,7 +27,8 @@ Só o **caminho** de cada arquivo, para um agente saber de onde ler sem pedir o 
   - `backoffice-github-token`: fine-grained, vence em 1 ano (permissões que faltam: UMB-75).
 - Scripts:
   - em `/root/.coolify/`: `create-apps.py`, `backoffice-part3.py`, `backoffice-part4.py`, `backoffice-ratelimit.py`, `backoffice-access-off.py`, `backoffice-redirects.py` e `painel-off.py`;
-  - em `/root/.cloudflared/`: `setup-tunnel.py` e `purge-cache.py`.
+  - em `/root/.cloudflared/`: `setup-tunnel.py`, `purge-cache.py` e `panel-access.py` (painel interno atrás do Access: app, política, rota e DNS);
+- `/root/secrets/iris.json` (0400): config da Íris (`group_name`, `alert_to`); a chave do Resend do alerta fica em `/root/secrets/iris-resend-key`.
 - Host: `/usr/local/sbin/umbra-ops-collect`, `/etc/cron.d/umbra-ops`, `/etc/ssh/sshd_config.d/00-umbra-hardening.conf` (com backup em `/root/.coolify/00-umbra-hardening.conf.bak`).
 
 Related: [[umbra-infra]]
