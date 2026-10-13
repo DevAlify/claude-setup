@@ -20,6 +20,8 @@ Desde 08/10/2026, os repositórios da empresa ficam na organização GitHub **sy
     - No host fica o perfil AppArmor `argos-runner`.
     - O perfil seccomp fica versionado em `ops/pr-reviewer/host/`.
   - Repositório sem CI, como o claude-config, para no "sem CI, merge manual": o Claude faz o merge depois do APPROVE do Argos.
+  - **Lição (13/10):** num PR `feat/*` aberto só com o plano para revisão antes do código, o Argos aprova e faz o merge automático na hora. Os commits de código que chegam depois ficam fora da main (aconteceu no #60 do backoffice). Para o fluxo "plano primeiro" no mesmo PR, pôr a label `no-automerge` ao abrir, ou abrir um PR só do plano e outro para o código.
+  - **PR grande demais:** o Argos não revisa diffs enormes (snapshot do drizzle, mockup HTML). Nesse caso, a revisão cruzada vai pelo `delegate.mjs review` (Codex local), e o Claude registra no PR qual revisão aprovou.
 - **Plano free:** proteção de branch e rulesets não funcionam em repositório privado. A API responde 403, "Upgrade to GitHub Pro". Nos privados, a proteção é pelo processo (PR + revisão cruzada + CI). Se o plano virar Team, liga-se a proteção real.
 - **Lição:** organização nova vem com chaves de deploy desligadas. Ao transferir, o deploy do Coolify falhou com "Repository not found" até ligar `deploy_keys_enabled_for_repositories` na organização. O Coolify usa uma chave de deploy por repositório, com o endereço `git@github.com:syphraax/<repo>.git`.
 - **Webhooks de deploy:** vão para hooks.umbraa.dev e backoffice.umbraa.dev. Atualizar na migração para syphrax.dev.
