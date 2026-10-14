@@ -15,3 +15,9 @@ skill impeccable, e ele cuida da direção visual.
 **How to apply:** infra, DNS, headers e configuração de servidor seguem sem pedir. Qualquer
 mudança em `src/` visível ao visitante, inclusive textos legais, é proposta antes, e o PR só
 vem depois do ok. Related: [[umbra-empresa]]
+
+**Revisão de UX antes do ok (13/10/2026):** tela nova (site ou sistema) passa por uma revisão de UX
+antes de ir para a aprovação do Alify: `impeccable critique` (heurísticas, carga cognitiva, personas)
+e o checklist `web-design-guidelines`; o que sair entra no mockup antes de construir. Pedido dele ao
+aprovar as telas de cadastro da Fase 3B: "eu entendi porque conheço, mas vale deixar com uma boa UX".
+A revisão da tela pronta (impeccable + web-design-guidelines) continua depois do build.
