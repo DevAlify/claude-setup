@@ -29,7 +29,7 @@ Capital de R$ 3, com 1/3 para cada sócio. Os três são sócios-administradores
 Alify, Luis Gustavo Santos Sobreira (diretor comercial) e Paulo Cesar Ferreira Sa. O objeto cobre software sob
 encomenda e customizável, web design, consultoria e suporte em TI, agência de publicidade, marketing direto e
 consultoria em publicidade. Segurança/pentest não aparece explícito (pergunta ao contador: UMB-78). **CNPJ
-69.341.042/0001-92**, com atividades desde 25/09/2026. Contador contratado. A troca de controlador, contratos, domínios e
+69.341.042/0001-92**, com atividades desde 25/09/2026; optante do Simples desde 26/09/2026 (CNAE principal 6201-5/01). **Sem contador** (15/10/2026: procurando um; a fase fiscal do backoffice foi feita sem ele, com os pontos marcados para revisão). A troca de controlador, contratos, domínios e
 contas para a Ltda. foi feita na UMB-22.
 
 O cartão da empresa vai pagar as renovações (umbraa.dev está sem auto-renovação à espera dele).
