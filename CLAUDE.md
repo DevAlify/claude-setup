@@ -15,10 +15,11 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 
 ## Time de agentes (padrão no desenvolvimento)
 - Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido.
-- O modelo segue o nível da tarefa:
-  - `haiku`: busca e tarefa mecânica;
-  - `sonnet`: implementar tarefa bem especificada e revisar;
-  - `opus`: arquitetura, revisão final e depuração difícil.
+- O modelo segue o nível da tarefa. Sempre pelo apelido, que acompanha a versão mais nova sozinho; em 16/10/2026 os apelidos apontavam para a família 5.5:
+  - `haiku` (Haiku 5.5): busca e tarefa mecânica;
+  - `sonnet` (Sonnet 5.5): implementar tarefa bem especificada e revisar;
+  - `opus` (Opus 5.5): arquitetura, revisão final e depuração difícil;
+  - `fable` (Fable 5.1), o modelo mais forte: só por escalada, quando o `opus` travar numa depuração ou num desenho difícil, ou como segunda revisão final de um PR de dinheiro ou segurança. Não é o padrão de nenhuma função, porque gasta mais da cota.
 - Revisor nunca abaixo de `sonnet`: um revisor barato já inventou número de linha.
 - Especialista próprio (`.claude/agents/`) só quando um trabalho recorrente pedir conhecimento nosso, como o agente `legal` do umbra-web.
 
