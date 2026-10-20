@@ -1,1 +1,4 @@
 - [Recolocação 2026-09](recolocacao-2026-09.md) — desligado da GE em 09/2026; restos da GE removidos da máquina; CVs/manuais em Carreira/Recolocacao_2026-09
+- [Solvos é projeto pessoal](solvos-projeto-pessoal.md) — sem os sócios; fora do Linear umbraa e do claude-config
+- [Solvos: motor de sync](solvos-motor-sync.md) — plano A (fontes públicas, do zero) aprovado; plano B = engenharia reversa completa
+- [Projeto Syndra](syndra-projeto.md) — plataforma agro do Alify fora da syphrax; repo umbraas/syndra, Linear workspace Umbra, stack e Hetzner decididos

@@ -1,6 +1,6 @@
 ---
 name: linear-workspace-certo
-description: Linear — the right workspace is `umbraa` (teams Umbraa and Sypher); `hyperionint` is the wrong one; check before creating issues
+description: Linear — the right workspace is `syphrax` (formerly `umbraa`) (teams Umbraa and Sypher); `hyperionint` is the wrong one; check before creating issues
 metadata:
   node_type: memory
   type: feedback
@@ -23,3 +23,5 @@ Resend, Railway, Vercel) antes de escrever neles. Related: [[umbra-empresa]]
 
 **Corrigido em 2026-09-25:** o Alify reconectou; o workspace certo é **`umbraa`**, com os times
 **Umbraa** (board da Umbra) e **Sypher**. O card do e-mail da SypherWay virou UMB-5.
+
+**Renomeado em 2026-10-20:** o workspace `umbraa` passou a se chamar **`syphrax`** (URL linear.app/syphrax), com os mesmos times. O workspace **`Umbra`** é pessoal do Alify (projeto Syndra) e é acessado pela conexão MCP `linear-umbra`, não pelo conector do claude.ai. Ver [[syndra-projeto]].
