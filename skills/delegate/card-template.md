@@ -1,4 +1,4 @@
-Issue: UMB-00 https://linear.app/umbraa/issue/UMB-00
+Issue: UMB-00 https://linear.app/syphrax/issue/UMB-00
 Função: backend
 Repositório: C:/Users/alify/Documents/GitHub/<repo>
 Base: main

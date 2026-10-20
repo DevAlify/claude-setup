@@ -1,6 +1,6 @@
 ---
 name: feedback-linear-manter-atualizado
-description: O Linear (workspace umbraa) é a fonte da fila de trabalho e deve ser mantido atualizado pelo Claude daqui pra frente
+description: O Linear (workspace syphrax, antigo umbraa) é a fonte da fila de trabalho e deve ser mantido atualizado pelo Claude daqui pra frente
 metadata:
   node_type: memory
   type: feedback

@@ -24,4 +24,4 @@ Resend, Railway, Vercel) antes de escrever neles. Related: [[umbra-empresa]]
 **Corrigido em 2026-09-25:** o Alify reconectou; o workspace certo é **`umbraa`**, com os times
 **Umbraa** (board da Umbra) e **Sypher**. O card do e-mail da SypherWay virou UMB-5.
 
-**Atualizado em 2026-10-20:** o workspace `umbraa` foi renomeado para **`syphrax`** (empresa, times Umbraa e Sypher). O Alify criou o workspace **`umbraas`**, pessoal, para o Solvos. Nada da empresa vai para o `umbraas` e nada do Solvos vai para o `syphrax`. Antes de escrever, conferir em qual workspace o conector está ligado.
+**Atualizado em 2026-10-20:** o workspace `umbraa` foi renomeado para **`syphrax`** (empresa, times Umbraa e Sypher). O Alify criou o workspace **`Umbra`** (linear.app/umbrasi), pessoal, para o Solvos e a Syndra. `umbraas` é a organização pessoal no GitHub, não um workspace do Linear. O Claude Code acessa o `Umbra` pela conexão MCP `linear-umbra`; o conector do claude.ai fica no `syphrax`. Nada da empresa vai para o `Umbra` e nada pessoal vai para o `syphrax`. Antes de escrever, conferir em qual workspace o conector está ligado.
