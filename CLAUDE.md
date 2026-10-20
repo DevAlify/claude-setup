@@ -51,6 +51,6 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 ## Memória
 - Fato ou regra que vale para a empresa toda (pessoas, infra, contas, decisões, feedback de como trabalhar) vai em `~/.claude/memory/`, com uma linha no índice abaixo. Só o que é exclusivo de um projeto fica na memória daquele projeto.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
-- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-config`. Depois, avisar para dar pull na VM.
+- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull na VM.
 
 @~/.claude/memory/MEMORY.md

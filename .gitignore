@@ -16,8 +16,3 @@
 !/projects/*/memory/
 # Projetos da VM (caminhos Linux começam com "-") não vão para o git.
 /projects/-*/
-# Memória pessoal (repo DevAlify/claude-memory, junction em projects/*/memory). Não é da empresa.
-/personal-memory/
-/projects/c--Users-alify-Documents-GitHub/
-/projects/c--Users-alify-Documents-GitHub-solvo/
-/projects/c--Users-alify-Documents-GitHub-solvos/
