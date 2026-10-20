@@ -1,1 +1,0 @@
-- [Recolocação 2026-09](recolocacao-2026-09.md) — desligado da GE em 09/2026; restos da GE removidos da máquina; CVs/manuais em Carreira/Recolocacao_2026-09
