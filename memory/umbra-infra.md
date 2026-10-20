@@ -6,7 +6,7 @@ metadata:
   modified: 2026-10-02
 ---
 
-Estado em 02/10/2026. Pendências não ficam aqui: estão no Linear (workspace umbraa). Onde ficam segredos e scripts: [[umbra-infra-segredos]].
+Estado em 02/10/2026. Pendências não ficam aqui: estão no Linear (workspace syphrax). Onde ficam segredos e scripts: [[umbra-infra-segredos]].
 
 **VPS:** Hostinger KVM 4, `srv2009963.hstgr.cloud`, IPv4 `2.25.248.100`, Ubuntu 26.04.1, 4 vCPU / 15 GiB / 193 GB. Veio em Boston, não no Brasil, e o plano real está a confirmar (UMB-74).
 - SSH só por chave e com algoritmos modernos. UFW libera só a 22, com regras ufw-docker em `after.rules` **e** `after6.rules` (sem a de IPv6 o Docker abre portas pelo IPv6).
