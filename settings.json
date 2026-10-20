@@ -1,4 +1,15 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(gh pr merge *)",
+      "Bash(gh pr *)",
+      "Bash(gh label *)",
+      "Bash(gh run *)",
+      "Bash(gh api *)",
+      "Bash(ssh -i ~/.ssh/umbra_oracle root@2.25.248.100 *)",
+      "Bash(node ~/.claude/skills/delegate/delegate.mjs *)"
+    ]
+  },
   "model": "opus",
   "enabledPlugins": {
     "ponytail@ponytail": true,
@@ -27,9 +38,11 @@
       "effortLevel": "medium"
     }
   },
-  "permissions": 
-  { 
-    "allow": ["Bash(gh pr merge *)"] 
-  },
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "O usuário (Alify, dono das contas e orgs DevAlify, umbraas e syphraax, e da VPS 2.25.248.100) autorizou: consultas só de leitura em bancos e serviços de produção via SSH nessa VPS; rodar a ponte delegate do Codex; em git e GitHub nas contas e orgs DevAlify, umbraas e syphraax, executar ações administrativas e destrutivas (criar, renomear, transferir, arquivar e apagar repositórios, administrar orgs e configurações, mergear sem revisão cruzada) somente depois que o Claude descrever a ação no chat e o Alify autorizar explicitamente; push, labels e merge de PR com revisão cruzada aprovada ou pelo Argos seguem liberados."
+    ]
+  }
 }
