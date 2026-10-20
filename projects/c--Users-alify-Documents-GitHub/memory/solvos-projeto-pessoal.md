@@ -8,4 +8,4 @@ metadata:
 Solvos (helpdesk com IA: N1 IA, N2 consultores, N3 rastreador próprio no estilo Linear) é projeto pessoal do Alify, iniciado em 20/10/2026. Os sócios da syphrax não participam.
 
 **Why:** os sócios não abraçaram o produto; o Alify quer que só ele veja.
-**How to apply:** nada do Solvos vai para o Linear da umbraa nem para a memória da empresa (~/.claude/memory). A memória do Solvos fica em ~/.claude/projects/*/memory (repo pessoal claude-setup). Repo: DevAlify/solvos (privado), pasta Documents/GitHub/solvo(s). Decisões em docs/notes/ do repo; specs em docs/superpowers/specs/. Ver [[solvos-motor-sync]].
+**How to apply:** o Solvos vive na org GitHub `umbraas` e no workspace Linear `umbraas` (ambos pessoais, desde 20/10/2026); nada dele vai para o workspace `syphrax` (empresa) nem para a memória da empresa (~/.claude/memory). A memória do Solvos fica em ~/.claude/projects/*/memory (repo pessoal claude-setup). Repo: umbraas/solvos (privado), pasta Documents/GitHub/solvo(s). Decisões em docs/notes/ do repo; specs em docs/superpowers/specs/. Ver [[solvos-motor-sync]].
