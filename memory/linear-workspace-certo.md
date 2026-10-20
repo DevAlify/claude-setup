@@ -1,6 +1,6 @@
 ---
 name: linear-workspace-certo
-description: Linear — the right workspace is `umbraa` (teams Umbraa and Sypher); `hyperionint` is the wrong one; check before creating issues
+description: Linear — empresa no workspace `syphrax` (antigo umbraa; times Umbraa e Sypher); `umbraas` é o pessoal do Alify (Solvos); `hyperionint` é o errado
 metadata:
   node_type: memory
   type: feedback
@@ -23,3 +23,5 @@ Resend, Railway, Vercel) antes de escrever neles. Related: [[umbra-empresa]]
 
 **Corrigido em 2026-09-25:** o Alify reconectou; o workspace certo é **`umbraa`**, com os times
 **Umbraa** (board da Umbra) e **Sypher**. O card do e-mail da SypherWay virou UMB-5.
+
+**Atualizado em 2026-10-20:** o workspace `umbraa` foi renomeado para **`syphrax`** (empresa, times Umbraa e Sypher). O Alify criou o workspace **`umbraas`**, pessoal, para o Solvos. Nada da empresa vai para o `umbraas` e nada do Solvos vai para o `syphrax`. Antes de escrever, conferir em qual workspace o conector está ligado.

@@ -44,13 +44,13 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Nada pago sem aviso:** o padrão é grátis. Se precisar de algo pago, trazer o preço e uma alternativa grátis, e esperar a aprovação.
 - **Segredos** nunca vão para o chat, o repositório ou um log. Ficam no servidor ou no gerenciador de segredos.
 - **GitHub:** conta `DevAlify`. Conferir `gh auth status` antes de qualquer push.
-- **Linear:** workspace `umbraa`, times Umbraa e Sypher. O `hyperionint` é o errado.
+- **Linear:** workspace da empresa `syphrax` (antigo `umbraa`), times Umbraa e Sypher. O `umbraas` é o workspace pessoal do Alify (Solvos). O `hyperionint` é o errado.
 - **Landing pages captam leads:** texto jurídico (privacidade, termos) fica só na página dedicada, nunca espalhado pelas páginas de venda.
 - **Empresa:** Sypher Way & Umbra Ltda., CNPJ 69.341.042/0001-92 (atividades desde 25/09/2026). Desde 07/10/2026 opera com uma marca só, **syphrax** (sempre minúsculo): software, IA, segurança, sites e sistemas. Não vende serviços de marketing. Umbra e SypherWay são marcas históricas; domínios e nomes técnicos ainda em uso (`umbraa.dev`, `sypherway.com.br`) ficam até uma migração planejada.
 
 ## Memória
 - Fato ou regra que vale para a empresa toda (pessoas, infra, contas, decisões, feedback de como trabalhar) vai em `~/.claude/memory/`, com uma linha no índice abaixo. Só o que é exclusivo de um projeto fica na memória daquele projeto.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
-- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-config`. Depois, avisar para dar pull na VM.
+- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull na VM.
 
 @~/.claude/memory/MEMORY.md

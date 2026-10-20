@@ -1,4 +1,4 @@
-# claude-config
+# claude-setup
 
 Setup do Claude Code do Alify: regras da casa (`CLAUDE.md`), `settings.json`, agentes, skills e memória.
 A máquina principal é o Windows. A VM só faz pull.
@@ -8,7 +8,7 @@ A máquina principal é o Windows. A VM só faz pull.
 ```bash
 cd ~/.claude
 git init -b main
-git remote add origin https://github.com/syphraax/claude-config.git
+git remote add origin https://github.com/DevAlify/claude-setup.git
 git fetch origin
 git reset --hard origin/main      # sobrescreve só os arquivos versionados
 git branch -u origin/main
