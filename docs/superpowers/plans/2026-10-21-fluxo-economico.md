@@ -21,7 +21,7 @@
 
 ## Status
 
-- [ ] Tarefa 1 a 9 por fazer. Próximo passo: abrir worktree `fluxo-economico` a partir de `origin/main` e despachar as tarefas 1 a 5 (código) e 6 a 8 (texto).
+- [ ] Tarefas 1 a 9 por fazer. Execução: Tasks 1 a 5 (código) num subagente Claude Sonnet `backend-engineer` na worktree `fluxo-economico` (Codex em 70% semanal: backend está em `reserved`); Tasks 6 a 8 (texto) no Codex Luna (`mechanical`), com base `fluxo-economico`. As duas frentes em paralelo; depois revisão cruzada, merge das duas no branch e Task 9.
 
 ---
 
@@ -154,15 +154,20 @@ git commit -m "fix(delegate): classify usage-limit turn.failed events as rate_li
 - [ ] **Step 1: Testes**
 
 ```js
-test('route sends mockup to Sol medium below 70% and to wait above it, never to Opus', () => {
-  const all = JSON.parse(readFileSync(new URL('../roles.json', import.meta.url), 'utf8'));
-  const mockup = { name: 'mockup', ...all.mockup };
-  const atFifty = bridge.route(mockup, all, { weekly: 50, weeklyResetsAt: 4102444800 });
-  assert.deepEqual([atFifty.executor, atFifty.model, atFifty.effort], ['codex', 'gpt-6.1-sol', 'medium']);
-  const atSeventy = bridge.route(mockup, all, { weekly: 70, weeklyResetsAt: 4102444800 });
-  assert.equal(atSeventy.executor, 'wait');
-  assert.match(atSeventy.reason, /aguardar o reinício semanal/);
-  assert.ok(!JSON.stringify(all).includes('"opus"'), 'no fallback may name opus');
+// Na tabela de rotas existente (logo depois de `const routingRoles = ...`), trocar duas linhas:
+//   ['mockup', 50, 'codex', 'gpt-6.1-sol', 'medium', undefined],
+//   ['mockup', 75, 'wait', null, null, null],
+// No teste 'run and resume route mockup to Sol and persist both endpoints', os dois asserts de effort passam a 'medium'.
+// Acrescentar depois da tabela:
+
+test('no fallback in roles.json routes to Opus', () => {
+  for (const [name, role] of Object.entries(routingRoles)) for (const alt of role.fallback ?? []) assert.notEqual(alt.model, 'opus', name);
+});
+
+test('route explains the wait with the weekly reset date', () => {
+  const result = bridge.route(resolveRole('mockup'), routingRoles, { weekly: 70, weeklyResetsAt: 4102444800 }, 1_700_000_000_000);
+  assert.equal(result.executor, 'wait');
+  assert.match(result.reason, /aguardar o reinício semanal \(reinicia em 2100-01-01/);
 });
 
 test('runTask returns waiting without touching git when the route is wait', async () => {
@@ -191,11 +196,7 @@ Trocar a linha de `mockup` por:
   "mockup":       { "executor": "codex", "model": "gpt-6-astra", "effort": "high",   "agent": null, "maxWeekly": 40, "fallback": [{"executor":"codex","model":"gpt-6.1-sol","effort":"medium"},{"executor":"wait"}], "skills": ["impeccable", "high-end-visual-design", "design-taste-frontend"] },
 ```
 
-E a de `review` (esforço por risco entra na Task 4):
-
-```json
-  "review":       { "executor": "codex", "model": "gpt-6.1-sol", "effort": "low", "riskEffort": "medium", "agent": "cross-reviewer", "skills": [] }
-```
+Não mexa na linha de `review` nesta tarefa: ela muda na Task 4.
 
 - [ ] **Step 4: `route()`**
 
@@ -221,8 +222,8 @@ No CLI: `process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes
 
 - [ ] **Step 5: Ajustar testes antigos que esperavam Opus**
 
-Run: `grep -n "opus" skills/delegate/test/delegate.test.mjs`
-Para cada asserção que espera `claude opus` como destino de `mockup`, trocar para o novo comportamento (`codex gpt-6.1-sol medium` abaixo de 70%, `wait` a partir de 70%).
+Run: `grep -n "opus\|'high'" skills/delegate/test/delegate.test.mjs`
+Só as asserções do plano B do `mockup` mudam (as duas linhas da tabela de rotas e o teste `run and resume route mockup to Sol...`, como no Step 1). As demais ficam como estão.
 
 - [ ] **Step 6: Rodar tudo**
 
@@ -338,6 +339,7 @@ git commit -m "feat(delegate): summary command prints a run in at most 12 lines"
 
 **Files:**
 - Modify: `skills/delegate/delegate.mjs` (`reviewTask`, comando `review`)
+- Modify: `skills/delegate/roles.json` (linha `review`)
 - Modify: `skills/delegate/card-template.md`
 - Test: `skills/delegate/test/delegate.test.mjs`
 
@@ -385,7 +387,13 @@ Expected: FAIL (`effort` ainda `medium`, `round` indefinido).
 
 - [ ] **Step 3: Implementar `reviewTask`**
 
-Substituir a função inteira por:
+Em `roles.json`, trocar a linha de `review` por:
+
+```json
+  "review":       { "executor": "codex", "model": "gpt-6.1-sol", "effort": "low", "riskEffort": "medium", "agent": "cross-reviewer", "skills": [] }
+```
+
+Em `delegate.mjs`, substituir `reviewTask` inteira por:
 
 ```js
 export async function reviewTask({ worktree, base = 'main', risk = 'normal', previous = null }) {
@@ -440,12 +448,13 @@ Risco: normal | alto (alto = dinheiro, segurança, auth, migração; revisão do
 - [ ] **Step 5: Rodar tudo**
 
 Run: `node --test "skills/delegate/test/*.test.mjs"`
-Expected: PASS. O teste antigo `review and review args reuse the role model and effort` pode precisar trocar `medium` por `low` para a função `review`.
+Antes, ajuste os dois testes antigos que fixam o esforço `medium` da função `review`: na tabela de rotas, `['review', 99, 'codex', 'gpt-6.1-sol', 'medium', 'cross-reviewer']` passa a `'low'`; em `resume and review args reuse the role model and effort`, as duas ocorrências de `model_reasoning_effort=medium` passam a `model_reasoning_effort=low`.
+Expected: PASS.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add skills/delegate/delegate.mjs skills/delegate/card-template.md skills/delegate/test/delegate.test.mjs
+git add skills/delegate/delegate.mjs skills/delegate/roles.json skills/delegate/card-template.md skills/delegate/test/delegate.test.mjs
 git commit -m "feat(delegate): review caps at 2 rounds, round 2 is incremental, effort follows card risk"
 ```
 
@@ -469,11 +478,12 @@ test('readClaudeUsage sums tokens per model, split between main sessions and sub
   const proj = join(base, 'c--proj');
   mkdirSync(join(proj, 'subagents'), { recursive: true });
   const line = (model, cache, out, ts) => JSON.stringify({ timestamp: ts, message: { model, usage: { input_tokens: 1, cache_read_input_tokens: cache, cache_creation_input_tokens: 2, output_tokens: out } } });
-  const nowIso = new Date(1_800_000_000_000).toISOString();
-  const oldIso = new Date(1_800_000_000_000 - 10 * 864e5).toISOString();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const oldIso = new Date(now - 10 * 864e5).toISOString();
   writeFileSync(join(proj, 'main.jsonl'), [line('claude-opus-5-5', 100, 5, nowIso), line('claude-opus-5-5', 50, 5, nowIso), line('claude-opus-5-5', 999, 9, oldIso), 'not json'].join('\n'));
   writeFileSync(join(proj, 'subagents', 'agent-1.jsonl'), line('claude-sonnet-5-5', 10, 1, nowIso));
-  const usage = bridge.readClaudeUsage(base, { days: 7, now: 1_800_000_000_000 });
+  const usage = bridge.readClaudeUsage(base, { days: 7, now });
   assert.equal(usage.days, 7);
   assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 150, cacheWrite: 4, output: 10 });
   assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
@@ -727,7 +737,7 @@ Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a muda
 Cada execução fica em `%LOCALAPPDATA%/agent-runs/<id>/` no Windows e `~/.local/state/agent-runs/<id>/` no Linux (ou `AGENT_RUNS_DIR`): `card.md`, `prompt.md`, `install.txt` (quando há instalação), `events.jsonl`, `stderr.txt`, `final.json` ou `review.json`, `meta.json` (inclui `usage` com os tokens, `failReason`, `headSha` e `round` nas revisões).
 ````
 
-- [ ] **Step 3: Conferir que os comandos citados existem**
+- [ ] **Step 3: Conferir que os comandos citados existem (só depois das Tasks 3 e 4)**
 
 Run: `node skills/delegate/delegate.mjs 2>&1 | head -2`
 Expected: a linha de uso lista `run`, `resume`, `review ... [--risk alto] [--previous <id>]`, `usage`, `summary`.
@@ -843,12 +853,7 @@ Em `memory/MEMORY.md`, acrescentar a linha:
 
 e trocar o gancho da linha da reserva por `— A + C (05/10/2026), teto por função; plano B sem Opus e mockup em wait (21/10); revisão sempre liberada, merge espera aprovação.`
 
-- [ ] **Step 5: Sincronizar o Codex e conferir**
-
-Run: `node skills/delegate/sync-codex.mjs && grep -c "Sessões" ~/.codex/AGENTS.md`
-Expected: sem erro; `1` ou mais.
-
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit** (a sincronização com o Codex lê o checkout principal `~/.claude`; roda na Task 9, depois do merge)
 
 ```bash
 git add CLAUDE.md memory/feedback-reserva-revisao-codex.md memory/fluxo-de-sessoes.md memory/MEMORY.md
@@ -888,7 +893,7 @@ Código feito pelo Codex → subagente `cross-reviewer` (Sonnet). Código feito 
 
 - [ ] **Step 5: Revisão final e merge**
 
-`claude-setup` está fora da org `syphraax`: agente `tech-lead` (Opus), uma chamada, com os achados da cruzada. Aprovado: `gh pr merge --merge`. Depois: `git -C ~/.claude pull`, `node ~/.claude/skills/delegate/sync-codex.mjs`, e avisar o Alify para dar pull na VM.
+`claude-setup` está fora da org `syphraax`: agente `tech-lead` (Opus), uma chamada, com os achados da cruzada. Aprovado: `gh pr merge --merge`. Depois: `git -C ~/.claude pull`, `node ~/.claude/skills/delegate/sync-codex.mjs` (conferir com `grep -c "Sessões" ~/.codex/AGENTS.md`: 1 ou mais), e avisar o Alify para dar pull na VM.
 
 - [ ] **Step 6: Pendência fora do código**
 
