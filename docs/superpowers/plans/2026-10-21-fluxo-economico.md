@@ -14,7 +14,7 @@
 
 - Código, nomes de função, campos de JSON e mensagens de commit em inglês; texto de skills, agentes, memória e CLAUDE.md em português (sem travessão longo).
 - Nenhuma dependência de runtime nova; só `node:*`.
-- `node --test skills/delegate/test/` tem de passar ao fim de cada tarefa.
+- `node --test "skills/delegate/test/*.test.mjs"` tem de passar ao fim de cada tarefa.
 - Nada de segredo em arquivo, log ou commit.
 - Não editar `settings.json`.
 - Commits com o trailer `Co-Authored-By` da sessão.
@@ -52,7 +52,7 @@ test('failureKind reads the usage-limit message from turn.failed events, not onl
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Run: `node --test skills/delegate/test/delegate.test.mjs`
+Run: `node --test "skills/delegate/test/*.test.mjs"delegate.test.mjs`
 Expected: FAIL, `bridge.failureKind is not a function`.
 
 - [ ] **Step 3: Implementar**
@@ -127,7 +127,7 @@ test('runTask marks a capacity failure as failed with failReason capacity', asyn
 
 - [ ] **Step 6: Rodar tudo**
 
-Run: `node --test skills/delegate/test/`
+Run: `node --test "skills/delegate/test/*.test.mjs"`
 Expected: PASS (todos).
 
 - [ ] **Step 7: Commit**
@@ -180,7 +180,7 @@ test('runTask returns waiting without touching git when the route is wait', asyn
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Run: `node --test skills/delegate/test/delegate.test.mjs`
+Run: `node --test "skills/delegate/test/*.test.mjs"delegate.test.mjs`
 Expected: FAIL em `route`: hoje devolve `claude opus` e o teste de `waiting` falha.
 
 - [ ] **Step 3: `roles.json`**
@@ -226,7 +226,7 @@ Para cada asserção que espera `claude opus` como destino de `mockup`, trocar p
 
 - [ ] **Step 6: Rodar tudo**
 
-Run: `node --test skills/delegate/test/`
+Run: `node --test "skills/delegate/test/*.test.mjs"`
 Expected: PASS.
 
 - [ ] **Step 7: Commit**
@@ -271,7 +271,7 @@ test('summarize fits a run in at most 12 short lines with status, commit, summar
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Run: `node --test skills/delegate/test/delegate.test.mjs`
+Run: `node --test "skills/delegate/test/*.test.mjs"delegate.test.mjs`
 Expected: FAIL, `summarize is not a function`.
 
 - [ ] **Step 3: Implementar**
@@ -322,7 +322,7 @@ E atualizar a linha de `usage:` da mensagem de uso do CLI para incluir `summary 
 
 - [ ] **Step 4: Rodar tudo**
 
-Run: `node --test skills/delegate/test/`
+Run: `node --test "skills/delegate/test/*.test.mjs"`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -380,7 +380,7 @@ test('reviewTask round 2 is incremental and there is no round 3', async () => {
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Run: `node --test skills/delegate/test/delegate.test.mjs`
+Run: `node --test "skills/delegate/test/*.test.mjs"delegate.test.mjs`
 Expected: FAIL (`effort` ainda `medium`, `round` indefinido).
 
 - [ ] **Step 3: Implementar `reviewTask`**
@@ -439,7 +439,7 @@ Risco: normal | alto (alto = dinheiro, segurança, auth, migração; revisão do
 
 - [ ] **Step 5: Rodar tudo**
 
-Run: `node --test skills/delegate/test/`
+Run: `node --test "skills/delegate/test/*.test.mjs"`
 Expected: PASS. O teste antigo `review and review args reuse the role model and effort` pode precisar trocar `medium` por `low` para a função `review`.
 
 - [ ] **Step 6: Commit**
@@ -482,7 +482,7 @@ test('readClaudeUsage sums tokens per model, split between main sessions and sub
 
 - [ ] **Step 2: Rodar e ver falhar**
 
-Run: `node --test skills/delegate/test/delegate.test.mjs`
+Run: `node --test "skills/delegate/test/*.test.mjs"delegate.test.mjs`
 Expected: FAIL, `readClaudeUsage is not a function`.
 
 - [ ] **Step 3: Implementar**
@@ -533,7 +533,7 @@ Comando `usage`:
 
 - [ ] **Step 4: Rodar tudo e uma vez de verdade**
 
-Run: `node --test skills/delegate/test/` → PASS.
+Run: `node --test "skills/delegate/test/*.test.mjs"` → PASS.
 Run: `node skills/delegate/delegate.mjs usage --claude | head -40` → mostra `claude.byModel` com `main:opus-5-5` e `sub:sonnet-5-5`.
 
 - [ ] **Step 5: Commit**
@@ -861,7 +861,7 @@ git commit -m "docs: session types, review cap, Argos final review and security 
 
 - [ ] **Step 1: Suíte completa**
 
-Run: `node --test skills/delegate/test/`
+Run: `node --test "skills/delegate/test/*.test.mjs"`
 Expected: PASS, sem testes pulados.
 
 - [ ] **Step 2: Fumaça real**
