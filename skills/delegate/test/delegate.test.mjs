@@ -587,8 +587,8 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
 for (const [name, weekly, executor, model, effort, agent] of [
   ['mockup', 39, 'codex', 'gpt-6-astra', 'high', null],
-  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'high', undefined],
-  ['mockup', 75, 'claude', 'opus', undefined, undefined],
+  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'medium', undefined],
+  ['mockup', 75, 'wait', null, null, null],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', null],
@@ -598,6 +598,26 @@ for (const [name, weekly, executor, model, effort, agent] of [
   assert.equal(typeof bridge.route, 'function');
   const result = bridge.route(resolveRole(name), routingRoles, { weekly });
   assert.deepEqual({ executor: result.executor, model: result.model, effort: result.effort, agent: result.agent }, { executor, model, effort, agent });
+});
+
+test('no fallback in roles.json routes to Opus', () => {
+  for (const [name, role] of Object.entries(routingRoles)) for (const alt of role.fallback ?? []) assert.notEqual(alt.model, 'opus', name);
+});
+
+test('route explains the wait with the weekly reset date', () => {
+  const result = bridge.route(resolveRole('mockup'), routingRoles, { weekly: 70, weeklyResetsAt: 4102444800 }, 1_700_000_000_000);
+  assert.equal(result.executor, 'wait');
+  assert.match(result.reason, /aguardar o reinício semanal \(reinicia em 2100-01-01/);
+});
+
+test('runTask returns waiting without touching git when the route is wait', async () => {
+  const { card, repo, git } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
+  const meta = await runTask({ cardPath: card, usage: { weekly: 90, weeklyResetsAt: 4102444800 } });
+  assert.equal(meta.status, 'waiting');
+  assert.equal(meta.role, 'mockup');
+  assert.equal(meta.resetsAt, 4102444800);
+  assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
 });
 
 test('route treats an expired reading as zero and is independent of the environment', () => {
@@ -610,14 +630,14 @@ test('run and resume route mockup to Sol and persist both endpoints', async () =
   writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
   const first = await runTask({ cardPath: card, usage: { weekly: 50 } });
   assert.equal(first.model, 'gpt-6.1-sol');
-  assert.equal(first.effort, 'high');
+  assert.equal(first.effort, 'medium');
   assert.equal(first.routedFrom.model, 'gpt-6-astra');
   assert.equal(first.routedTo.model, 'gpt-6.1-sol');
   const messagePath = join(base, 'message.md');
   writeFileSync(messagePath, 'continue');
   const second = await resumeTask({ id: first.id, messagePath, usage: { weekly: 50 } });
   assert.equal(second.model, 'gpt-6.1-sol');
-  assert.equal(second.effort, 'high');
+  assert.equal(second.effort, 'medium');
   const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'meta.json'), 'utf8'));
   assert.equal(saved.routedTo.model, 'gpt-6.1-sol');
 });
@@ -638,5 +658,5 @@ test('usage CLI includes current routes for all roles', () => {
   const result = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
   assert.equal(result.routes.review.executor, 'codex');
   assert.equal(result.routes.spec.executor, 'claude');
-  assert.ok(result.routes.mockup.model);
+  assert.ok(result.routes.mockup.executor);
 });

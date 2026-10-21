@@ -55,6 +55,11 @@ export function route(role, roles, usage, now = Date.now()) {
   const weekly = usage?.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now ? 0 : usage?.weekly ?? 0;
   if (role.name === 'review' || role.executor !== 'codex' || role.maxWeekly == null || weekly < role.maxWeekly) return original;
   for (const alternative of role.fallback ?? []) {
+    if (alternative.executor === 'wait') {
+      const resets = usage?.weeklyResetsAt ? ` (reinicia em ${new Date(usage.weeklyResetsAt * 1000).toISOString()})` : '';
+      return { executor: 'wait', model: null, effort: null, agent: null,
+        reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); aguardar o reinício semanal${resets} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
+    }
     // Match the destination model's capped roles; review has no ceiling and cannot lend its exemption.
     const ceilings = Object.values(roles).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
     if (alternative.executor === 'codex' && (!ceilings.length || weekly >= Math.min(...ceilings))) continue;
@@ -255,8 +260,9 @@ export async function runTask({ cardPath, usage = null }) {
   const original = resolveRole(cardField(card, 'Função'));
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { status: 'reserved', role: original.name, message: destination.reason, usage, ...routingMeta(original, destination) };
+  if (destination.executor === 'wait') return { status: 'waiting', role: original.name, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   const role = { ...original, model: destination.model, effort: destination.effort };
-  const repo = resolve(cardField(card, 'Repositório'));
+  const repo =resolve(cardField(card, 'Repositório'));
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
@@ -291,6 +297,7 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   const original = resolveRole(meta.role);
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
+  if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = { ...original, model: destination.model, effort: destination.effort };
@@ -336,6 +343,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     process.exit(2);
   }
   commands[name](rest)
-    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved'].includes(meta.status) ? 1 : 0); })
+    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0); })
     .catch(error => { console.error(error.message); process.exit(2); });
 }
