@@ -91,6 +91,17 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
 });
 
+test('failureKind reads the usage-limit message from turn.failed events, not only stderr', () => {
+  const events = [
+    JSON.stringify({ type: 'thread.started', thread_id: 't' }),
+    JSON.stringify({ type: 'turn.failed', error: { message: 'You’ve hit your usage limit. Upgrade to Pro' } }),
+  ].join('\n');
+  assert.equal(bridge.failureKind(events, ''), 'rate_limited');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message: 'Selected model is at capacity. Please try a different model.' } }), ''), 'capacity');
+  assert.equal(bridge.failureKind('', 'error: usage limit reached'), 'rate_limited');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message: 'workspace routing discovery failed' } }), ''), null);
+});
+
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -328,6 +339,22 @@ test('runTask marks a usage-limit failure as rate_limited', async () => {
   process.env.FAKE_CODEX_FAIL = '1';
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'rate_limited');
+});
+
+test('runTask marks a usage-limit turn.failed event as rate_limited even with empty stderr', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = 'events';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'rate_limited');
+  assert.equal(meta.failReason, undefined);
+});
+
+test('runTask marks a capacity failure as failed with failReason capacity', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = 'capacity';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.failReason, 'capacity');
 });
 
 test('resumeTask counts rounds and stops at MAX_FIX_ROUNDS', async () => {

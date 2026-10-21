@@ -147,7 +147,20 @@ export function parseEvents(text) {
   return { threadId, usage };
 }
 
-const runsDir = () => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
+/** Why a Codex run died: the CLI prints usage-limit errors as turn.failed events on stdout, with an empty stderr. */
+export function failureKind(eventsText, stderr = '') {
+  let message = stderr;
+  for (const line of eventsText.split(/\r?\n/)) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event.type === 'turn.failed') message = `${event.error?.message ?? ''}\n${message}`;
+  }
+  if (/usage limit|rate limit/i.test(message)) return 'rate_limited';
+  if (/at capacity/i.test(message)) return 'capacity';
+  return null;
+}
+
+const runsDir =() => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
 const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
@@ -169,7 +182,8 @@ function reviewBaseRef(worktree, base) {
 }
 
 function finish({ code, runDir, meta, stderr, finalFile }) {
-  const { threadId, usage } = parseEvents(readFileSync(join(runDir, 'events.jsonl'), 'utf8'));
+  const eventsText = readFileSync(join(runDir, 'events.jsonl'), 'utf8');
+  const { threadId, usage } = parseEvents(eventsText);
   const finalPath = join(runDir, finalFile);
   const ok = code === 0 && existsSync(finalPath);
   let result = null;
@@ -183,7 +197,9 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     }
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
-  meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
+  const kind = ok ? null : failureKind(eventsText, stderr);
+  meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
+  if (kind === 'capacity') meta.failReason = 'capacity';
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     try {
       const status = git(meta.worktree, 'status', '--porcelain', '-uall');

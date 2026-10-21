@@ -5,6 +5,15 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 const out = args[args.indexOf('-o') + 1];
 const prompt = readFileSync(0, 'utf8');
+if (process.env.FAKE_CODEX_FAIL === 'events') {
+  console.log(JSON.stringify({ type: 'thread.started', thread_id: 'thread-123' }));
+  console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro)' } }));
+  process.exit(1);
+}
+if (process.env.FAKE_CODEX_FAIL === 'capacity') {
+  console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'Selected model is at capacity. Please try a different model.' } }));
+  process.exit(1);
+}
 if (process.env.FAKE_CODEX_FAIL) {
   process.stderr.write('error: usage limit reached');
   process.exit(1);
