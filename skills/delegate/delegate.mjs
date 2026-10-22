@@ -345,6 +345,7 @@ export async function resumeTask({ id, messagePath, usage = null }) {
 }
 
 export async function reviewTask({ worktree, base = 'main', risk, previous = null }) {
+  if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
   const fixed = resolveRole('review');
   const dir = resolve(worktree);
   const resolvedBase = reviewBaseRef(dir, base);
@@ -353,8 +354,8 @@ export async function reviewTask({ worktree, base = 'main', risk, previous = nul
     const priorDir = join(runsDir(), previous);
     const priorMeta = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
     if ((priorMeta.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
-    let findings = null;
-    try { findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8')); } catch { /* no readable verdict: still a round 2 */ }
+    if (priorMeta.status !== 'CHANGES_REQUIRED') throw new Error(`round 1 (${previous}) has no CHANGES_REQUIRED verdict (status ${priorMeta.status}): run a full review`);
+    const findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8'));
     prior = { id: previous, headSha: priorMeta.headSha, findings };
     risk ??= priorMeta.risk;
   }

@@ -758,3 +758,27 @@ test('reviewTask round 2 inherits the risk of round 1 when risk is not passed', 
   assert.equal(second.risk, 'alto');
   assert.equal(second.effort, 'medium');
 });
+
+test('reviewTask round 2 is refused unless round 1 ended CHANGES_REQUIRED', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const approved = await reviewTask({ worktree });
+  assert.equal(approved.status, 'APPROVE');
+  await assert.rejects(reviewTask({ worktree, previous: approved.id }), /has no CHANGES_REQUIRED verdict \(status APPROVE\)/);
+  process.env.FAKE_CODEX_FAIL = 'events';
+  const limited = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_FAIL;
+  assert.equal(limited.status, 'rate_limited');
+  await assert.rejects(reviewTask({ worktree, previous: limited.id }), /has no CHANGES_REQUIRED verdict \(status rate_limited\)/);
+  process.env.FAKE_CODEX_BAD_FINAL = '1';
+  const failed = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_BAD_FINAL;
+  assert.equal(failed.status, 'failed');
+  await assert.rejects(reviewTask({ worktree, previous: failed.id }), /has no CHANGES_REQUIRED verdict \(status failed\)/);
+});
+
+test('reviewTask rejects an unknown risk', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  await assert.rejects(reviewTask({ worktree, risk: 'high' }), /invalid risk "high": use normal or alto/);
+});
