@@ -19,7 +19,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Sessão de execução** (cartões, despachos, PR, Linear): **Sonnet**, aberta com a skill `start` e "executa o plano <arquivo>". Uma onda por sessão; ao fim, atualizar `## Status` e o Linear.
 - Todo plano termina com a seção `## Status` (feito, em andamento, travado, próximo passo).
 - O orquestrador não lê código, diff nem log: `Explore`/`haiku` e `graphify` devolvem a conclusão; resultado do Codex vem de `delegate.mjs summary <id>`; parecer de revisão entra como veredito, resumo e achados Critical/Important.
-- `fable` só por pedido explícito do Alify.
+- `fable` só por escalada (ver "Time de agentes"), com o ok do Alify antes, porque gasta crédito pago.
 - Medição: `delegate.mjs usage --claude` no início de cada onda e um resumo semanal no Linear.
 
 ## Time de agentes (padrão no desenvolvimento)
@@ -28,8 +28,8 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
   - `haiku` (Haiku 5.5): busca e tarefa mecânica;
   - `sonnet` (Sonnet 5.5): implementar tarefa bem especificada e revisar;
   - `opus` (Opus 5.5): arquitetura, revisão final e depuração difícil;
-  - `fable` (Fable 5.1), o modelo mais forte: só por escalada, quando o `opus` travar numa depuração ou num desenho difícil, ou como segunda revisão final de um PR de dinheiro ou segurança. Não é o padrão de nenhuma função, porque gasta mais da cota.
-- `security-reviewer` (Sonnet, só leitura): uma vez por leva grande (épico ou fim de plano) e sob demanda em aplicação existente. `BLOCK` segura o merge da leva e vira issues no Linear.
+  - `fable` (Fable 5.1), o modelo mais forte: só por escalada, quando o `opus` travar numa depuração ou num desenho difícil, ou como segunda revisão final de um PR de dinheiro ou segurança. Não é o padrão de nenhuma função, porque gasta mais da cota; a escalada pede o ok do Alify antes (crédito pago).
+- `security-reviewer` (Sonnet, só leitura): uma vez por leva grande (épico ou fim de plano) e sob demanda em aplicação existente. `BLOCK` segura o último PR da leva (o resto já foi integrado); Critical em código já integrado vira hotfix prioritário, e os achados viram issues no Linear.
 - Revisor nunca abaixo de `sonnet`: um revisor barato já inventou número de linha.
 - Especialista próprio (`.claude/agents/`) só quando um trabalho recorrente pedir conhecimento nosso, como o agente `legal` do umbra-web.
 

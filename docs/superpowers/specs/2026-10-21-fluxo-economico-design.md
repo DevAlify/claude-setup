@@ -25,7 +25,7 @@ Medição de 14 dias (07 a 21/10/2026):
 | **Decisão** | Opus, esforço medium | brainstorm, spec, plano, BLOCKED que muda spec, revisão forte do plano |
 | **Execução** | Sonnet | cartões, despachos, leitura de resumos, PR, Linear, limpeza |
 
-Regra: decisão = Opus, chat novo; execução = Sonnet, chat novo; nunca `--resume`. Uma onda por sessão. Fable só por pedido explícito do Alify.
+Regra: decisão = Opus, chat novo; execução = Sonnet, chat novo; nunca `--resume`. Uma onda por sessão. Fable só por escalada, com o ok do Alify antes (crédito pago).
 
 ### 2. Dieta de contexto do orquestrador
 
@@ -60,7 +60,7 @@ O `tech-lead` deixa de rodar em `feat/*`. PR grande demais para o Argos segue a 
 
 ### 6. Segurança
 
-Agente `security-reviewer` (Claude Sonnet, só leitura): OWASP Top 10, segredos, auth e sessão, validação na borda, LGPD (dado pessoal, finalidade, texto legal × código), dependências com CVE, headers/CSP. Roda **uma vez por leva grande** (épico ou fim de plano) e sob demanda em aplicação existente. Critical vira issue no Linear e bloqueia o merge da leva. Não substitui a revisão cruzada por tarefa.
+Agente `security-reviewer` (Claude Sonnet, só leitura): OWASP Top 10, segredos, auth e sessão, validação na borda, LGPD (dado pessoal, finalidade, texto legal × código), dependências com CVE, headers/CSP. Roda **uma vez por leva grande** (épico ou fim de plano) e sob demanda em aplicação existente. Critical vira issue no Linear e segura o último PR da leva; em código já integrado, vira hotfix prioritário. Não substitui a revisão cruzada por tarefa.
 
 ### 7. Medição no fluxo
 

@@ -11,6 +11,6 @@ O contexto mora em arquivos, não no chat anterior. Esta skill traz só o necess
 2. **Linear.** Liste as issues em "In Progress" e "In Review" do time do repositório (workspace `syphrax`). Uma linha por issue.
 3. **Uso.** Rode `node ~/.claude/skills/delegate/delegate.mjs usage --claude`. Resuma em 3 linhas: Codex (5h, semanal, rotas que mudaram), Claude (`main:` por modelo, `sub:` total). Se alguma rota estiver em `wait` ou `reserved`, diga qual.
 4. **Modelo.** Se a sessão for de execução e o modelo atual não for Sonnet, avise: "esta sessão é de execução; troque para Sonnet com /model sonnet". Se for de decisão e não for Opus, avise o inverso.
-5. **Siga.** Com o plano identificado, use `superpowers:executing-plans` (ou `subagent-driven-development`) a partir do próximo passo do Status. Ao fim da onda, atualize `## Status` e o Linear antes de encerrar.
+5. **Siga.** Com o plano identificado, use `superpowers:subagent-driven-development` (despachando pela skill `delegate`) a partir do próximo passo do Status. Ao fim da onda, atualize `## Status` e o Linear antes de encerrar.
 
 Não leia código, diff, log ou `meta.json` inteiro nesta etapa. Resultado de execução vem de `delegate.mjs summary <id>`.
