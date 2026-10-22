@@ -344,9 +344,8 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
-export async function reviewTask({ worktree, base = 'main', risk = 'normal', previous = null }) {
+export async function reviewTask({ worktree, base = 'main', risk, previous = null }) {
   const fixed = resolveRole('review');
-  const role = { ...fixed, effort: risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
   const dir = resolve(worktree);
   const resolvedBase = reviewBaseRef(dir, base);
   let prior = null;
@@ -357,7 +356,10 @@ export async function reviewTask({ worktree, base = 'main', risk = 'normal', pre
     let findings = null;
     try { findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8')); } catch { /* no readable verdict: still a round 2 */ }
     prior = { id: previous, headSha: priorMeta.headSha, findings };
+    risk ??= priorMeta.risk;
   }
+  risk ??= 'normal';
+  const role = { ...fixed, effort: risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
@@ -403,7 +405,7 @@ const commands = {
   review: (args) => {
     const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1]; };
     const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
-    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk') ?? 'normal', previous: flag('--previous') ?? null });
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), previous: flag('--previous') ?? null });
   },
   summary: async ([id]) => {
     const runDir = join(runsDir(), id);

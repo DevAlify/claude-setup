@@ -747,3 +747,14 @@ test('readClaudeUsage counts a message repeated across transcript lines once, ke
   const usage = bridge.readClaudeUsage(base);
   assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
 });
+
+test('reviewTask round 2 inherits the risk of round 1 when risk is not passed', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree, risk: 'alto' });
+  delete process.env.FAKE_CODEX_VERDICT;
+  const second = await reviewTask({ worktree, previous: first.id });
+  assert.equal(second.risk, 'alto');
+  assert.equal(second.effort, 'medium');
+});
