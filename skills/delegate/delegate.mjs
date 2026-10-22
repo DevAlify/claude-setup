@@ -57,6 +57,8 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
   for (const file of jsonlNewestFirst(projectsDir)) {
     if (statSync(file).mtimeMs < since) continue;
     const kind = /subagents|[\\/]agent-[^\\/]*\.jsonl$/.test(file) ? 'sub' : 'main';
+    const rows = new Map(); // transcripts repeat one response across lines (same message.id): keep the last usage
+    let anonymous = 0;
     for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
       if (!line.includes('"usage"')) continue;
       let entry;
@@ -66,7 +68,10 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
       if (!usage || !message.model || message.model.startsWith('<')) continue;
       const at = Date.parse(entry.timestamp ?? '');
       if (!Number.isNaN(at) && at < since) continue;
-      const key = `${kind}:${message.model.replace(/^claude-/, '')}`;
+      rows.set(message.id ?? `anonymous-${anonymous++}`, { model: message.model, usage });
+    }
+    for (const { model, usage } of rows.values()) {
+      const key = `${kind}:${model.replace(/^claude-/, '')}`;
       const row = byModel[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
       row.calls += 1;
       row.input += usage.input_tokens ?? 0;

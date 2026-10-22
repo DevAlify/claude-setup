@@ -736,3 +736,14 @@ test('readClaudeUsage sums tokens per model, split between main sessions and sub
   assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 150, cacheWrite: 4, output: 10 });
   assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
 });
+
+test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-dup-'));
+  const proj = join(base, 'c--proj');
+  mkdirSync(proj, { recursive: true });
+  const ts = new Date().toISOString();
+  const line = (id, out) => JSON.stringify({ timestamp: ts, requestId: `req-${id}`, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 10, cache_creation_input_tokens: 2, output_tokens: out } } });
+  writeFileSync(join(proj, 'main.jsonl'), [line('msg_a', 3), line('msg_a', 7), line('msg_b', 5)].join('\n'));
+  const usage = bridge.readClaudeUsage(base);
+  assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+});
