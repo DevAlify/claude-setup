@@ -720,3 +720,19 @@ test('reviewTask round 2 is incremental and there is no round 3', async () => {
   assert.match(prompt, /"verdict": "CHANGES_REQUIRED"/);
   await assert.rejects(reviewTask({ worktree, previous: second.id }), /max review rounds \(2\) reached/);
 });
+
+test('readClaudeUsage sums tokens per model, split between main sessions and subagents, inside the window', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-'));
+  const proj = join(base, 'c--proj');
+  mkdirSync(join(proj, 'subagents'), { recursive: true });
+  const line = (model, cache, out, ts) => JSON.stringify({ timestamp: ts, message: { model, usage: { input_tokens: 1, cache_read_input_tokens: cache, cache_creation_input_tokens: 2, output_tokens: out } } });
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const oldIso = new Date(now - 10 * 864e5).toISOString();
+  writeFileSync(join(proj, 'main.jsonl'), [line('claude-opus-5-5', 100, 5, nowIso), line('claude-opus-5-5', 50, 5, nowIso), line('claude-opus-5-5', 999, 9, oldIso), 'not json'].join('\n'));
+  writeFileSync(join(proj, 'subagents', 'agent-1.jsonl'), line('claude-sonnet-5-5', 10, 1, nowIso));
+  const usage = bridge.readClaudeUsage(base, { days: 7, now });
+  assert.equal(usage.days, 7);
+  assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 150, cacheWrite: 4, output: 10 });
+  assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
+});

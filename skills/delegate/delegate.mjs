@@ -50,6 +50,34 @@ export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
   return usage;
 }
 
+/** Claude-side spend from the local transcripts: tokens per model, main session vs subagent, inside the last `days`. */
+export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projects'), { days = 7, now = Date.now() } = {}) {
+  const since = now - days * 864e5;
+  const byModel = {};
+  for (const file of jsonlNewestFirst(projectsDir)) {
+    if (statSync(file).mtimeMs < since) continue;
+    const kind = /subagents|[\\/]agent-[^\\/]*\.jsonl$/.test(file) ? 'sub' : 'main';
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      if (!line.includes('"usage"')) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      const message = entry?.message;
+      const usage = message?.usage;
+      if (!usage || !message.model || message.model.startsWith('<')) continue;
+      const at = Date.parse(entry.timestamp ?? '');
+      if (!Number.isNaN(at) && at < since) continue;
+      const key = `${kind}:${message.model.replace(/^claude-/, '')}`;
+      const row = byModel[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+      row.calls += 1;
+      row.input += usage.input_tokens ?? 0;
+      row.cacheRead += usage.cache_read_input_tokens ?? 0;
+      row.cacheWrite += usage.cache_creation_input_tokens ?? 0;
+      row.output += usage.output_tokens ?? 0;
+    }
+  }
+  return { days, byModel };
+}
+
 export function route(role, roles, usage, now = Date.now()) {
   const original = { executor: role.executor, model: role.model, effort: role.effort, agent: role.agent, reason: null };
   const weekly = usage?.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now ? 0 : usage?.weekly ?? 0;
@@ -380,17 +408,19 @@ const commands = {
     if (file) { try { result = JSON.parse(readFileSync(file, 'utf8')); } catch { /* unreadable result: summarize meta only */ } }
     return { lines: summarize(meta, result), status: 'summary' };
   },
-  usage: async () => {
+  usage: async (args = []) => {
     const usage = readUsage();
     const all = roles();
-    return { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+    const out = { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+    if (args.includes('--claude')) out.claude = readClaudeUsage();
+    return out;
   },
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto] [--previous <id>] | summary <id> | usage');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto] [--previous <id>] | summary <id> | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)
