@@ -70,9 +70,9 @@ test('commitArgs builds a one-line conventional commit with a Codex co-author tr
 test('resume and review args reuse the role model and effort', () => {
   const role = resolveRole('review');
   assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 9),
-    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-c', 'sandbox_mode="workspace-write"']);
+    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-c', 'sandbox_mode="workspace-write"']);
   assert.deepEqual(buildReviewArgs({ role, worktree: 'W', runDir: 'R' }),
-    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
+    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
 });
 
 test('resume args pin the workspace-write sandbox right after the effort pin', () => {
@@ -89,6 +89,17 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
     '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":0,"output_tokens":1}}',
   ].join('\n');
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
+});
+
+test('failureKind reads the usage-limit message from turn.failed events, not only stderr', () => {
+  const events = [
+    JSON.stringify({ type: 'thread.started', thread_id: 't' }),
+    JSON.stringify({ type: 'turn.failed', error: { message: 'You’ve hit your usage limit. Upgrade to Pro' } }),
+  ].join('\n');
+  assert.equal(bridge.failureKind(events, ''), 'rate_limited');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message: 'Selected model is at capacity. Please try a different model.' } }), ''), 'capacity');
+  assert.equal(bridge.failureKind('', 'error: usage limit reached'), 'rate_limited');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message: 'workspace routing discovery failed' } }), ''), null);
 });
 
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
@@ -330,6 +341,22 @@ test('runTask marks a usage-limit failure as rate_limited', async () => {
   assert.equal(meta.status, 'rate_limited');
 });
 
+test('runTask marks a usage-limit turn.failed event as rate_limited even with empty stderr', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = 'events';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'rate_limited');
+  assert.equal(meta.failReason, undefined);
+});
+
+test('runTask marks a capacity failure as failed with failReason capacity', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = 'capacity';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.failReason, 'capacity');
+});
+
 test('resumeTask counts rounds and stops at MAX_FIX_ROUNDS', async () => {
   const { base, card } = sandbox();
   const { id } = await runTask({ cardPath: card });
@@ -560,17 +587,37 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
 for (const [name, weekly, executor, model, effort, agent] of [
   ['mockup', 39, 'codex', 'gpt-6-astra', 'high', null],
-  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'high', undefined],
-  ['mockup', 75, 'claude', 'opus', undefined, undefined],
+  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'medium', undefined],
+  ['mockup', 75, 'wait', null, null, null],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', null],
   ['mechanical', 85, 'claude', 'haiku', undefined, undefined],
-  ['review', 99, 'codex', 'gpt-6.1-sol', 'medium', 'cross-reviewer'],
+  ['review', 99, 'codex', 'gpt-6.1-sol', 'low', 'cross-reviewer'],
 ]) test('route ' + name + ' at ' + weekly + '%', () => {
   assert.equal(typeof bridge.route, 'function');
   const result = bridge.route(resolveRole(name), routingRoles, { weekly });
   assert.deepEqual({ executor: result.executor, model: result.model, effort: result.effort, agent: result.agent }, { executor, model, effort, agent });
+});
+
+test('no fallback in roles.json routes to Opus', () => {
+  for (const [name, role] of Object.entries(routingRoles)) for (const alt of role.fallback ?? []) assert.notEqual(alt.model, 'opus', name);
+});
+
+test('route explains the wait with the weekly reset date', () => {
+  const result = bridge.route(resolveRole('mockup'), routingRoles, { weekly: 70, weeklyResetsAt: 4102444800 }, 1_700_000_000_000);
+  assert.equal(result.executor, 'wait');
+  assert.match(result.reason, /aguardar o reinício semanal \(reinicia em 2100-01-01/);
+});
+
+test('runTask returns waiting without touching git when the route is wait', async () => {
+  const { card, repo, git } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
+  const meta = await runTask({ cardPath: card, usage: { weekly: 90, weeklyResetsAt: 4102444800 } });
+  assert.equal(meta.status, 'waiting');
+  assert.equal(meta.role, 'mockup');
+  assert.equal(meta.resetsAt, 4102444800);
+  assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
 });
 
 test('route treats an expired reading as zero and is independent of the environment', () => {
@@ -583,14 +630,14 @@ test('run and resume route mockup to Sol and persist both endpoints', async () =
   writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
   const first = await runTask({ cardPath: card, usage: { weekly: 50 } });
   assert.equal(first.model, 'gpt-6.1-sol');
-  assert.equal(first.effort, 'high');
+  assert.equal(first.effort, 'medium');
   assert.equal(first.routedFrom.model, 'gpt-6-astra');
   assert.equal(first.routedTo.model, 'gpt-6.1-sol');
   const messagePath = join(base, 'message.md');
   writeFileSync(messagePath, 'continue');
   const second = await resumeTask({ id: first.id, messagePath, usage: { weekly: 50 } });
   assert.equal(second.model, 'gpt-6.1-sol');
-  assert.equal(second.effort, 'high');
+  assert.equal(second.effort, 'medium');
   const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'meta.json'), 'utf8'));
   assert.equal(saved.routedTo.model, 'gpt-6.1-sol');
 });
@@ -611,5 +658,127 @@ test('usage CLI includes current routes for all roles', () => {
   const result = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
   assert.equal(result.routes.review.executor, 'codex');
   assert.equal(result.routes.spec.executor, 'claude');
-  assert.ok(result.routes.mockup.model);
+  assert.ok(result.routes.mockup.executor);
+});
+
+test('summarize fits a run in at most 12 short lines with status, commit, summary and review findings', () => {
+  const meta = { id: 'umb-1-backend-abc', status: 'DONE_WITH_CONCERNS', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium', rounds: 1, commit: 'abc1234', branch: 'agent/umb-1-backend-abc', worktree: 'W', outOfScope: ['x.md'] };
+  const result = { status: 'DONE_WITH_CONCERNS', summary: 'S'.repeat(500), files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'], verification: { command: 'npm test', output: 'ok\nmore' }, risks: 'none', commit_message: 'feat: x' };
+  const lines = bridge.summarize(meta, result);
+  assert.ok(lines.length <= 12);
+  assert.ok(lines.every(l => l.length <= 200));
+  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6\.1-sol\/medium rounds=1 commit=abc1234/);
+  assert.ok(lines.some(l => l.startsWith('files: a.ts, b.ts, c.ts, d.ts, e.ts (+1)')));
+  assert.ok(lines.some(l => l === 'outOfScope: x.md'));
+  const review = bridge.summarize({ id: 'review-x', status: 'CHANGES_REQUIRED', role: 'review', model: 'gpt-6.1-sol', effort: 'low' },
+    { verdict: 'CHANGES_REQUIRED', summary: 'r', findings: [
+      { severity: 'Critical', file: 'a.ts', line: 3, problem: 'p1', fix: 'f' },
+      { severity: 'Minor', file: 'b.ts', line: 9, problem: 'p2', fix: 'f' }] });
+  assert.ok(review.some(l => l === 'Critical a.ts:3 p1'));
+  assert.ok(review.some(l => l === '+1 Minor'));
+});
+
+test('summarize reads files as {path, reason} objects, the shape result.schema.json defines', () => {
+  const meta = { id: 'umb-2-backend-abc', status: 'DONE', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium' };
+  const lines = bridge.summarize(meta, { status: 'DONE', summary: 's', files: [{ path: 'src/a.ts', reason: 'x' }, { path: 'src/b.ts', reason: 'y' }], verification: { command: 'npm test', output: 'ok' }, risks: 'none', commit_message: 'feat: x' });
+  assert.ok(lines.includes('files: src/a.ts, src/b.ts'));
+});
+
+test('summary CLI prints a stored run as plain lines and exits zero', async () => {
+  const { card } = sandbox();
+  const meta = await runTask({ cardPath: card });
+  const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'summary', meta.id], { encoding: 'utf8' });
+  const lines = stdout.trim().split('\n');
+  assert.ok(lines.length <= 12);
+  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6\.1-sol/medium rounds=0 commit=`));
+  assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
+});
+
+test('reviewTask uses low effort by default and medium when risk is alto', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const normal = await reviewTask({ worktree });
+  assert.equal(normal.effort, 'low');
+  assert.equal(normal.round, 1);
+  assert.match(normal.headSha, /^[0-9a-f]{40}$/);
+  const high = await reviewTask({ worktree, risk: 'alto' });
+  assert.equal(high.effort, 'medium');
+  assert.equal(high.risk, 'alto');
+});
+
+test('reviewTask round 2 is incremental and there is no round 3', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_VERDICT;
+  const second = await reviewTask({ worktree, previous: first.id });
+  assert.equal(second.round, 2);
+  const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, second.id, 'prompt.md'), 'utf8');
+  assert.match(prompt, /Rodada 2 \(incremental\)/);
+  assert.ok(prompt.includes(first.headSha));
+  assert.match(prompt, /"verdict": "CHANGES_REQUIRED"/);
+  await assert.rejects(reviewTask({ worktree, previous: second.id }), /max review rounds \(2\) reached/);
+});
+
+test('readClaudeUsage sums tokens per model, split between main sessions and subagents, inside the window', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-'));
+  const proj = join(base, 'c--proj');
+  mkdirSync(join(proj, 'subagents'), { recursive: true });
+  const line = (model, cache, out, ts) => JSON.stringify({ timestamp: ts, message: { model, usage: { input_tokens: 1, cache_read_input_tokens: cache, cache_creation_input_tokens: 2, output_tokens: out } } });
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const oldIso = new Date(now - 10 * 864e5).toISOString();
+  writeFileSync(join(proj, 'main.jsonl'), [line('claude-opus-5-5', 100, 5, nowIso), line('claude-opus-5-5', 50, 5, nowIso), line('claude-opus-5-5', 999, 9, oldIso), 'not json'].join('\n'));
+  writeFileSync(join(proj, 'subagents', 'agent-1.jsonl'), line('claude-sonnet-5-5', 10, 1, nowIso));
+  const usage = bridge.readClaudeUsage(base, { days: 7, now });
+  assert.equal(usage.days, 7);
+  assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 150, cacheWrite: 4, output: 10 });
+  assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
+});
+
+test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-dup-'));
+  const proj = join(base, 'c--proj');
+  mkdirSync(proj, { recursive: true });
+  const ts = new Date().toISOString();
+  const line = (id, out) => JSON.stringify({ timestamp: ts, requestId: `req-${id}`, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 10, cache_creation_input_tokens: 2, output_tokens: out } } });
+  writeFileSync(join(proj, 'main.jsonl'), [line('msg_a', 3), line('msg_a', 7), line('msg_b', 5)].join('\n'));
+  const usage = bridge.readClaudeUsage(base);
+  assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+});
+
+test('reviewTask round 2 inherits the risk of round 1 when risk is not passed', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree, risk: 'alto' });
+  delete process.env.FAKE_CODEX_VERDICT;
+  const second = await reviewTask({ worktree, previous: first.id });
+  assert.equal(second.risk, 'alto');
+  assert.equal(second.effort, 'medium');
+});
+
+test('reviewTask round 2 is refused unless round 1 ended CHANGES_REQUIRED', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const approved = await reviewTask({ worktree });
+  assert.equal(approved.status, 'APPROVE');
+  await assert.rejects(reviewTask({ worktree, previous: approved.id }), /has no CHANGES_REQUIRED verdict \(status APPROVE\)/);
+  process.env.FAKE_CODEX_FAIL = 'events';
+  const limited = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_FAIL;
+  assert.equal(limited.status, 'rate_limited');
+  await assert.rejects(reviewTask({ worktree, previous: limited.id }), /has no CHANGES_REQUIRED verdict \(status rate_limited\)/);
+  process.env.FAKE_CODEX_BAD_FINAL = '1';
+  const failed = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_BAD_FINAL;
+  assert.equal(failed.status, 'failed');
+  await assert.rejects(reviewTask({ worktree, previous: failed.id }), /has no CHANGES_REQUIRED verdict \(status failed\)/);
+});
+
+test('reviewTask rejects an unknown risk', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  await assert.rejects(reviewTask({ worktree, risk: 'high' }), /invalid risk "high": use normal or alto/);
 });

@@ -50,11 +50,49 @@ export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
   return usage;
 }
 
+/** Claude-side spend from the local transcripts: tokens per model, main session vs subagent, inside the last `days`. */
+export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projects'), { days = 7, now = Date.now() } = {}) {
+  const since = now - days * 864e5;
+  const byModel = {};
+  for (const file of jsonlNewestFirst(projectsDir)) {
+    if (statSync(file).mtimeMs < since) continue;
+    const kind = /subagents|[\\/]agent-[^\\/]*\.jsonl$/.test(file) ? 'sub' : 'main';
+    const rows = new Map(); // transcripts repeat one response across lines (same message.id): keep the last usage
+    let anonymous = 0;
+    for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+      if (!line.includes('"usage"')) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      const message = entry?.message;
+      const usage = message?.usage;
+      if (!usage || !message.model || message.model.startsWith('<')) continue;
+      const at = Date.parse(entry.timestamp ?? '');
+      if (!Number.isNaN(at) && at < since) continue;
+      rows.set(message.id ?? `anonymous-${anonymous++}`, { model: message.model, usage });
+    }
+    for (const { model, usage } of rows.values()) {
+      const key = `${kind}:${model.replace(/^claude-/, '')}`;
+      const row = byModel[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+      row.calls += 1;
+      row.input += usage.input_tokens ?? 0;
+      row.cacheRead += usage.cache_read_input_tokens ?? 0;
+      row.cacheWrite += usage.cache_creation_input_tokens ?? 0;
+      row.output += usage.output_tokens ?? 0;
+    }
+  }
+  return { days, byModel };
+}
+
 export function route(role, roles, usage, now = Date.now()) {
   const original = { executor: role.executor, model: role.model, effort: role.effort, agent: role.agent, reason: null };
   const weekly = usage?.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now ? 0 : usage?.weekly ?? 0;
   if (role.name === 'review' || role.executor !== 'codex' || role.maxWeekly == null || weekly < role.maxWeekly) return original;
   for (const alternative of role.fallback ?? []) {
+    if (alternative.executor === 'wait') {
+      const resets = usage?.weeklyResetsAt ? ` (reinicia em ${new Date(usage.weeklyResetsAt * 1000).toISOString()})` : '';
+      return { executor: 'wait', model: null, effort: null, agent: null,
+        reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); aguardar o reinício semanal${resets} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
+    }
     // Match the destination model's capped roles; review has no ceiling and cannot lend its exemption.
     const ceilings = Object.values(roles).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
     if (alternative.executor === 'codex' && (!ceilings.length || weekly >= Math.min(...ceilings))) continue;
@@ -147,7 +185,20 @@ export function parseEvents(text) {
   return { threadId, usage };
 }
 
-const runsDir = () => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
+/** Why a Codex run died: the CLI prints usage-limit errors as turn.failed events on stdout, with an empty stderr. */
+export function failureKind(eventsText, stderr = '') {
+  let message = stderr;
+  for (const line of eventsText.split(/\r?\n/)) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event.type === 'turn.failed') message = `${event.error?.message ?? ''}\n${message}`;
+  }
+  if (/usage limit|rate limit/i.test(message)) return 'rate_limited';
+  if (/at capacity/i.test(message)) return 'capacity';
+  return null;
+}
+
+const runsDir =() => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
 const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
@@ -169,7 +220,8 @@ function reviewBaseRef(worktree, base) {
 }
 
 function finish({ code, runDir, meta, stderr, finalFile }) {
-  const { threadId, usage } = parseEvents(readFileSync(join(runDir, 'events.jsonl'), 'utf8'));
+  const eventsText = readFileSync(join(runDir, 'events.jsonl'), 'utf8');
+  const { threadId, usage } = parseEvents(eventsText);
   const finalPath = join(runDir, finalFile);
   const ok = code === 0 && existsSync(finalPath);
   let result = null;
@@ -183,7 +235,9 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     }
   }
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
-  meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (/usage limit|rate limit/i.test(stderr) ? 'rate_limited' : 'failed'));
+  const kind = ok ? null : failureKind(eventsText, stderr);
+  meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
+  if (kind === 'capacity') meta.failReason = 'capacity';
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     try {
       const status = git(meta.worktree, 'status', '--porcelain', '-uall');
@@ -239,8 +293,9 @@ export async function runTask({ cardPath, usage = null }) {
   const original = resolveRole(cardField(card, 'Função'));
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { status: 'reserved', role: original.name, message: destination.reason, usage, ...routingMeta(original, destination) };
+  if (destination.executor === 'wait') return { status: 'waiting', role: original.name, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   const role = { ...original, model: destination.model, effort: destination.effort };
-  const repo = resolve(cardField(card, 'Repositório'));
+  const repo =resolve(cardField(card, 'Repositório'));
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
@@ -275,6 +330,7 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   const original = resolveRole(meta.role);
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
+  if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = { ...original, model: destination.model, effort: destination.effort };
@@ -288,38 +344,94 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
-export async function reviewTask({ worktree, base = 'main' }) {
-  const role = resolveRole('review');
+export async function reviewTask({ worktree, base = 'main', risk, previous = null }) {
+  if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
+  const fixed = resolveRole('review');
   const dir = resolve(worktree);
   const resolvedBase = reviewBaseRef(dir, base);
+  let prior = null;
+  if (previous) {
+    const priorDir = join(runsDir(), previous);
+    const priorMeta = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
+    if ((priorMeta.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
+    if (priorMeta.status !== 'CHANGES_REQUIRED') throw new Error(`round 1 (${previous}) has no CHANGES_REQUIRED verdict (status ${priorMeta.status}): run a full review`);
+    const findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8'));
+    prior = { id: previous, headSha: priorMeta.headSha, findings };
+    risk ??= priorMeta.risk;
+  }
+  risk ??= 'normal';
+  const role = { ...fixed, effort: risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
+  const headSha = git(dir, 'rev-parse', 'HEAD');
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, risk, round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
   const agentBody = stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8'));
-  const prompt = `${agentBody.trim()}\n\nBase resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD. Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
+  const scope = prior
+    ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
+    : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
+  const prompt = `${agentBody.trim()}\n\n${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
+}
+
+const clip = (text, max = 200) => { const s = String(text ?? '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s; };
+
+/** The orchestrator reads this instead of meta.json + final.json: at most 12 lines of 200 chars. */
+export function summarize(meta, result) {
+  const lines = [`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`];
+  if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
+  for (const key of ['message', 'failReason', 'commitError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
+  if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
+  if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
+  if (result?.verification?.command) lines.push(clip(`verification: ${result.verification.command} → ${String(result.verification.output ?? '').split(/\r?\n/)[0]}`));
+  if (result?.risks && !/^none$/i.test(result.risks)) lines.push(clip(`risks: ${result.risks}`));
+  if (result?.files?.length) {
+    // result.schema.json defines files as {path, reason} objects; plain strings are tolerated.
+    const names = result.files.map(f => f.path ?? f);
+    lines.push(clip(`files: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` (+${names.length - 5})` : ''}`));
+  }
+  if (result?.findings) {
+    const major = result.findings.filter(f => f.severity !== 'Minor');
+    for (const f of major.slice(0, 12 - lines.length - 1)) lines.push(clip(`${f.severity} ${f.file}:${f.line} ${f.problem}`));
+    const minor = result.findings.length - major.length;
+    if (minor > 0) lines.push(`+${minor} Minor`);
+  }
+  return lines.slice(0, 12);
 }
 
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
-  review: ([worktree, base]) => reviewTask({ worktree, base }),
-  usage: async () => {
+  review: (args) => {
+    const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1]; };
+    const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), previous: flag('--previous') ?? null });
+  },
+  summary: async ([id]) => {
+    const runDir = join(runsDir(), id);
+    const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+    const file = ['final.json', 'review.json'].map(f => join(runDir, f)).find(existsSync);
+    let result = null;
+    if (file) { try { result = JSON.parse(readFileSync(file, 'utf8')); } catch { /* unreadable result: summarize meta only */ } }
+    return { lines: summarize(meta, result), status: 'summary' };
+  },
+  usage: async (args = []) => {
     const usage = readUsage();
     const all = roles();
-    return { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+    const out = { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+    if (args.includes('--claude')) out.claude = readClaudeUsage();
+    return out;
   },
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] | usage');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto] [--previous <id>] | summary <id> | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)
-    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved'].includes(meta.status) ? 1 : 0); })
+    .then(meta => { console.log(meta.lines ? meta.lines.join('\n') : JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0); })
     .catch(error => { console.error(error.message); process.exit(2); });
 }

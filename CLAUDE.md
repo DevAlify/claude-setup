@@ -13,23 +13,34 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Escopo: ponytail.** Plano e código do tamanho mínimo que resolve. Se o conflito é sobre *quanto* construir, vale o ponytail; se é sobre *como* seguir, vale o superpowers.
 - **Testes:** TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug. No resto, um teste só por lógica não trivial.
 
+## Sessões (decisão do Alify, 21/10/2026)
+- O contexto mora em arquivos (spec, plano com `## Status`, Linear, memória), nunca no chat. Chat novo para cada etapa; nunca `--resume`.
+- **Sessão de decisão** (brainstorm, spec, plano, BLOCKED que muda spec): **Opus medium**. Termina com spec e plano em disco e `## Status` preenchido.
+- **Sessão de execução** (cartões, despachos, PR, Linear): **Sonnet**, aberta com a skill `start` e "executa o plano <arquivo>". Uma onda por sessão; ao fim, atualizar `## Status` e o Linear.
+- Todo plano termina com a seção `## Status` (feito, em andamento, travado, próximo passo).
+- O orquestrador não lê código, diff nem log: `Explore`/`haiku` e `graphify` devolvem a conclusão; resultado do Codex vem de `delegate.mjs summary <id>`; parecer de revisão entra como veredito, resumo e achados Critical/Important.
+- `fable` só por escalada (ver "Time de agentes"), com o ok do Alify antes, porque gasta crédito pago.
+- Medição: `delegate.mjs usage --claude` no início de cada onda e um resumo semanal no Linear.
+
 ## Time de agentes (padrão no desenvolvimento)
 - Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido.
 - O modelo segue o nível da tarefa. Sempre pelo apelido, que acompanha a versão mais nova sozinho; em 16/10/2026 os apelidos apontavam para a família 5.5:
   - `haiku` (Haiku 5.5): busca e tarefa mecânica;
   - `sonnet` (Sonnet 5.5): implementar tarefa bem especificada e revisar;
   - `opus` (Opus 5.5): arquitetura, revisão final e depuração difícil;
-  - `fable` (Fable 5.1), o modelo mais forte: só por escalada, quando o `opus` travar numa depuração ou num desenho difícil, ou como segunda revisão final de um PR de dinheiro ou segurança. Não é o padrão de nenhuma função, porque gasta mais da cota.
+  - `fable` (Fable 5.1), o modelo mais forte: só por escalada, quando o `opus` travar numa depuração ou num desenho difícil, ou como segunda revisão final de um PR de dinheiro ou segurança. Não é o padrão de nenhuma função, porque gasta mais da cota; a escalada pede o ok do Alify antes (crédito pago).
+- `security-reviewer` (Sonnet, só leitura): uma vez por leva grande (épico ou fim de plano) e sob demanda em aplicação existente. `BLOCK` segura o último PR da leva (o resto já foi integrado); Critical em código já integrado vira hotfix prioritário, e os achados viram issues no Linear.
 - Revisor nunca abaixo de `sonnet`: um revisor barato já inventou número de linha.
 - Especialista próprio (`.claude/agents/`) só quando um trabalho recorrente pedir conhecimento nosso, como o agente `legal` do umbra-web.
 
 ## Multimodelo: Claude orquestra, Codex executa (automático, sem pedido)
 - Toda implementação de spec ou plano aprovado, e toda tarefa mecânica, vai para o Codex pela skill `delegate`. A função no `~/.claude/skills/delegate/roles.json` fixa modelo, esforço e agente: `mockup` = Astra, `frontend` e `backend` = Sol com `frontend-implementer` e `backend-engineer`, `mechanical` = Luna.
+- No Windows, o Codex roda comandos pelo Windows PowerShell 5.1, que corrompe acentos em scripts passados inline. Texto com acento se edita com apply_patch (edição direta de arquivo), nunca por script via PowerShell.
 - O Claude continua com brainstorming, spec, plano, decisões e Linear.
-- Revisão sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`.
-- Merge: depois de abrir o PR e a revisão cruzada aprovar, o próprio Claude faz o merge. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
+- Revisão cruzada sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`. **Duas rodadas no máximo:** a 1ª completa, a 2ª incremental (`--previous <id>`: só os achados anteriores e o diff da correção); não há 3ª, a revisão final decide. No Codex, `Risco: alto` no cartão (dinheiro, segurança, auth, migração) revisa com Sol medium; o resto, Sol low.
+- Revisão final pelo fornecedor que não implementou: PR `feat/*` (código do Claude) é revisado e mergeado pelo **Argos** (`syphraax/ops/pr-reviewer`, com as travas dele); PR `agent/*` (código do Codex) passa pelo `tech-lead` (Opus, uma chamada, com os achados do Argos e da cruzada) e o Claude faz o merge. Repositório fora da org `syphraax` (ex.: `claude-setup`): `tech-lead` e merge pelo Claude. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
 - Subagente Claude implementando só quando o Codex estiver sem limite (`rate_limited`), fora do ar ou quando a tarefa precisar de algo que só existe aqui (MCP, conectores).
-- **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`; revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada.
+- **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`, que **nunca cai em Opus**: mockup vai para Sol medium e depois `wait` (fila até o reinício semanal); `rate_limited` vai direto para o plano B, sem redespacho. Revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada.
 - Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes ou skills.
 
 ## Front-end
