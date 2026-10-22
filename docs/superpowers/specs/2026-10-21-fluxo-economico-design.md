@@ -6,7 +6,7 @@ Data: 2026-10-21. Aprovado pelo Alify nesta data (sessão isolada sobre o setup)
 
 Medição de 14 dias (07 a 21/10/2026):
 
-- Claude: a **sessão de orquestração em Opus é 83% de todo o consumo** (6,98 bi de tokens relidos de cache, 13,6 mil chamadas). Todos os subagentes somados: 1,4 bi. O chat que o Alify abre relê um contexto enorme a cada chamada. Três contas Pro duram de 2,5 a 3,5 dias cada.
+- Claude: a **sessão de orquestração em Opus é 75% de todo o consumo** (2,14 bi de tokens relidos de cache, 4 mil chamadas). Todos os subagentes somados: 0,67 bi. (Números corrigidos em 22/10: a primeira medição contava cada mensagem várias vezes.) O chat que o Alify abre relê um contexto enorme a cada chamada. Três contas Pro duram de 2,5 a 3,5 dias cada.
 - Codex: 413 execuções. **295 revisões sobre código do Claude** (41% dos tokens do Codex) contra 118 implementações. Média de 3,2 rodadas de revisão por entrega, máximo 20. A trava de 2 rodadas só existe no `resume`, não no `review`.
 - Ponte: **38 das 42 falhas eram "usage limit"**, mas chegaram como `failed` (a mensagem fica em `events.jsonl`, e a ponte só olha o `stderr`). A skill manda redespachar e depois tratar como BLOCKED: duas tentativas perdidas e a tarefa acaba no Claude.
 - Plano B: com o Codex acima do teto, **mockup cai em Claude Opus**, o recurso mais caro.

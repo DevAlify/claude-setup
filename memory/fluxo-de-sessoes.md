@@ -5,7 +5,7 @@ metadata:
   type: feedback
 ---
 
-Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de orquestração em Opus era 83% do consumo do Claude (3 contas Pro durando de 2,5 a 3,5 dias), 41% do Codex ia para revisar código do Claude (média de 3,2 rodadas, máximo 20) e 38 de 42 falhas da ponte eram "usage limit" lidas como `failed`.
+Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de orquestração em Opus era 75% do consumo do Claude (3 contas Pro durando de 2,5 a 3,5 dias), 41% do Codex ia para revisar código do Claude (média de 3,2 rodadas, máximo 20) e 38 de 42 falhas da ponte eram "usage limit" lidas como `failed`.
 
 - **Sessão de decisão** (brainstorm, spec, plano, BLOCKED de spec): Opus medium, chat novo. Termina com spec, plano e `## Status` em disco.
 - **Sessão de execução** (cartões, despachos, PR, Linear): Sonnet, chat novo, aberto com a skill `start`. Uma onda por sessão. Nunca `--resume`.
@@ -14,7 +14,7 @@ Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de o
 - Revisão final pelo fornecedor que não implementou: `feat/*` → Argos; `agent/*` e repositórios fora da org → `tech-lead`.
 - `security-reviewer` (Sonnet) uma vez por leva grande e sob demanda.
 - Plano B nunca em Opus; mockup espera o reinício semanal.
-- `delegate.mjs usage --claude` no início de cada onda e resumo semanal no Linear. Linha de base: `main:opus` 6,98 bi de cache lido em 14 dias.
+- `delegate.mjs usage --claude` no início de cada onda e resumo semanal no Linear. Linha de base (08 a 22/10/2026): `main:opus` 75% do consumo, 2,14 bi de cache lido em 14 dias.
 - Fable só por pedido explícito. Contas: 3×Pro; comparar com 1×Max 5x depois da primeira semana medida, com preço da página oficial.
 
 **Why:** o dinheiro, não o trabalho, era o limite; e os cortes acima tiram repetição, não proteção (TDD, cruzada, final e suíte continuam).
