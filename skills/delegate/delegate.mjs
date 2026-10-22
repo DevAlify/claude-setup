@@ -311,16 +311,30 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
-export async function reviewTask({ worktree, base = 'main' }) {
-  const role = resolveRole('review');
+export async function reviewTask({ worktree, base = 'main', risk = 'normal', previous = null }) {
+  const fixed = resolveRole('review');
+  const role = { ...fixed, effort: risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
   const dir = resolve(worktree);
   const resolvedBase = reviewBaseRef(dir, base);
+  let prior = null;
+  if (previous) {
+    const priorDir = join(runsDir(), previous);
+    const priorMeta = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
+    if ((priorMeta.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
+    let findings = null;
+    try { findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8')); } catch { /* no readable verdict: still a round 2 */ }
+    prior = { id: previous, headSha: priorMeta.headSha, findings };
+  }
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
+  const headSha = git(dir, 'rev-parse', 'HEAD');
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, risk, round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
   const agentBody = stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8'));
-  const prompt = `${agentBody.trim()}\n\nBase resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD. Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
+  const scope = prior
+    ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
+    : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
+  const prompt = `${agentBody.trim()}\n\n${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
 }
@@ -353,7 +367,11 @@ export function summarize(meta, result) {
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
-  review: ([worktree, base]) => reviewTask({ worktree, base }),
+  review: (args) => {
+    const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1]; };
+    const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk') ?? 'normal', previous: flag('--previous') ?? null });
+  },
   summary: async ([id]) => {
     const runDir = join(runsDir(), id);
     const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
@@ -372,7 +390,7 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] | summary <id> | usage');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto] [--previous <id>] | summary <id> | usage');
     process.exit(2);
   }
   commands[name](rest)

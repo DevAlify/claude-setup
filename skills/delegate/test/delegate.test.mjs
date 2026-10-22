@@ -70,9 +70,9 @@ test('commitArgs builds a one-line conventional commit with a Codex co-author tr
 test('resume and review args reuse the role model and effort', () => {
   const role = resolveRole('review');
   assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 9),
-    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-c', 'sandbox_mode="workspace-write"']);
+    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-c', 'sandbox_mode="workspace-write"']);
   assert.deepEqual(buildReviewArgs({ role, worktree: 'W', runDir: 'R' }),
-    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=medium', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
+    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
 });
 
 test('resume args pin the workspace-write sandbox right after the effort pin', () => {
@@ -593,7 +593,7 @@ for (const [name, weekly, executor, model, effort, agent] of [
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', null],
   ['mechanical', 85, 'claude', 'haiku', undefined, undefined],
-  ['review', 99, 'codex', 'gpt-6.1-sol', 'medium', 'cross-reviewer'],
+  ['review', 99, 'codex', 'gpt-6.1-sol', 'low', 'cross-reviewer'],
 ]) test('route ' + name + ' at ' + weekly + '%', () => {
   assert.equal(typeof bridge.route, 'function');
   const result = bridge.route(resolveRole(name), routingRoles, { weekly });
@@ -692,4 +692,31 @@ test('summary CLI prints a stored run as plain lines and exits zero', async () =
   assert.ok(lines.length <= 12);
   assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6\.1-sol/medium rounds=0 commit=`));
   assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
+});
+
+test('reviewTask uses low effort by default and medium when risk is alto', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  const normal = await reviewTask({ worktree });
+  assert.equal(normal.effort, 'low');
+  assert.equal(normal.round, 1);
+  assert.match(normal.headSha, /^[0-9a-f]{40}$/);
+  const high = await reviewTask({ worktree, risk: 'alto' });
+  assert.equal(high.effort, 'medium');
+  assert.equal(high.risk, 'alto');
+});
+
+test('reviewTask round 2 is incremental and there is no round 3', async () => {
+  const { card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree });
+  delete process.env.FAKE_CODEX_VERDICT;
+  const second = await reviewTask({ worktree, previous: first.id });
+  assert.equal(second.round, 2);
+  const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, second.id, 'prompt.md'), 'utf8');
+  assert.match(prompt, /Rodada 2 \(incremental\)/);
+  assert.ok(prompt.includes(first.headSha));
+  assert.match(prompt, /"verdict": "CHANGES_REQUIRED"/);
+  await assert.rejects(reviewTask({ worktree, previous: second.id }), /max review rounds \(2\) reached/);
 });
