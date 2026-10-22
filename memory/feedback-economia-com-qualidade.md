@@ -10,14 +10,14 @@ Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explíci
 **O que fica (são as proteções que pegam erro real):**
 - TDD em toda lógica nova.
 - Revisão cruzada de cada entrega pelo outro fornecedor.
-- Revisão final do branch inteiro pelo Opus antes do merge.
+- Revisão final do branch inteiro pelo fornecedor que não implementou (Argos em `feat/*`; `tech-lead` em `agent/*` e fora da org) antes do merge.
 - Suíte completa e build antes do merge.
 
 **O que muda (era repetição):**
 1. **Plano:** uma revisão forte do plano pelo Opus antes de construir. Não ficar em rodadas sucessivas de revisão de plano no Codex; o Codex revisa código.
 2. **Pasta de trabalho:** sempre a partir da versão mais nova do branch (`git fetch` e partir do remoto). Uma pasta criada sobre plano velho já custou uma rodada inteira de correção.
 3. **Paralelismo:** no máximo dois trabalhos pesados ao mesmo tempo. Suíte completa uma vez por branch, antes do merge; nas tarefas, só os testes da tarefa.
-4. **Modelo por tarefa:** pesquisa e escrita de plano com Sonnet; Opus só para revisão final e decisões difíceis.
+4. **Modelo por tarefa:** pesquisa e sessão de execução com Sonnet; Opus medium na sessão de decisão (spec, plano, decisões difíceis) e na revisão final de `agent/*`.
 5. **Tarefas pequenas da mesma natureza:** num cartão só.
 
 **Desempate:** se um corte ameaçar a qualidade, a qualidade vence.

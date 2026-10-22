@@ -9,7 +9,7 @@ Decisão do Alify em 05/10/2026: A + C, teto por função com plano B determiní
 
 - **Antes de despachar:** rodar `delegate.mjs usage`, que lê `rate_limits` no log de sessão do Codex (`~/.codex/sessions`).
 - **Tetos semanais:** mockup 40%, frontend/backend 70%, mechanical 85%. Revisão sempre liberada.
-- **Plano B ordenado:** mockup vai para Codex Sol high até 70%, depois Claude Opus; frontend/backend vão para Claude Sonnet com o mesmo agente; mechanical vai para Claude Haiku. `run` e `resume` seguem o `roles.json`; destino Claude devolve `reserved` indicando modelo e agente. Leituras vencidas contam 0%; `usage` mostra as rotas atuais.
+- **Plano B ordenado, nunca em Opus (21/10/2026):** mockup vai para Codex Sol medium até 70% e depois para `wait` (fila até o reinício semanal, status `waiting`); frontend/backend vão para Claude Sonnet com o mesmo agente; mechanical vai para Claude Haiku. `run` e `resume` seguem o `roles.json`; destino Claude devolve `reserved`. Leituras vencidas contam 0%; `usage` mostra as rotas atuais. `rate_limited` (inclusive o "usage limit" que o Codex manda em `turn.failed`) vai direto para o plano B, sem redespacho.
 - **Limite zerado mesmo assim:** o Claude segue desenvolvendo, e a revisão do Codex vira pendência no Linear, disparada quando o limite voltar.
 - **Merge em `main` (produção):** só com a revisão cruzada aprovada. Isso nunca muda.
 
