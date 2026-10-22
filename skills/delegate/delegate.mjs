@@ -325,10 +325,43 @@ export async function reviewTask({ worktree, base = 'main' }) {
   return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
 }
 
+const clip = (text, max = 200) => { const s = String(text ?? '').replace(/\s+/g, ' ').trim(); return s.length > max ? `${s.slice(0, max - 1)}…` : s; };
+
+/** The orchestrator reads this instead of meta.json + final.json: at most 12 lines of 200 chars. */
+export function summarize(meta, result) {
+  const lines = [`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`];
+  if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
+  for (const key of ['message', 'failReason', 'commitError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
+  if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
+  if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
+  if (result?.verification?.command) lines.push(clip(`verification: ${result.verification.command} → ${String(result.verification.output ?? '').split(/\r?\n/)[0]}`));
+  if (result?.risks && !/^none$/i.test(result.risks)) lines.push(clip(`risks: ${result.risks}`));
+  if (result?.files?.length) {
+    // result.schema.json defines files as {path, reason} objects; plain strings are tolerated.
+    const names = result.files.map(f => f.path ?? f);
+    lines.push(clip(`files: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` (+${names.length - 5})` : ''}`));
+  }
+  if (result?.findings) {
+    const major = result.findings.filter(f => f.severity !== 'Minor');
+    for (const f of major.slice(0, 12 - lines.length - 1)) lines.push(clip(`${f.severity} ${f.file}:${f.line} ${f.problem}`));
+    const minor = result.findings.length - major.length;
+    if (minor > 0) lines.push(`+${minor} Minor`);
+  }
+  return lines.slice(0, 12);
+}
+
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
   review: ([worktree, base]) => reviewTask({ worktree, base }),
+  summary: async ([id]) => {
+    const runDir = join(runsDir(), id);
+    const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+    const file = ['final.json', 'review.json'].map(f => join(runDir, f)).find(existsSync);
+    let result = null;
+    if (file) { try { result = JSON.parse(readFileSync(file, 'utf8')); } catch { /* unreadable result: summarize meta only */ } }
+    return { lines: summarize(meta, result), status: 'summary' };
+  },
   usage: async () => {
     const usage = readUsage();
     const all = roles();
@@ -339,10 +372,10 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] | usage');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] | summary <id> | usage');
     process.exit(2);
   }
   commands[name](rest)
-    .then(meta => { console.log(JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0); })
+    .then(meta => { console.log(meta.lines ? meta.lines.join('\n') : JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0); })
     .catch(error => { console.error(error.message); process.exit(2); });
 }

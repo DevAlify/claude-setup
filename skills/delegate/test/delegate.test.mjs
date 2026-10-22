@@ -660,3 +660,36 @@ test('usage CLI includes current routes for all roles', () => {
   assert.equal(result.routes.spec.executor, 'claude');
   assert.ok(result.routes.mockup.executor);
 });
+
+test('summarize fits a run in at most 12 short lines with status, commit, summary and review findings', () => {
+  const meta = { id: 'umb-1-backend-abc', status: 'DONE_WITH_CONCERNS', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium', rounds: 1, commit: 'abc1234', branch: 'agent/umb-1-backend-abc', worktree: 'W', outOfScope: ['x.md'] };
+  const result = { status: 'DONE_WITH_CONCERNS', summary: 'S'.repeat(500), files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'], verification: { command: 'npm test', output: 'ok\nmore' }, risks: 'none', commit_message: 'feat: x' };
+  const lines = bridge.summarize(meta, result);
+  assert.ok(lines.length <= 12);
+  assert.ok(lines.every(l => l.length <= 200));
+  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6\.1-sol\/medium rounds=1 commit=abc1234/);
+  assert.ok(lines.some(l => l.startsWith('files: a.ts, b.ts, c.ts, d.ts, e.ts (+1)')));
+  assert.ok(lines.some(l => l === 'outOfScope: x.md'));
+  const review = bridge.summarize({ id: 'review-x', status: 'CHANGES_REQUIRED', role: 'review', model: 'gpt-6.1-sol', effort: 'low' },
+    { verdict: 'CHANGES_REQUIRED', summary: 'r', findings: [
+      { severity: 'Critical', file: 'a.ts', line: 3, problem: 'p1', fix: 'f' },
+      { severity: 'Minor', file: 'b.ts', line: 9, problem: 'p2', fix: 'f' }] });
+  assert.ok(review.some(l => l === 'Critical a.ts:3 p1'));
+  assert.ok(review.some(l => l === '+1 Minor'));
+});
+
+test('summarize reads files as {path, reason} objects, the shape result.schema.json defines', () => {
+  const meta = { id: 'umb-2-backend-abc', status: 'DONE', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium' };
+  const lines = bridge.summarize(meta, { status: 'DONE', summary: 's', files: [{ path: 'src/a.ts', reason: 'x' }, { path: 'src/b.ts', reason: 'y' }], verification: { command: 'npm test', output: 'ok' }, risks: 'none', commit_message: 'feat: x' });
+  assert.ok(lines.includes('files: src/a.ts, src/b.ts'));
+});
+
+test('summary CLI prints a stored run as plain lines and exits zero', async () => {
+  const { card } = sandbox();
+  const meta = await runTask({ cardPath: card });
+  const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'summary', meta.id], { encoding: 'utf8' });
+  const lines = stdout.trim().split('\n');
+  assert.ok(lines.length <= 12);
+  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6\.1-sol/medium rounds=0 commit=`));
+  assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
+});
