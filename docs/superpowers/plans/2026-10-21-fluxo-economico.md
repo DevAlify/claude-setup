@@ -21,7 +21,9 @@
 
 ## Status
 
-- [ ] Tarefas 1 a 9 por fazer. Execução: Tasks 1 a 5 (código) num subagente Claude Sonnet `backend-engineer` na worktree `fluxo-economico` (Codex em 70% semanal: backend está em `reserved`); Tasks 6 a 8 (texto) no Codex Luna (`mechanical`), com base `fluxo-economico`. As duas frentes em paralelo; depois revisão cruzada, merge das duas no branch e Task 9.
+- [x] Tasks 1 a 5 (código): subagente Sonnet `backend-engineer`, 75 testes. Desvios aceitos: `files` do schema como objetos no `summary`, teste do CLI `summary`, `usage [--claude]` na ajuda.
+- [x] Tasks 6 a 8 (texto): Codex Luna em 3 rodadas (a 1ª falhou por acentos corrompidos no PowerShell; a 2ª, pedida pela revisão cruzada, alinhou tech-lead e economia). Revisão cruzada Sonnet: fidelidade confirmada.
+- [ ] Task 9: revisão do Codex no branch inteiro, PR, tech-lead, merge, sync-codex e pull na VM. Pendências fora do código: issues do Linear da empresa (Argos com conta dedicada; "Uso semanal"), porque só o Linear pessoal está conectado.
 
 ---
 
