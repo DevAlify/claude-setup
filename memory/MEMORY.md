@@ -22,6 +22,7 @@
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).
 - [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto
 - [Responder em português](feedback-responder-em-portugues.md) — chat com o Alify sempre em português; código/commits seguem em inglês.
+- [Resposta objetiva no fim](feedback-resposta-objetiva.md) — toda resposta ao Alify termina com "Resposta objetiva:" (1 a 3 frases: o que foi feito, estado, próximo passo).
 - [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — A + C (05/10/2026), teto por função; plano B sem Opus e mockup em wait (21/10); revisão sempre liberada, merge espera aprovação.
 - [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (rodadas de plano, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre.
 - [Organização GitHub syphraax](github-org-syphraax.md) — repos da empresa na org (free: sem proteção de branch em privado); chaves de deploy precisam estar ligadas na org.
