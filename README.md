@@ -97,8 +97,8 @@ Os plugins `superpowers` e `ponytail` são instalados à parte (ver [Instalar na
 
 ### Criar ou alterar um agente
 
-1. Escreva ou edite `agents/<nome>.md` com `name`, `description` e `tools` no frontmatter.
-2. Se o agente for executar no Codex, aponte uma função do `roles.json` para ele (campo `agent`). O modelo e o esforço ficam na função, não no agente.
+1. Escreva ou edite `agents/<nome>.md` com `name`, `description`, `tools` e `model` no frontmatter. O `model` vale quando o agente roda no Claude.
+2. Se o agente for executar no Codex, aponte uma função do `roles.json` para ele (campo `agent`). No Codex, o modelo e o esforço vêm da função, não do agente.
 3. Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança.
 4. Abra branch e PR neste repositório, com revisão cruzada e revisão final do `tech-lead`.
 5. Depois do merge, dê pull na VM e rode o `sync-codex.mjs` lá.
@@ -113,7 +113,7 @@ Edite o `CLAUDE.md`, rode o `sync-codex.mjs` (ele gera o `~/.codex/AGENTS.md` a 
 node ~/.claude/skills/delegate/sync-codex.mjs
 ```
 
-Gera os agentes em `~/.codex/agents/`, copia as skills de design e escreve o `~/.codex/AGENTS.md`. A pasta `~/.codex` não é versionada: tudo nela que vem deste repositório é gerado.
+Gera os agentes em `~/.codex/agents/`, copia as skills listadas em `SKILLS` no próprio script e escreve o `~/.codex/AGENTS.md`. A pasta `~/.codex` não é versionada: tudo nela que vem deste repositório é gerado.
 
 ### Despachar uma tarefa
 
@@ -129,8 +129,8 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 ## Convenções do repositório
 
 - **Mudança versionada:** branch, PR, revisão cruzada, revisão final e merge. Nada direto na `main`.
-- **Commits:** em inglês, no formato Conventional Commits (`feat`, `fix`, `docs`, `chore`, com escopo quando ajuda, por exemplo `fix(delegate): ...`). Um commit por mudança lógica.
-- **Branches:** `agent/<issue>-<função>-<id>` para trabalho do Codex, `feat/*` para trabalho do Claude, `docs/*` e `memory/*` para documentação e memória.
+- **Commits:** em inglês. O costume do repositório é o formato Conventional Commits (`feat`, `fix`, `docs`, `chore`, com escopo quando ajuda, por exemplo `fix(delegate): ...`). Um commit por mudança lógica.
+- **Branches:** `agent/<id>` para trabalho do Codex (o `id` já traz a issue e a função), `feat/*` para trabalho do Claude, `fix/*` e `chore/*` para correção e manutenção, `docs/*` e `memory/*` para documentação e memória.
 - **Specs e planos:** `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md` e `docs/superpowers/plans/AAAA-MM-DD-<tema>.md`. Todo plano termina com `## Status`.
 - **Conta do GitHub:** `DevAlify`. Confira `gh auth status` antes de qualquer push.
 - **Idioma:** código, commits, rotas e banco em inglês. Documentação e interface em português.
@@ -159,7 +159,7 @@ Para atualizar:
 
 ```bash
 cd ~/.claude && git pull
-node ~/.claude/skills/delegate/sync-codex.mjs   # se o pull mudou agente, skill ou CLAUDE.md
+node ~/.claude/skills/delegate/sync-codex.mjs   # se o pull mudou agente, skill, CLAUDE.md ou o índice da memória
 ```
 
 A VM nunca faz commit nem push neste repositório, só pull.
