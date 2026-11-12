@@ -91,7 +91,37 @@ Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `
 | `find-skills` | Achar e instalar skills. |
 | `reverse-engineer-anything` | Engenharia reversa com o REA. |
 
-Os plugins `superpowers` e `ponytail` são instalados à parte (ver [Instalar na VM](#instalar-na-vm-linux)) e fornecem o processo (brainstorming, planos, TDD, verificação) e a régua de escopo.
+`web-design-guidelines` e `find-skills` são cópias das skills oficiais da Vercel (`vercel-labs/agent-skills` e `vercel-labs/skills`).
+
+### Plugins
+
+Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar na VM](#instalar-na-vm-linux)) e ativados em `settings.json`. Eles fornecem o processo e a régua de escopo que o `CLAUDE.md` manda seguir.
+
+**superpowers** (`obra/superpowers-marketplace`): o processo de trabalho.
+
+| Skill | Para quê |
+|---|---|
+| `brainstorming` | Explorar a intenção e o desenho antes de qualquer trabalho criativo. |
+| `writing-plans` | Transformar uma spec em plano antes de mexer no código. |
+| `executing-plans` | Executar um plano em outra sessão, com pontos de revisão. |
+| `subagent-driven-development` | Executar as tarefas independentes de um plano com subagentes. |
+| `dispatching-parallel-agents` | Rodar em paralelo tarefas sem estado compartilhado. |
+| `test-driven-development` | Teste antes do código, em funcionalidade e em correção de bug. |
+| `systematic-debugging` | Investigar a causa de um bug antes de propor correção. |
+| `verification-before-completion` | Exigir o comando e a saída como prova antes de dizer "pronto". |
+| `requesting-code-review`, `receiving-code-review` | Pedir revisão e receber revisão com rigor. |
+| `using-git-worktrees` | Isolar o trabalho em worktree. |
+| `finishing-a-development-branch` | Decidir como integrar a branch quando os testes passam. |
+| `writing-skills` | Criar e testar skills. |
+
+**ponytail** (`DietrichGebert/ponytail`): a régua de escopo. Fica ativo em toda sessão por hooks próprios.
+
+| Skill | Para quê |
+|---|---|
+| `ponytail` | Solução mínima: YAGNI, biblioteca padrão primeiro, nada de abstração não pedida. |
+| `ponytail-review` | Revisar o diff só para achar excesso de engenharia. |
+| `ponytail-audit` | A mesma caça ao excesso, no repositório inteiro. |
+| `ponytail-debt` | Juntar os comentários `ponytail:` num registro de dívida. |
 
 ## Tarefas comuns
 
