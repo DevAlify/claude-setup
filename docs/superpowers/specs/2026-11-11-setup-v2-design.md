@@ -84,9 +84,9 @@ A revisão cruzada continua sendo sempre do fornecedor que não implementou.
 | Regra | Onde é garantida |
 |---|---|
 | Um cartão descreve uma mudança lógica e gera um commit. Tarefas pequenas da mesma natureza viram vários cartões no mesmo PR, não um cartão só. | `card-template.md` e `SKILL.md` |
-| O resultado traz `commits: [{message, files}]`. A ponte faz `git add` só dos arquivos listados, um commit por item. | `result.schema.json` e `delegate.mjs` |
+| Cada execução gera exatamente um commit. O resultado traz `commit: {message, files}`, e a ponte faz `git add` só dos arquivos listados. Se o trabalho pedir mais de um commit, a execução volta como `NEEDS_SPLIT` e o cartão é dividido. | `result.schema.json` e `delegate.mjs` |
 | Arquivo fora de "Arquivos permitidos" não entra no commit. A execução volta como `DONE_WITH_CONCERNS` com o arquivo listado. | `delegate.mjs` |
-| A Verificação do cartão roda a cada commit, não só no fim. | `delegate.mjs` |
+| A Verificação do cartão roda sobre a árvore exata do commit: depois de commitar, a ponte confere num checkout limpo desse commit, sem sobras da execução. Sobra não commitada reprova a execução. | `delegate.mjs` |
 | No Claude, um hook nega `git add -A`, `git add .` e `git commit -a`, e confere a mensagem no formato Conventional Commits. | Hook `PreToolUse` global |
 | O merge preserva os commits: merge commit ou rebase, nunca squash. | Hook em `gh pr merge` |
 
@@ -195,7 +195,7 @@ Autorizadas pelo Alify em 12/11/2026, com os ajustes de boas práticas da revis�
 
 1. **Teto semanal do Claude:** 70%, igual ao do Codex.
 2. **Quando o Fluxo 1 completo é obrigatório:** escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro, e também qualquer decisão difícil de reverter. Toda decisão desse tipo gera um ADR.
-3. **CI nos repositórios de produto:** sim, com os minutos gratuitos do GitHub Actions. Roda lint, testes e varredura de segredos no último commit do PR e confere a mensagem de todos os commits. O teste commit a commit fica na ponte, que já roda a Verificação a cada commit. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
+3. **CI nos repositórios de produto:** sim, com os minutos gratuitos do GitHub Actions. Roda lint, testes e varredura de segredos no último commit do PR e confere a mensagem de todos os commits. O teste commit a commit fica na ponte: como cada execução gera um commit só e a Verificação roda na árvore exata dele, todo commit do PR chega verificado. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
 4. **Grupo sob demanda:** `pentester`, `ai-engineer`, `integration-engineer`, `mobile-engineer`, `performance-engineer` e `data-analyst`.
 5. **Conventional Commits como regra:** vira regra no `CLAUDE.md`. É conferida em dois lugares, porque o hook local pode ser pulado: no hook de commit e no CI.
 6. **Método de merge:** merge commit, com squash proibido. O merge commit guarda cada commit atômico e ainda marca a fronteira do PR, o que permite reverter o PR inteiro de uma vez.
