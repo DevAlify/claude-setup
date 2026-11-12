@@ -303,6 +303,11 @@ claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
 gh repo clone DevAlify/claude-context ~/.claude/context   # contexto local (opcional)
+# linear-cli (schpet/linear-cli): binário da release, conferido pelo checksum
+V=v3.1.0; F=linear-x86_64-unknown-linux-gnu.tar.xz; D=$(mktemp -d)
+gh release download $V -R schpet/linear-cli -p "$F*" -D $D && (cd $D && sha256sum -c $F.sha256 && tar -xJf $F) \
+  && install -m 755 $D/linear-x86_64-unknown-linux-gnu/linear ~/.local/bin/linear
+linear auth login                 # uma vez por workspace do Linear, com a chave de API pessoal
 
 node ~/.claude/skills/delegate/sync-codex.mjs   # leva agentes, skills e regras para o Codex
 node ~/.claude/skills/setup-doctor/doctor.mjs   # confere o que ainda falta nesta máquina
