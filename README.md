@@ -1,7 +1,140 @@
 # claude-setup
 
-Setup do Claude Code do Alify: regras da casa (`CLAUDE.md`), `settings.json`, agentes, skills e memória.
+Setup de agentes da syphrax para o Claude Code e o Codex: regras da casa, agentes, skills, ponte entre os dois fornecedores e memória da empresa. Este repositório é a pasta `~/.claude` do Alify.
+
 A máquina principal é o Windows. A VM só faz pull.
+
+## Índice
+
+1. [Como o setup funciona](#como-o-setup-funciona)
+2. [O que tem em cada pasta](#o-que-tem-em-cada-pasta)
+3. [Agentes](#agentes)
+4. [Papéis e modelos](#papéis-e-modelos)
+5. [Skills](#skills)
+6. [Tarefas comuns](#tarefas-comuns)
+7. [Memória](#memória)
+8. [Convenções do repositório](#convenções-do-repositório)
+9. [Instalar na VM](#instalar-na-vm-linux)
+10. [Medição](#medição)
+11. [Evolução do setup](#evolução-do-setup)
+
+## Como o setup funciona
+
+As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega em toda sessão. Em resumo:
+
+| Etapa | Onde acontece | Modelo | Saída |
+|---|---|---|---|
+| Decisão (brainstorming, spec, plano) | Chat do Claude | Opus medium | Spec e plano em `docs/superpowers/`, com `## Status` |
+| Execução (cartões, despachos, PR) | Chat novo do Claude, aberto com a skill `start` | Sonnet | Cartões despachados pela skill `delegate` |
+| Implementação | Codex, pela ponte `delegate.mjs` | Conforme o `roles.json` | Worktree e branch `agent/<id>` com o trabalho commitado |
+| Revisão cruzada | O fornecedor que não implementou | Sonnet ou Sol | Parecer no formato de `review.schema.json`, no máximo duas rodadas |
+| Revisão final | `tech-lead` (PR `agent/*` e repositório fora da organização) ou Argos (PR `feat/*`) | Opus ou Sol | Aprovação antes do merge |
+| Segurança | `security-reviewer`, uma vez por leva | Sonnet | `APPROVE`, `APPROVE_WITH_NOTES` ou `BLOCK` |
+
+O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cada etapa abre um chat novo.
+
+## O que tem em cada pasta
+
+| Caminho | Conteúdo |
+|---|---|
+| `CLAUDE.md` | Regras da casa. Vale em todos os repositórios. |
+| `settings.json` | Permissões, modelo padrão, plugins e regras do modo automático. |
+| `agents/` | Agentes do Claude Code, um arquivo por agente. |
+| `skills/delegate/` | Ponte para o Codex: `SKILL.md`, `roles.json`, `delegate.mjs`, `sync-codex.mjs`, esquemas e testes. |
+| `skills/start/` | Abertura de sessão de execução. |
+| `skills/` (demais) | Skills de design, grafo de código e apoio. Ver [Skills](#skills). |
+| `memory/` | Memória da empresa, com índice em `memory/MEMORY.md`. |
+| `projects/<projeto>/memory/` | Memória de um projeto específico. |
+| `docs/superpowers/specs/` e `plans/` | Specs e planos das mudanças do próprio setup. |
+
+O `.gitignore` é uma lista de permissão: só o que está na tabela vai para o git. Credenciais, sessões e caches ficam fora.
+
+## Agentes
+
+| Agente | Papel | Ferramentas | Quando entra |
+|---|---|---|---|
+| [backend-engineer](agents/backend-engineer.md) | Implementa backend a partir de spec ou plano aprovado. Decisão que muda a spec volta como `BLOCKED`. | Leitura, edição e terminal | Função `backend` |
+| [frontend-implementer](agents/frontend-implementer.md) | Transcreve mockup aprovado em componentes de produção, com shadcn e 21st.dev. | Leitura, edição e terminal | Função `frontend`, só com mockup aprovado |
+| [cross-reviewer](agents/cross-reviewer.md) | Revisão cruzada entre fornecedores. Não edita. | Leitura e terminal | Depois de cada implementação |
+| [security-reviewer](agents/security-reviewer.md) | Revisão de segurança: OWASP, segredos, auth, LGPD, dependências. Não edita. | Leitura e terminal | Uma vez por leva e sob demanda |
+| [tech-lead](agents/tech-lead.md) | Revisão final de PR `agent/*` e de repositório fora da organização. Não edita nem faz merge. | Leitura, terminal e web | Uma chamada por PR |
+
+Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não aqui.
+
+## Papéis e modelos
+
+A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela divergir dele, vale o `roles.json`.
+
+| Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
+|---|---|---|---|---|---|
+| `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
+| `mockup` | Codex | gpt-6-astra, high | nenhum; skills de design | 40% | Sol medium, depois fila |
+| `frontend` | Codex | gpt-6.1-sol, medium | frontend-implementer | 70% | Claude Sonnet, mesmo agente |
+| `backend` | Codex | gpt-6.1-sol, medium | backend-engineer | 70% | Claude Sonnet, mesmo agente |
+| `mechanical` | Codex | gpt-6-luna, low | nenhum; ponytail | 85% | Claude Haiku |
+| `review` | Codex | gpt-6.1-sol, low (medium com `Risco: alto`) | cross-reviewer | sempre liberada | |
+| `final-review` | Claude | Opus | tech-lead | | |
+
+Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify.
+
+## Skills
+
+| Skill | Para quê |
+|---|---|
+| `delegate` | Despachar tarefa para o Codex, revisar e levar até o merge. |
+| `start` | Abrir sessão de execução: Status do plano, Linear e uso da semana. |
+| `graphify` | Grafo de conhecimento do código. Consultar o grafo antes de abrir arquivos. |
+| `design-taste-frontend`, `high-end-visual-design`, `impeccable`, `redesign-existing-projects` | Desenho e revisão de interface. |
+| `getdesign` | Extrair o `design.md` de um site de referência. |
+| `web-design-guidelines` | Checklist de acessibilidade, foco, formulários e estados. |
+| `humanizer` | Tirar marcas de texto gerado por IA. |
+| `find-skills` | Achar e instalar skills. |
+| `reverse-engineer-anything` | Engenharia reversa com o REA. |
+
+Os plugins `superpowers` e `ponytail` são instalados à parte (ver [Instalar na VM](#instalar-na-vm-linux)) e fornecem o processo (brainstorming, planos, TDD, verificação) e a régua de escopo.
+
+## Tarefas comuns
+
+### Criar ou alterar um agente
+
+1. Escreva ou edite `agents/<nome>.md` com `name`, `description` e `tools` no frontmatter.
+2. Se o agente for executar no Codex, aponte uma função do `roles.json` para ele (campo `agent`). O modelo e o esforço ficam na função, não no agente.
+3. Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança.
+4. Abra branch e PR neste repositório, com revisão cruzada e revisão final do `tech-lead`.
+5. Depois do merge, dê pull na VM e rode o `sync-codex.mjs` lá.
+
+### Alterar uma regra da casa
+
+Edite o `CLAUDE.md`, rode o `sync-codex.mjs` (ele gera o `~/.codex/AGENTS.md` a partir do `CLAUDE.md` e do índice da memória) e siga os passos 4 e 5 acima.
+
+### Sincronizar com o Codex
+
+```bash
+node ~/.claude/skills/delegate/sync-codex.mjs
+```
+
+Gera os agentes em `~/.codex/agents/`, copia as skills de design e escreve o `~/.codex/AGENTS.md`. A pasta `~/.codex` não é versionada: tudo nela que vem deste repositório é gerado.
+
+### Despachar uma tarefa
+
+Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-template.md`, `delegate.mjs run` em segundo plano e leitura do resultado por `delegate.mjs summary <id>`.
+
+## Memória
+
+- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e na VM.
+- **De um projeto:** `projects/<caminho-do-projeto>/memory/`. Os projetos do Windows vão para o git. Os da VM (caminhos que começam com `-`) ficam fora.
+- **Formato:** um arquivo por fato, com frontmatter (`name`, `description`, `metadata.type`) e uma linha no índice.
+- Pendência e tarefa vão para o Linear, nunca para a memória.
+
+## Convenções do repositório
+
+- **Mudança versionada:** branch, PR, revisão cruzada, revisão final e merge. Nada direto na `main`.
+- **Commits:** em inglês, no formato Conventional Commits (`feat`, `fix`, `docs`, `chore`, com escopo quando ajuda, por exemplo `fix(delegate): ...`). Um commit por mudança lógica.
+- **Branches:** `agent/<issue>-<função>-<id>` para trabalho do Codex, `feat/*` para trabalho do Claude, `docs/*` e `memory/*` para documentação e memória.
+- **Specs e planos:** `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md` e `docs/superpowers/plans/AAAA-MM-DD-<tema>.md`. Todo plano termina com `## Status`.
+- **Conta do GitHub:** `DevAlify`. Confira `gh auth status` antes de qualquer push.
+- **Idioma:** código, commits, rotas e banco em inglês. Documentação e interface em português.
+- **Segredos:** nunca no repositório, no chat ou em log.
 
 ## Instalar na VM (Linux)
 
@@ -18,16 +151,30 @@ claude plugin install superpowers@superpowers-marketplace
 claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
+
+node ~/.claude/skills/delegate/sync-codex.mjs   # leva agentes, skills e regras para o Codex
 ```
 
-## Atualizar
+Para atualizar:
 
 ```bash
 cd ~/.claude && git pull
+node ~/.claude/skills/delegate/sync-codex.mjs   # se o pull mudou agente, skill ou CLAUDE.md
 ```
 
-## Memória
+A VM nunca faz commit nem push neste repositório, só pull.
 
-- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e na VM.
-- **De um projeto:** `projects/<caminho-do-projeto>/memory/` (o nome vem do caminho do projeto). Todos os projetos do Windows vão para o git. Os da VM (caminhos que começam com `-`) ficam fora.
-A VM nunca faz commit nem push neste repo, só pull.
+## Medição
+
+```bash
+node ~/.claude/skills/delegate/delegate.mjs usage --claude
+```
+
+Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo e por tipo (`main:` é a sessão de orquestração, `sub:` são subagentes). A skill `start` roda esse comando no início de cada onda.
+
+## Evolução do setup
+
+| Data | Mudança | Documento |
+|---|---|---|
+| 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
+| 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
