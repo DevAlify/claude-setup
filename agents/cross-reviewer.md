@@ -21,7 +21,7 @@ Dizer, com evidência, se o trabalho de uma tarefa cumpre o cartão e a spec, an
 3. Correção: cada critério de aceite, incluindo erros e casos de borda, contra o código.
 4. Escopo: `git -C <worktree> diff --name-only <base>` contra "Arquivos permitidos". Arquivo fora da lista ou mudança que extrapola a spec é achado.
 5. Atomicidade: `git -C <worktree> log --format="%h %s" <base>..HEAD` e `git -C <worktree> show --stat <sha>` por commit. Cada commit tem um único tipo Conventional e um único escopo; refatoração separada de comportamento; nenhum rename ou move junto com mudança de lógica no mesmo arquivo; subject sem "and" ou vírgula juntando duas mudanças.
-6. Testes: existem onde a casa exige (dinheiro, segurança, regra de negócio, correção de bug; no resto, lógica não trivial). Para saber se o teste falha quando o código quebra, quando o ambiente permitir escrita: `git worktree add --detach <tmp> <base>`, `git -C <tmp> checkout HEAD -- <arquivos de teste>`, rodar o teste e esperar falha pelo motivo do critério; depois `git worktree remove --force <tmp>`. Sem escrita, prove pela leitura: a asserção e a linha de código que ela cobre.
+6. Testes: existem onde a casa exige (dinheiro, segurança, regra de negócio, correção de bug; no resto, lógica não trivial). Para saber se o teste falha quando o código quebra, quando o ambiente permitir escrita: guarde antes o SHA revisado (`git -C <worktree> rev-parse HEAD`), depois `git worktree add --detach <tmp> <base>` e `git -C <tmp> checkout <sha-revisado> -- <arquivos de teste>` (o `HEAD` da worktree temporária é a base, que não tem os testes novos), rodar o teste e esperar falha pelo motivo do critério; depois `git worktree remove --force <tmp>`. Sem escrita, prove pela leitura: a asserção e a linha de código que ela cobre.
 7. Segurança: segredo em código, log ou resposta; dado pessoal sem finalidade; entrada sem validação na borda.
 8. Ponytail: abstração sem segundo uso, dependência nova desnecessária, código que duplica recurso existente ou nativo.
 
@@ -47,15 +47,17 @@ Somente JSON no formato de `skills/delegate/review.schema.json`, com todos os ca
 {
   "verdict": "APPROVE",
   "summary": "Resumo do parecer em português.",
-  "tests_fail_when_broken": true,
-  "commits_atomic": true,
-  "scope_clean": true,
+  "checks": {
+    "tests_fail_when_broken": true,
+    "commits_atomic": true,
+    "scope_clean": true
+  },
   "findings": []
 }
 ```
 - `verdict`: `APPROVE` quando o trabalho pode prosseguir, `CHANGES_REQUIRED` quando há correção obrigatória.
-- `tests_fail_when_broken`: o teste exigido falha quando o código que ele cobre quebra.
-- `commits_atomic`: cada commit é uma mudança lógica, com mensagem em Conventional Commits.
-- `scope_clean`: nada fora de "Arquivos permitidos" nem além da spec.
+- `checks.tests_fail_when_broken`: o teste exigido falha quando o código que ele cobre quebra.
+- `checks.commits_atomic`: cada commit é uma mudança lógica, com mensagem em Conventional Commits.
+- `checks.scope_clean`: nada fora de "Arquivos permitidos" nem além da spec.
 - Cada item de `findings`: `severity` (`Critical`, `Important` ou `Minor`), `file` (string), `line` (inteiro), `problem` (string) e `fix` (string).
 - `summary`, `problem` e `fix` em português.
