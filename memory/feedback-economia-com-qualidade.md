@@ -18,7 +18,7 @@ Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explíci
 2. **Pasta de trabalho:** sempre a partir da versão mais nova do branch (`git fetch` e partir do remoto). Uma pasta criada sobre plano velho já custou uma rodada inteira de correção.
 3. **Paralelismo:** no máximo dois trabalhos pesados ao mesmo tempo. Suíte completa uma vez por branch, antes do merge; nas tarefas, só os testes da tarefa.
 4. **Modelo por tarefa:** pesquisa e sessão de execução com Sonnet; Opus medium na sessão de decisão (spec, plano, decisões difíceis) e na revisão final de `agent/*`.
-5. **Tarefas pequenas da mesma natureza:** num cartão só.
+5. **Tarefas pequenas da mesma natureza:** vários cartões no mesmo PR, um commit por cartão. Até 12/11/2026 a regra era juntar num cartão só; o Alify revogou porque misturava alterações num commit e dificultava rastrear e reverter.
 
 **Desempate:** se um corte ameaçar a qualidade, a qualidade vence.
 

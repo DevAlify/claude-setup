@@ -980,3 +980,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git push
 ```
 
 - [ ] **Step 4: Avisar o Alify:** dar pull na VM e rodar `node ~/.claude/skills/delegate/sync-codex.mjs` e os passos 6 e 7 da Task 4 lá também.
+
+## Status
+
+- **Feito:** plano executado em outubro de 2026. A ponte, os papéis e o sync com o Codex estão em uso.
+- **Em andamento:** nada.
+- **Travado:** nada.
+- **Próximo passo:** nenhum. Substituído em parte pelo fluxo econômico (21/10/2026) e pela V2 (12/11/2026). O texto ainda cita nomes antigos (`delegate.ps1`, `syphraax/claude-config`), mantidos como registro histórico.

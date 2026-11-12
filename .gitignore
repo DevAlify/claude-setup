@@ -6,6 +6,7 @@
 !/settings.json
 !/agents/
 !/skills/
+!/hooks/
 !/docs/
 /skills/synced/
 /skills/.trash/

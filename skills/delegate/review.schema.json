@@ -1,10 +1,20 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "summary", "findings"],
+  "required": ["verdict", "summary", "checks", "findings"],
   "properties": {
     "verdict": { "type": "string", "enum": ["APPROVE", "CHANGES_REQUIRED"] },
     "summary": { "type": "string" },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tests_fail_when_broken", "commits_atomic", "scope_clean"],
+      "properties": {
+        "tests_fail_when_broken": { "type": "boolean" },
+        "commits_atomic": { "type": "boolean" },
+        "scope_clean": { "type": "boolean" }
+      }
+    },
     "findings": {
       "type": "array",
       "items": {

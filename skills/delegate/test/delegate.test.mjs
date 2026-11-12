@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import * as bridge from '../delegate.mjs';
 import {
   resolveRole, cardField, validateCard, stripFrontmatter, buildPrompt,
@@ -129,14 +131,18 @@ test('parsePorcelain preserves quoted literal backslashes instead of decoding th
   assert.deepEqual(bridge.parsePorcelain(String.raw` M "literal\\303.txt"`), [String.raw`literal\303.txt`]);
 });
 
-test('runTask commits out-of-scope changes and downgrades DONE', async () => {
+test('runTask stashes out-of-scope changes without an empty commit and downgrades DONE', async () => {
   const { card } = sandbox();
   writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**, agents/** docs/**\n');
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'DONE_WITH_CONCERNS');
   assert.deepEqual(meta.changedFiles, ['fake-change.txt']);
   assert.deepEqual(meta.outOfScope, ['fake-change.txt']);
-  assert.ok(meta.commit);
+  assert.equal(meta.commit, undefined);
+  assert.equal(meta.stashed, true);
+  assert.equal(existsSync(join(meta.worktree, 'fake-change.txt')), false);
+  assert.match(worktreeGit(meta, 'stash', 'list'), new RegExp(`delegate:${meta.id} out-of-scope`));
+  assert.match(worktreeGit(meta, 'stash', 'show', '-u', '-p'), /change/);
 });
 
 test('finish checks each new file inside a new directory against a narrow glob', async () => {
@@ -174,6 +180,187 @@ function lockRepo(git, repo) {
   git('add', '.');
   git('commit', '-m', 'add lock');
 }
+
+function worktreeGit(meta, ...args) {
+  return execFileSync('git', ['-C', meta.worktree, ...args], { encoding: 'utf8' }).trimEnd();
+}
+
+test('finish commits only allowed paths including staged renames and deletions', async () => {
+  const { base, card, repo, git } = sandbox();
+  mkdirSync(join(repo, 'src'));
+  for (const name of ['old name.txt', 'delete.txt']) writeFileSync(join(repo, 'src', name), name);
+  writeFileSync(join(repo, 'outside.txt'), 'original');
+  git('add', '.');
+  git('commit', '-m', 'fixture');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: git diff --exit-code HEAD && node -e "if(require(\'node:fs\').existsSync(\'extra file.txt\'))process.exit(1)"') + 'Arquivos permitidos: src/**\n');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const first = await runTask({ cardPath: card });
+  worktreeGit(first, 'mv', 'src/old name.txt', 'src/new name.txt');
+  worktreeGit(first, 'rm', 'src/delete.txt');
+  writeFileSync(join(first.worktree, 'outside.txt'), 'outside staged');
+  worktreeGit(first, 'add', 'outside.txt');
+  writeFileSync(join(first.worktree, 'extra file.txt'), 'untracked');
+  for (const folder of ['src', 'other']) {
+    mkdirSync(join(first.worktree, folder, 'ação'), { recursive: true });
+    writeFileSync(join(first.worktree, folder, 'ação', 'novo arquivo.txt'), folder);
+  }
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish scoped change');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.equal(meta.stashed, true);
+  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'other/ação/novo arquivo.txt', 'outside.txt']);
+  assert.deepEqual(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-z', '-r', 'HEAD').split('\0').filter(Boolean),
+    ['src/ação/novo arquivo.txt', 'src/delete.txt', 'src/new name.txt', 'src/old name.txt']);
+  assert.equal(worktreeGit(meta, 'show', 'HEAD:src/ação/novo arquivo.txt'), 'src');
+  assert.equal(existsSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt')), false);
+  assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'original');
+  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'outside staged');
+  assert.equal(readFileSync(join(meta.worktree, 'extra file.txt'), 'utf8'), 'untracked');
+  assert.equal(readFileSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt'), 'utf8'), 'other');
+});
+
+test('resume clears stashed metadata when no new files are stashed', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  const first = await runTask({ cardPath: card });
+  assert.equal(first.stashed, true);
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const unchanged = await resumeTask({ id: first.id, messagePath });
+  assert.equal(unchanged.stashed, undefined);
+  assert.ok(!bridge.summarize(unchanged, null).some(line => line.startsWith('stashed:')));
+  const savedCard = join(process.env.AGENT_RUNS_DIR, first.id, 'card.md');
+  writeFileSync(savedCard, readFileSync(card, 'utf8').replace('src/**', 'fake-change.txt'));
+  delete process.env.FAKE_CODEX_NO_CHANGE;
+  const allowed = await resumeTask({ id: first.id, messagePath });
+  assert.equal(allowed.status, 'DONE');
+  assert.equal(allowed.stashed, undefined);
+  assert.deepEqual(allowed.outOfScope, []);
+  assert.ok(!bridge.summarize(allowed, null).some(line => line.startsWith('stashed:')));
+});
+
+for (const source of ['card', 'resume']) {
+  test(`finish rejects an empty verification command from ${source} after committing`, async () => {
+    const { base, card } = sandbox();
+    process.env.FAKE_CODEX_NO_CHANGE = '1';
+    const first = await runTask({ cardPath: card });
+    const messagePath = join(base, 'msg.md');
+    if (source === 'card') {
+      const savedCard = join(process.env.AGENT_RUNS_DIR, first.id, 'card.md');
+      writeFileSync(savedCard, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação:   '));
+    }
+    writeFileSync(messagePath, source === 'resume' ? 'Verificação:   \n' : 'finish');
+    delete process.env.FAKE_CODEX_NO_CHANGE;
+    const meta = await resumeTask({ id: first.id, messagePath });
+    assert.equal(meta.status, 'failed');
+    assert.equal(meta.verifyError, 'empty verification command');
+    assert.equal(worktreeGit(meta, 'rev-parse', '--short', 'HEAD'), meta.commit);
+    assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  });
+}
+
+test('finish verifies after committing and uses the resume verification override', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: git diff --exit-code HEAD -- fake-change.txt && git cat-file -e HEAD:fake-change.txt') + 'Arquivos permitidos: fake-change.txt\n');
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  // A command failure must be observable, not just the agent-reported verification.
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'Verificação: node -e "process.exit(7)"');
+  const failed = await resumeTask({ id: meta.id, messagePath });
+  assert.equal(failed.status, 'failed');
+  assert.ok(failed.commit);
+  assert.equal(typeof failed.verifyError, 'string');
+});
+
+test('finish stashes out-of-scope staged removals while committing allowed edits', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: fake-change.txt\n');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const first = await runTask({ cardPath: card });
+  worktreeGit(first, 'rm', 'README.md');
+  delete process.env.FAKE_CODEX_NO_CHANGE;
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.equal(meta.stashed, true);
+  assert.deepEqual(meta.outOfScope, ['README.md']);
+  assert.equal(readFileSync(join(meta.worktree, 'README.md'), 'utf8'), 'x');
+  assert.equal(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'), 'fake-change.txt');
+  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(existsSync(join(meta.worktree, 'README.md')), false);
+});
+
+test('finish retains the last 20 verification output lines and preserves the commit', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: node -e "for(let i=1;i<=25;i++)console.log(i);process.exit(1)"'));
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.verifyError, Array.from({ length: 20 }, (_, i) => String(i + 6)).join('\n'));
+  assert.equal(worktreeGit(meta, 'rev-parse', '--short', 'HEAD'), meta.commit);
+  assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'Verificação: node -e "process.exit(0)"');
+  const fixed = await resumeTask({ id: meta.id, messagePath });
+  assert.equal(fixed.status, 'DONE');
+  assert.equal(fixed.verifyError, undefined);
+});
+
+test('finish skips verification when requested or when there is no new commit', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação: node -e "process.exit(1)"'));
+  process.env.DELEGATE_SKIP_VERIFY = '1';
+  const skipped = await runTask({ cardPath: card });
+  assert.equal(skipped.status, 'DONE');
+  assert.ok(skipped.commit);
+  delete process.env.DELEGATE_SKIP_VERIFY;
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'no change');
+  const unchanged = await resumeTask({ id: skipped.id, messagePath });
+  assert.equal(unchanged.status, 'DONE');
+  assert.equal(unchanged.verifyError, undefined);
+});
+
+test('NEEDS_SPLIT CLI exits zero and leaves all changes without commit or stash', () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  process.env.FAKE_CODEX_STATUS = 'NEEDS_SPLIT';
+  const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'run', card], { encoding: 'utf8', env: { ...process.env, DELEGATE_IGNORE_RESERVE: '1' } });
+  const meta = JSON.parse(stdout);
+  assert.equal(meta.status, 'NEEDS_SPLIT');
+  assert.equal(meta.commit, undefined);
+  assert.equal(worktreeGit(meta, 'stash', 'list'), '');
+  assert.equal(readFileSync(join(meta.worktree, 'fake-change.txt'), 'utf8'), 'change\n');
+  assert.ok(JSON.parse(readFileSync(SCHEMA, 'utf8')).properties.status.enum.includes('NEEDS_SPLIT'));
+});
+
+test('return prompt instructs splitting multiple logical changes', () => {
+  const prompt = buildPrompt({ role: resolveRole('backend'), card: CARD });
+  assert.match(prompt, /uma mudança lógica e um commit/);
+  assert.match(prompt, /não implemente.*NEEDS_SPLIT.*summary/s);
+});
+
+test('summary exposes verification errors and stashed paths', () => {
+  const lines = bridge.summarize({ id: 'x', status: 'failed', verifyError: 'verification failed', stashed: true, outOfScope: ['extra.txt'] }, null);
+  assert.ok(lines.includes('verifyError: verification failed'));
+  assert.ok(lines.includes('stashed: extra.txt'));
+});
+
+test('summary omits stashed line when outOfScope is empty or absent', () => {
+  for (const outOfScope of [[], undefined]) {
+    const lines = bridge.summarize({ id: 'x', status: 'DONE', stashed: true, outOfScope }, null);
+    assert.ok(!lines.some(line => line.startsWith('stashed:')));
+  }
+});
 
 test('runTask skips npm ci when DELEGATE_SKIP_INSTALL=1', async () => {
   const { card, git, repo } = sandbox();
@@ -269,6 +456,8 @@ function sandbox() {
   delete process.env.FAKE_CODEX_BREAK_GIT;
   delete process.env.FAKE_CODEX_NO_MESSAGE;
   delete process.env.FAKE_CODEX_VERDICT;
+  delete process.env.FAKE_CODEX_STATUS;
+  delete process.env.DELEGATE_SKIP_VERIFY;
   process.env.DELEGATE_SKIP_INSTALL = '1';
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
@@ -434,7 +623,7 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
   execFileSync('git', ['init', '--bare', '-b', 'main', originDir], { stdio: 'pipe' });
   git('remote', 'add', 'origin', originDir);
   git('push', 'origin', 'main');
-  const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card });
+  const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
   const metaWithOrigin = await reviewTask({ worktree: worktreeWithOrigin, base: 'main' });
   assert.equal(metaWithOrigin.base, 'origin/main');
 });
@@ -442,7 +631,7 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
 test('runTask generates unique ids for concurrent runs on the same card', async () => {
   const { card, git } = sandbox();
   const meta1 = await runTask({ cardPath: card });
-  const meta2 = await runTask({ cardPath: card });
+  const meta2 = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
   assert.equal(meta1.status, 'DONE');
   assert.equal(meta2.status, 'DONE');
   assert.notEqual(meta1.id, meta2.id);
@@ -601,7 +790,151 @@ for (const [name, weekly, executor, model, effort, agent] of [
 });
 
 test('no fallback in roles.json routes to Opus', () => {
-  for (const [name, role] of Object.entries(routingRoles)) for (const alt of role.fallback ?? []) assert.notEqual(alt.model, 'opus', name);
+  for (const [name, role] of Object.entries(routingRoles).filter(([name]) => !name.startsWith('_'))) for (const alt of role.fallback ?? []) assert.notEqual(alt.model, 'opus', name);
+});
+
+function routingRecord(id, fields = {}) {
+  const dir = join(process.env.AGENT_RUNS_DIR, id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ id, role: 'backend', status: 'DONE', startedAt: new Date().toISOString(), ...fields }));
+}
+
+test('routing configuration is excluded from role resolution and usage routes', () => {
+  assert.deepEqual(routingRoles._routing, { share: { claude: 40, codex: 60 }, claudeWeeklyTokenCap: null });
+  assert.throws(() => resolveRole('_routing'), /unknown role/);
+  try { resolveRole('missing'); } catch (error) { assert.doesNotMatch(error.message, /_routing/); }
+});
+
+test('routing counts only implementation decisions within the last seven days', () => {
+  sandbox();
+  const now = Date.now();
+  routingRecord('legacy-codex');
+  routingRecord('mechanical', { role: 'mechanical', executor: 'codex', status: 'failed' });
+  routingRecord('frontend', { role: 'frontend', routedTo: { executor: 'codex' } });
+  for (const reason of ['requires', 'share', 'ceiling']) routingRecord(reason, { executor: 'claude', status: 'reserved', reason });
+  routingRecord('old', { startedAt: new Date(now - 7 * 864e5 - 1000).toISOString() });
+  routingRecord('future', { startedAt: new Date(now + 864e5).toISOString() });
+  routingRecord('invalid', { startedAt: 'bad' });
+  routingRecord('review', { role: 'review' });
+  routingRecord('mockup', { role: 'mockup' });
+  routingRecord('waiting', { status: 'waiting' });
+  routingRecord('not-a-reservation', { executor: 'claude', status: 'DONE' });
+  const bad = join(process.env.AGENT_RUNS_DIR, 'partial');
+  mkdirSync(bad);
+  writeFileSync(join(bad, 'meta.json'), '{');
+  assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 3, claude: 3 });
+});
+
+for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+  test(`routing skips a meta.json read failure with ${code} and counts other folders`, t => {
+    sandbox();
+    routingRecord('a-unreadable');
+    routingRecord('b-codex');
+    routingRecord('c-claude', { executor: 'claude', status: 'reserved', reason: 'share' });
+    const unreadable = join(process.env.AGENT_RUNS_DIR, 'a-unreadable', 'meta.json');
+    const originalRead = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', (path, ...args) => {
+      if (path === unreadable) throw Object.assign(new Error('metadata temporarily unavailable'), { code });
+      return originalRead(path, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(bridge.readRoutingDecisions(), { codex: 1, claude: 1 });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+for (const requires of ['mcp', 'internet', 'navegador', 'mcp, internet, navegador']) for (const ignore of [false, true]) {
+  test(`Requer ${requires} precedes both ceilings and share with ignore=${ignore} without starting execution`, async () => {
+    const { card, git } = sandbox();
+    writeFileSync(card, readFileSync(card, 'utf8') + `Requer: ${requires}\n`);
+    if (ignore) process.env.DELEGATE_IGNORE_RESERVE = '1';
+    let meta;
+    try {
+      meta = await runTask({ cardPath: card, usage: { weekly: 99 }, routing: { share: { claude: 0, codex: 100 }, claudeWeeklyTokenCap: 0 } });
+    } finally { delete process.env.DELEGATE_IGNORE_RESERVE; }
+    assert.equal(meta.status, 'reserved');
+    assert.equal(meta.reason, 'requires');
+    assert.match(meta.message, /Requer/);
+    assert.equal(meta.routedTo.model, 'sonnet');
+    assert.equal(meta.routedTo.agent, 'backend-engineer');
+    const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8'));
+    assert.equal(saved.executor, 'claude');
+    assert.equal(saved.reason, 'requires');
+    assert.ok(saved.startedAt);
+    assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
+    assert.equal(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'events.jsonl')), false);
+  });
+}
+
+test('Requer validates capabilities at the card boundary', () => {
+  assert.throws(() => validateCard(CARD + 'Requer: gpu\n'), /Requer/);
+  assert.equal(validateCard(CARD + 'Requer:   \n'), CARD + 'Requer:   \n');
+});
+
+test('Codex ceiling precedes Claude cap and persists a ceiling reservation', async () => {
+  const { card } = sandbox();
+  const meta = await runTask({ cardPath: card, usage: { weekly: 70 }, routing: { share: { claude: 0, codex: 100 }, claudeWeeklyTokenCap: 0 }, claudeUsage: { byModel: {} } });
+  assert.equal(meta.status, 'reserved');
+  assert.equal(meta.reason, 'ceiling');
+  assert.equal(JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8')).reason, 'ceiling');
+});
+
+for (const [cap, expected] of [[10, 'DONE'], [9, 'DONE'], [11, 'reserved'], [null, 'reserved']]) {
+  test(`Claude output cap ${cap} sums main and sub output before applying share`, async () => {
+    const { card } = sandbox();
+    routingRecord('codex');
+    const meta = await runTask({ cardPath: card, routing: { share: { claude: 40, codex: 60 }, claudeWeeklyTokenCap: cap }, claudeUsage: { byModel: {
+      'main:opus': { output: 4, input: 999 }, 'sub:sonnet': { output: 6, cacheRead: 999 },
+    } } });
+    assert.equal(meta.status, expected);
+    if (expected === 'reserved') assert.equal(meta.reason, 'share');
+  });
+}
+
+for (const [claudeCount, codexCount, expected] of [[0, 0, 'DONE'], [0, 1, 'reserved'], [1, 2, 'reserved'], [2, 3, 'DONE'], [3, 2, 'DONE']]) {
+  test(`share routes ${claudeCount} Claude and ${codexCount} Codex decisions to ${expected}`, async () => {
+    const { card, git } = sandbox();
+    for (let i = 0; i < codexCount; i++) routingRecord(`codex-${i}`);
+    for (let i = 0; i < claudeCount; i++) routingRecord(`claude-${i}`, { executor: 'claude', status: 'reserved', reason: 'share' });
+    const meta = await runTask({ cardPath: card });
+    assert.equal(meta.status, expected);
+    if (expected === 'reserved') {
+      assert.equal(meta.reason, 'share');
+      assert.match(meta.message, /40%/);
+      assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
+      assert.equal(JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8')).executor, 'claude');
+    }
+  });
+}
+
+test('share uses the configured percentage and ignores blank Requer', async () => {
+  const { card } = sandbox();
+  routingRecord('codex');
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Requer: \n');
+  const meta = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 }, claudeWeeklyTokenCap: null } });
+  assert.equal(meta.status, 'DONE');
+});
+
+test('ignore override bypasses share as well as the Codex ceiling', async () => {
+  const { card } = sandbox();
+  routingRecord('codex');
+  process.env.DELEGATE_IGNORE_RESERVE = '1';
+  try { assert.equal((await runTask({ cardPath: card, usage: { weekly: 99 } })).status, 'DONE'); }
+  finally { delete process.env.DELEGATE_IGNORE_RESERVE; }
+});
+
+test('usage reports configured share and implementation counts without configuration routes', () => {
+  sandbox();
+  routingRecord('codex');
+  routingRecord('claude', { executor: 'claude', status: 'reserved', reason: 'requires' });
+  const out = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
+  assert.deepEqual(out.routing.share, { claude: 40, codex: 60 });
+  assert.deepEqual(out.routing.decisions, { codex: 1, claude: 1 });
+  assert.equal(out.routes._routing, undefined);
 });
 
 test('route explains the wait with the weekly reset date', () => {
@@ -781,4 +1114,21 @@ test('reviewTask rejects an unknown risk', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
   await assert.rejects(reviewTask({ worktree, risk: 'high' }), /invalid risk "high": use normal or alto/);
+});
+
+test('resume without changes keeps a failed verification pending until the command passes', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação: node -e "process.exit(1)"'));
+  const first = await runTask({ cardPath: card });
+  assert.equal(first.status, 'failed');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'nothing to change');
+  const again = await resumeTask({ id: first.id, messagePath });
+  assert.equal(again.status, 'failed');
+  assert.equal(typeof again.verifyError, 'string');
+  writeFileSync(messagePath, 'now it passes\nVerificação: node -e "process.exit(0)"\n');
+  const fixed = await resumeTask({ id: first.id, messagePath });
+  assert.equal(fixed.status, 'DONE');
+  assert.equal(fixed.verifyError, undefined);
 });
