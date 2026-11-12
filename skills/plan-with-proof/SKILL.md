@@ -25,7 +25,7 @@ Fora disso (decisão fácil de reverter e dentro da stack da casa), seguir o cam
 - Modelos: `research-report.md`, `adr.md` e `premortem.md`, nesta pasta da skill.
 
 ## Passos
-1. **Brief, com o Alify.** Gravar `docs/superpowers/research/<data>-<tema>/brief.md`:
+1. **Brief, com o Alify.** Abra o `requirements-analyst` com o pedido: ele devolve os critérios de aceite verificáveis, o que fica fora do escopo, as perguntas em aberto e a carga em números. Leve as perguntas ao Alify e feche o brief com as respostas. Gravar `docs/superpowers/research/<data>-<tema>/brief.md`:
    ```
    # Brief: <tema>
    ## Problema (até 5 linhas)
