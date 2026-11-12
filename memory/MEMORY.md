@@ -17,3 +17,4 @@
 - [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão 2 rodadas; revisão final pelo tech-lead ou revisor automático do contexto; security-reviewer por leva; usage --claude semanal.
 - [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade, contexto local e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
 - [Agentes: time completo](feedback-agentes-time-completo.md) — toda proposta de agente com modelo do Claude e equivalente do Codex; especialistas atualizados pela fonte, não pela memória do modelo.
+- [Linear pelo linear-cli](feedback-linear-cli.md) — `linear` (schpet/linear-cli) quando for mais econômico que o MCP; só ele deleta e arquiva issue; deletar só com ok.
