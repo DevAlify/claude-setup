@@ -39,7 +39,7 @@ export function check(env) {
     if (behind.status !== 0 || Number.isNaN(n)) repo.push('não deu para comparar com origin/main');
     else if (n > 0) repo.push(`${n} commit(s) atrás de origin/main`);
   }
-  add('repo', 'repositório', repo, 'git em main, remoto claude-setup, em dia', 'git -C ~/.claude pull (se não for clone: ver "Instalar na VM" no README)');
+  add('repo', 'repositório', repo, 'git em main, remoto claude-setup, em dia', 'git -C ~/.claude pull (se não for clone: ver "Instalar no Linux" no README)');
 
   // 2. files
   const missingFiles = FILES.filter(f => !exists(p(f)));
