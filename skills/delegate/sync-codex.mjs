@@ -96,7 +96,8 @@ export function sync({
   const problems = [];
   const converted = new Map();
   for (const name of agents) {
-    const path = join(claudeHome, 'agents', `${name}.md`);
+    const candidates = [join(claudeHome, 'agents', `${name}.md`), join(claudeHome, 'agents', 'on-demand', `${name}.md`)];
+    const path = candidates.find(candidate => existsSync(candidate)) ?? candidates.join(' or ');
     try {
       const md = readFileSync(path, 'utf8');
       const errors = validateAgent(md);

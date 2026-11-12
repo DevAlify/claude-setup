@@ -489,6 +489,25 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   assert.match(body, /Co-Authored-By: Codex \(gpt-6\.1-sol\)/);
 });
 
+test('runTask reads an on-demand agent from agents/on-demand', async () => {
+  const { base, card } = sandbox();
+  mkdirSync(join(base, 'agents', 'on-demand'));
+  writeFileSync(join(base, 'agents', 'on-demand', 'ai-engineer.md'), '---\nname: ai-engineer\ndescription: d\n---\nAI BODY');
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: ai'));
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.match(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'prompt.md'), 'utf8'), /^AI BODY/);
+});
+
+test('runTask fails before creating a worktree when the agent exists in neither folder', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: ai'));
+  await assert.rejects(runTask({ cardPath: card }), error =>
+    error.message.includes(join(base, 'agents', 'ai-engineer.md')) && error.message.includes(join(base, 'agents', 'on-demand', 'ai-engineer.md')));
+  assert.equal(existsSync(join(base, '.worktrees')), false);
+  assert.doesNotMatch(execFileSync('git', ['-C', join(base, 'repo'), 'worktree', 'list'], { encoding: 'utf8' }), /agent\//);
+});
+
 test('runTask does not commit when codex reports no change', async () => {
   const { card } = sandbox();
   process.env.FAKE_CODEX_NO_CHANGE = '1';

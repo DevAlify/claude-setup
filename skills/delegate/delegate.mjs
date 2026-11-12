@@ -214,6 +214,13 @@ export function failureKind(eventsText, stderr = '') {
 
 const runsDir =() => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
 const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
+/** Agent body (no frontmatter): agents/<name>.md, then agents/on-demand/<name>.md. */
+function readAgentBody(name) {
+  const paths = [join(agentsDir(), `${name}.md`), join(agentsDir(), 'on-demand', `${name}.md`)];
+  const found = paths.find(path => existsSync(path));
+  if (!found) throw new Error(`agent ${name} not found; looked in ${paths.join(' and ')}`);
+  return stripFrontmatter(readFileSync(found, 'utf8'));
+}
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
@@ -399,10 +406,10 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
   const repo =resolve(cardField(card, 'Repositório'));
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
   if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
+  const agentBody = role.agent ? readAgentBody(role.agent) : '';
   const branch = `agent/${id}`;
   git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, cardField(card, 'Base') || 'main'));
   mkdirSync(runDir, { recursive: true });
-  const agentBody = role.agent ? stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8')) : '';
   const prompt = buildPrompt({ agentBody, role, card });
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
@@ -464,7 +471,7 @@ export async function reviewTask({ worktree, base = 'main', risk, previous = nul
   mkdirSync(runDir, { recursive: true });
   const headSha = git(dir, 'rev-parse', 'HEAD');
   const meta = { id, role: role.name, model: role.model, effort: role.effort, risk, round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
-  const agentBody = stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8'));
+  const agentBody = readAgentBody(role.agent);
   const scope = prior
     ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
     : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;

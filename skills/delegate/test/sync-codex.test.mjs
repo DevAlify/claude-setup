@@ -175,6 +175,31 @@ test('sync does not descend into on-demand agents', t => {
   assert.deepEqual(sync(options).agents, ['backend-engineer']);
 });
 
+test('sync converts on-demand agents of codex roles and of roles with a codex equivalent, only those cited', t => {
+  const options = fixture(t, {
+    backend: { executor: 'codex', agent: 'backend-engineer', skills: [] },
+    ai: { executor: 'codex', agent: 'ai-engineer', skills: [] },
+    seo: { executor: 'claude', agent: 'seo-i18n-reviewer', codex: { model: 'm', effort: 'low' } },
+  });
+  mkdirSync(join(options.claudeHome, 'agents', 'on-demand'));
+  for (const name of ['ai-engineer', 'seo-i18n-reviewer', 'uncited'])
+    writeFileSync(join(options.claudeHome, 'agents', 'on-demand', `${name}.md`), VALID_MD.replace('backend-engineer', name));
+  assert.deepEqual(sync(options).agents.sort(), ['ai-engineer', 'backend-engineer', 'seo-i18n-reviewer']);
+  for (const name of ['ai-engineer', 'seo-i18n-reviewer']) assert.ok(existsSync(join(options.codexHome, 'agents', `${name}.toml`)));
+  assert.ok(!existsSync(join(options.codexHome, 'agents', 'uncited.toml')));
+});
+
+test('sync fails with both searched paths for a missing agent and writes nothing', t => {
+  const options = fixture(t, {
+    backend: { executor: 'codex', agent: 'backend-engineer', skills: [] },
+    ai: { executor: 'codex', agent: 'ai-engineer', skills: [] },
+  });
+  assert.throws(() => sync(options), error =>
+    error.message.includes(join(options.claudeHome, 'agents', 'ai-engineer.md')) &&
+    error.message.includes(join(options.claudeHome, 'agents', 'on-demand', 'ai-engineer.md')));
+  assert.ok(!existsSync(options.codexHome));
+});
+
 test('CLI exits with code 1 on validation failure without writing to Codex', t => {
   const options = fixture(t);
   writeFileSync(join(options.claudeHome, 'agents', 'backend-engineer.md'), MD);
