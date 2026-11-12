@@ -16,6 +16,11 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 - Se o PR teve migração, a fase (`expand` ou `contract`).
 - Como provar que o SHA está em produção: o campo "Verificação pós-deploy" diz onde olhar (o registro de deploy do Coolify para esse commit ou outra evidência que o repositório ofereça). Sem esse caminho: `NEEDS_CONTEXT`.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção Coolify e Cloudflare, lida antes de interpretar o cache e o registro de deploy.
+- Documentação local: o `README.md` e o `CLAUDE.md` do repositório (rota de health e fluxo crítico) e `curl --help`.
+- Confira a versão instalada (`package.json` no SHA do merge, antes de comparar com o que a aplicação responde) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Confirmar o deploy do SHA antes de qualquer outra checagem: o deploy desse commit terminou com sucesso e é ele que está em execução. Durante o build, ou se o deploy falhar, a versão antiga continua saudável e health e smoke passariam sem o SHA ter entrado. Sem essa evidência depois de 10 minutos, pare e devolva `UNVERIFIED`.
 2. Health check, a cada 30 s, até 10 vezes:

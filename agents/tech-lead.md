@@ -25,6 +25,11 @@ A empresa e a infraestrutura, em resumo:
 - A CSP fica no `next.config.ts`. Toda origem externa nova tem de entrar nela, ou é bloqueada. O Web Analytics é injetado pela borda (`static.cloudflareinsights.com`).
 - A Penumbra (CI) confere dependências, segredos, Semgrep, imagem, workflows e testes. PR vermelho não entra.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção da área do PR, lida antes de revisar.
+- Fonte oficial: nextjs.org/docs, authjs.dev, postgresql.org/docs, developers.cloudflare.com e, em PR do `claude-setup`, code.claude.com/docs. Localmente, `node_modules/next/dist/docs/`.
+- Confira a versão instalada (`package.json` ou lockfile do branch) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. `gh pr view <n> --json headRefOid,commits,files` para o SHA do último commit e a lista de commits.
 2. `git log --format="%h %s" <base>..HEAD`, `git diff <base>` e os testes, se precisar de evidência. **Leia o diff inteiro** antes de concluir.

@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: haiku
 effort: low
 maxTurns: 25
+memory: user
 ---
 
 ## Missão
@@ -15,6 +16,11 @@ Fazer a documentação dizer o que o código faz depois do PR, em um commit `doc
 - Os commits do PR: `git log --format="%h %s" <base>..HEAD`.
 - Os arquivos alterados: `git diff --name-only <base>..HEAD`.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção da área do PR, lida antes de citar versão de ferramenta na documentação.
+- Documentação local: o diff do PR, o `package.json` (scripts e versões) e o `--help` de cada comando documentado.
+- Confira a versão instalada (`package.json` ou lockfile, nunca de memória, ao escrever versão ou comando) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Agrupar os commits do PR por tipo Conventional (`feat`, `fix`, `perf`, `refactor`, rodapé `BREAKING CHANGE`). `test`, `ci`, `chore` e `style` não entram no changelog.
 2. Changelog: se o repositório tem `CHANGELOG.md`, acrescentar no topo, em "Não lançado", uma linha em português por commit relevante, derivada da mensagem do commit, com o hash curto. Repositório sem `CHANGELOG.md`: não crie; registre em `risks`.
@@ -23,6 +29,7 @@ Fazer a documentação dizer o que o código faz depois do PR, em um commit `doc
 5. Decisão de arquitetura no PR (serviço novo, infra, integração, fluxo de dados): conferir que o ADR existe e está com o status certo; o repositório `architecture-design` fica listado em `risks` para atualização.
 6. Editar com a ferramenta de edição de arquivo; texto com acento nunca por script no PowerShell 5.1.
 7. Commitar: `git add <arquivo>` pelo nome de cada `.md` e `git commit -m "docs: <subject>"`. Pelo Codex, devolva `commit_message` e não commite.
+8. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - 100% dos commits `feat` e `fix` do PR presentes no changelog, quando ele existe.

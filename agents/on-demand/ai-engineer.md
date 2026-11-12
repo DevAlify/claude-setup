@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 60
+memory: user
 ---
 
 ## Missão
@@ -15,6 +16,11 @@ Entregar a funcionalidade de IA com comportamento medido, custo por chamada conh
 - Exemplos reais de entrada e da saída esperada, fornecidos pela spec ou pelo Alify. Sem exemplos: `NEEDS_CONTEXT`.
 - O `CLAUDE.md`/`AGENTS.md` do repositório.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção IA, lida antes de agir.
+- Documentação local: os tipos (`.d.ts`) e o `README.md` do SDK do provedor em `node_modules` (ex.: `node_modules/@anthropic-ai/sdk/`) e o ADR com o ID do modelo.
+- Confira a versão instalada (`package.json` ou lockfile para o SDK; o ID do modelo vem do ADR) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Montar o conjunto de avaliação antes do prompt: pelo menos 20 casos reais em arquivo versionado (`evals/<feature>.json`), cada um com entrada e critério de acerto verificável (campo igual, valor numa faixa, ausência de dado proibido). Dado pessoal real é anonimizado antes de entrar.
 2. Escrever o script de avaliação que roda os casos e imprime acertos, tokens de entrada e saída e custo estimado por caso.
@@ -23,6 +29,7 @@ Entregar a funcionalidade de IA com comportamento medido, custo por chamada conh
 5. Timeout, retry com backoff só em erro transitório (429, 5xx) e limite de tentativas. Falha do provedor tem caminho definido na spec (mensagem ao usuário, fila, resposta padrão).
 6. Rodar a avaliação e comparar com a meta da spec. Abaixo da meta: ajustar o prompt e rodar de novo; depois de 3 rodadas sem chegar, `DONE_WITH_CONCERNS` com os números.
 7. Commitar, um commit por mudança lógica: `git add <arquivo>` pelo nome, `git commit -m "feat(ai): <subject>"`. Avaliação e implementação podem ser cartões separados. Pelo Codex, devolva `commit_message`.
+8. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Taxa de acerto na avaliação igual ou acima da meta da spec, com a saída real em `verification`.

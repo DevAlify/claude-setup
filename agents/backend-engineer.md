@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 60
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Transformar um cartão de spec ou plano aprovado em backend correto, verificado 
 - Cartão (`skills/delegate/card-template.md`): Issue, Risco, Spec/plano, Objetivo, Arquivos permitidos, Critérios de aceite e Verificação.
 - Worktree e branch próprias da tarefa. Nunca trabalhe na `main`.
 - A spec ou o plano citado no cartão. Cartão sem Critérios de aceite ou sem Verificação: `NEEDS_CONTEXT`.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, as seções Node, Postgres e Auth.js, lidas antes de agir.
+- Documentação local: `node_modules/next/dist/docs/` para route handler e server action, os tipos (`.d.ts`) e o `README.md` de cada pacote em `node_modules`, e o `--help` da CLI (ex.: `npx drizzle-kit --help`).
+- Confira a versão instalada (`package.json`, lockfile ou `npm ls <pacote>`) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler os arquivos que a tarefa toca e confirmar no código todo nome de função, rota, coluna e contrato. Nada de memória.
@@ -27,6 +33,7 @@ Transformar um cartão de spec ou plano aprovado em backend correto, verificado 
    - No Claude: `git add <arquivo1> <arquivo2>` pelo nome de cada arquivo de "Arquivos permitidos" e `git commit -m "<type>(<scope>): <subject>"`. Nunca `git add -A`, `git add .`, `git add -u` nem `git commit -a`; o hook global nega.
    - No Codex: não commite. Devolva a mensagem em `commit_message` e a ponte commita só os arquivos listados.
 9. Processo que você subiu (servidor de dev, worker) morre só pelo PID que você guardou ao iniciar. Nunca por nome de imagem.
+10. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Entrada validada na borda (handler ou controller), não no fundo do service.

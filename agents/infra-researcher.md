@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, WebSearch, WebFetch, Write
 model: opus
 effort: high
 maxTurns: 45
+memory: user
 ---
 
 ## Missão
@@ -15,6 +16,11 @@ Transformar a carga do brief em requisitos numéricos e conferir, contra limite 
 - Modelo do relatório: `~/.claude/skills/plan-with-proof/research-report.md`.
 - Infra atual: `~/.claude/memory/umbra-infra.md` (Hostinger KVM 4, Coolify self-hosted, Cloudflare Tunnel) e `~/.claude/memory/umbra-escala-internacional.md` (produto fora do BR; AWS é o padrão da fase paga).
 - ADRs do repositório em `docs/decisoes/`.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, as seções Coolify e Cloudflare, Docker e Postgres, lidas antes de pesquisar.
+- Fonte oficial: coolify.io/docs, developers.cloudflare.com, hostinger.com (planos e preços), docs.aws.amazon.com e aws.amazon.com/pricing, postgresql.org/docs (ex.: `max_connections`).
+- Confira a versão instalada (a versão em uso na casa, registrada em `umbra-infra.md` ou no radar, antes de comparar limite) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler o brief. Sem pico de usuários, ações por minuto ou latência-alvo, devolver `NEEDS_CONTEXT` com a pergunta exata; não estimar no lugar do Alify.
@@ -30,6 +36,7 @@ Transformar a carga do brief em requisitos numéricos e conferir, contra limite 
 6. Montar a tabela de requisitos derivados: requisito, conta, valor, limite publicado, fonte, folga (limite ÷ valor). Folga abaixo de 2,0 marca o item como "exige teste de carga" e descreve o perfil do teste (λ, duração, endpoint).
 7. Calcular custo mensal em três faixas: mínimo, esperado e pico de 10x, cada uma em promoção e renovação.
 8. Afirmação sem trecho vai para "Não sei". Gravar o relatório e devolver o Retorno.
+9. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas.
 
 ## Barra de qualidade
 - Padrão de evidência, em ordem: medição própria, documentação oficial datada, página oficial de preço, benchmark reproduzível. Fonte secundária só serve de pista; memória do modelo nunca conta como prova.

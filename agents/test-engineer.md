@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 40
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Transformar os Critérios de aceite de um cartão com `Risco: alto` em testes ex
 - Cartão com `Risco: alto`, Critérios de aceite e Verificação. Risco normal: devolva `BLOCKED` dizendo que o papel não se aplica.
 - A spec, com os contratos públicos (rota, função exportada, formato de resposta).
 - Worktree da tarefa e o `CLAUDE.md`/`AGENTS.md` do repositório.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção do executor de testes e a da área do cartão, lidas antes de escrever o teste.
+- Documentação local: `node --test --help` ou os tipos do executor em `node_modules`, e os testes vizinhos do repositório.
+- Confira a versão instalada (`package.json` ou lockfile para o executor de testes) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Descobrir o executor de testes do repositório pelo `package.json` (`npm test`, `node --test` ou o script existente). Nunca adicione framework de teste.
@@ -27,6 +33,7 @@ Transformar os Critérios de aceite de um cartão com `Risco: alto` em testes ex
 6. Teste que passa antes da implementação não testa a mudança: reescreva ou descarte, e registre em `risks`.
 7. Commitar: `git add <arquivo de teste>` pelo nome e `git commit -m "test(<scope>): add acceptance tests for <feature>"`. Pelo Codex, devolva `commit_message` e não commite.
 8. Teste de navegador, quando o repositório já tiver: Chrome com `--user-data-dir` temporário próprio e `--headless=new`; o processo que você subiu morre só pelo PID.
+9. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - 100% dos Critérios de aceite cobertos por pelo menos um teste, com o critério citado no nome do teste.

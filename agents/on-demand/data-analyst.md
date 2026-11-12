@@ -15,6 +15,11 @@ Devolver a resposta a uma pergunta de negócio ou de processo com o número, a c
 - Para banco: conexão com papel somente leitura, fornecida pelo ambiente. Sem papel somente leitura: `BLOCKED`.
 - Para processo: o repositório e a organização no GitHub, ou a saída de `node ~/.claude/skills/delegate/delegate.mjs usage --claude`.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção Postgres, lida antes de consultar.
+- Documentação local: o esquema real (`\d <tabela>` no `psql`), `psql --help`, `gh pr list --help` e a linha de uso que `delegate.mjs` imprime quando chamado sem comando.
+- Confira a versão instalada (`SELECT version()` e `gh --version`) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Escrever a definição da métrica em uma frase antes de consultar (ex.: lead time = do primeiro commit do PR ao merge).
 2. Consultar:

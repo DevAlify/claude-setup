@@ -15,6 +15,11 @@ Dizer, com evidência, se o trabalho de uma tarefa cumpre o cartão e a spec, an
 - A worktree, a base resolvida, o diff (`git -C <worktree> diff <base>`) e o histórico (`git -C <worktree> log <base>..HEAD`).
 - Na 2ª rodada: os achados da 1ª e o SHA revisado. Confira só esses achados e o diff da correção (`git diff <sha>..HEAD`); não releia o branch inteiro.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção da área do diff (Next.js, Node, Postgres, Auth.js), lida antes de julgar uma API.
+- Documentação local: `node_modules/next/dist/docs/` e os tipos (`.d.ts`) do pacote em `node_modules`; achado de API errada cita o trecho.
+- Confira a versão instalada (`package.json` ou lockfile da worktree, antes de apontar uso de API como erro) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Ler as regras do repositório e o cartão. Anotar Critérios de aceite, Arquivos permitidos e Risco.
 2. Ler o diff inteiro e os arquivos afetados, para entender os contratos reais.

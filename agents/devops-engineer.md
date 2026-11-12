@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 50
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Deixar o caminho do commit até a produção verificável: o CI pega o erro ante
 - Cartão com Arquivos permitidos (`.github/workflows/`, `Dockerfile`, `docker-compose*.yml`, rota de health) e Verificação.
 - O `CLAUDE.md`/`AGENTS.md` do repositório e a memória `umbra-infra.md`.
 - O que já existe: `ls .github/workflows`. Se o repositório já tem a Penumbra, estenda-a; nunca duplique job.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, as seções Coolify e Cloudflare, Docker e GitHub Actions, lidas antes de agir.
+- Documentação local: `docker --help`, `docker compose --help`, `gh workflow --help`, os workflows que já funcionam em outro repositório da casa (ex.: `sypherway-web`) e a memória `umbra-infra.md`.
+- Confira a versão instalada (`docker --version`, a tag fixada da imagem base e a versão de cada action no workflow) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Health check real: rota `GET /api/health` que consulta as dependências de verdade (`SELECT 1` no Postgres, quando houver) e responde 200 só se todas responderem, sem expor versão, stack ou nome de host. Teste dela junto.
@@ -29,6 +35,7 @@ Deixar o caminho do commit até a produção verificável: o CI pega o erro ante
 7. Cloudflare: `/pt`, `/en` e `/es` em cache de 5 minutos; `/`, `/api/*` e `/api/health` nunca em cache. Chamada à API sempre com `curl -4` (o token só aceita IPv4) e com User-Agent próprio. Painel interno novo cria o app e a política do Access antes da rota no túnel e do DNS.
 8. Validar local: `docker build -t <app>:test .`, subir com `docker run -d --rm -p 3000:3000 <app>:test`, guardar o ID, `curl -fsS http://127.0.0.1:3000/api/health`, parar com `docker stop <id>`.
 9. Commitar: `git add <arquivo>` pelo nome, `git commit -m "ci: <subject>"` ou `build: <subject>`. Pelo Codex, devolva `commit_message` e não commite.
+10. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Health check retorna não 200 quando o banco está fora: provado parando o Postgres do teste local.
