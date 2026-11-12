@@ -11,7 +11,7 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 |---|---|---|---|
 | sessão de decisão (spec, plano) | Claude, chat | Opus medium | (brainstorming, writing-plans) |
 | sessão de execução (esta skill) | Claude, chat | Sonnet | (start, executing-plans) |
-| mockup | Codex | gpt-6-astra / high | nenhum; skills de design |
+| mockup | Codex | gpt-6-astra / high | mockup-designer; skills de design |
 | frontend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | frontend-implementer |
 | backend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | backend-engineer |
 | mechanical | Claude ou Codex, conforme roteamento | Claude: Haiku; Codex: gpt-6-luna / low | nenhum; ponytail |
@@ -20,7 +20,10 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 | final-review de `feat/*` | Argos (VPS) | Sol high | `syphraax/ops/pr-reviewer` |
 | security-review por leva | Claude | Sonnet | security-reviewer |
 
-Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
+Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. O `roles.json` descreve o time inteiro (modelo, esforço e agente de cada papel), em três tipos de função:
+- **Executor codex** (frontend, backend, migration, devops, test, docs, ai, integration, mobile, performance, mechanical, mockup): a ponte roda o Codex, com plano B no Claude (`fallback`) e teto semanal (`maxWeekly`). As que têm fallback Claude entram na contagem da proporção dos últimos 7 dias; mockup e review ficam fora.
+- **Executor claude com equivalente Codex** (campo `codex` com modelo e esforço: requirements, architect, plan, debug, security-review, seo-i18n-review, final-review): rodam no Claude. Para rodar no Codex, ponha `Executor: codex` no cartão: a ponte usa o modelo e o esforço do campo `codex` e o corpo do agente da função, com worktree, commit e verificação como em qualquer execução Codex. Essas execuções não entram na contagem da proporção.
+- **Executor claude só Claude** (campo `claudeOnly` com o motivo: internet, navegador, rede ou banco): pesquisa, verificação, pentest e afins. `Executor: codex` nelas é recusado, sem criar worktree. Qualquer valor de `Executor:` diferente de `codex` também é recusado; sem o campo, função de executor Claude segue recusada pela ponte ("runs on claude, not codex").
 
 ## Regras fixas
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro. Resultado de execução vem de `node ~/.claude/skills/delegate/delegate.mjs summary <id>` (até 12 linhas).

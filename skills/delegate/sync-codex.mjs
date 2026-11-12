@@ -89,9 +89,10 @@ export function sync({
   rolesPath = process.env.SYNC_CODEX_ROLES_PATH || join(HERE, 'roles.json'),
 } = {}) {
   claudeHome = resolve(claudeHome);
-  const roles = Object.entries(JSON.parse(readFileSync(rolesPath, 'utf8')))
-    .filter(([name, role]) => !name.startsWith('_') && role?.executor === 'codex');
-  const agents = [...new Set(roles.filter(([, role]) => role.agent).map(([, role]) => role.agent))];
+  const all = Object.entries(JSON.parse(readFileSync(rolesPath, 'utf8'))).filter(([name]) => !name.startsWith('_'));
+  const roles = all.filter(([, role]) => role?.executor === 'codex'); // skills are checked only for these
+  // Agents mirrored to Codex: Codex executors plus Claude roles with a Codex equivalent.
+  const agents = [...new Set(all.filter(([, role]) => role?.executor === 'codex' || role?.codex).filter(([, role]) => role.agent).map(([, role]) => role.agent))];
   const problems = [];
   const converted = new Map();
   for (const name of agents) {

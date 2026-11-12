@@ -446,6 +446,11 @@ function sandbox() {
   const agents = join(base, 'agents');
   mkdirSync(agents);
   writeFileSync(join(agents, 'backend-engineer.md'), '---\nname: backend-engineer\ndescription: d\n---\nAGENT BODY');
+  for (const name of ['mockup-designer', 'debugger']) writeFileSync(join(agents, name + '.md'), `---
+name: ${name}
+description: d
+---
+${name.toUpperCase()} BODY`);
   writeFileSync(join(agents, 'cross-reviewer.md'), '---\nname: cross-reviewer\n---\nREVIEW BODY');
   process.env.AGENT_RUNS_DIR = join(base, 'runs');
   process.env.AGENTS_DIR = agents;
@@ -775,13 +780,13 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
 for (const [name, weekly, executor, model, effort, agent] of [
-  ['mockup', 39, 'codex', 'gpt-6-astra', 'high', null],
+  ['mockup', 39, 'codex', 'gpt-6-astra', 'high', 'mockup-designer'],
   ['mockup', 50, 'codex', 'gpt-6.1-sol', 'medium', undefined],
   ['mockup', 75, 'wait', null, null, null],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
-  ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', null],
-  ['mechanical', 85, 'claude', 'haiku', undefined, undefined],
+  ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', 'mechanical'],
+  ['mechanical', 85, 'claude', 'haiku', undefined, 'mechanical'],
   ['review', 99, 'codex', 'gpt-6.1-sol', 'low', 'cross-reviewer'],
 ]) test('route ' + name + ' at ' + weekly + '%', () => {
   assert.equal(typeof bridge.route, 'function');
@@ -1131,4 +1136,90 @@ test('resume without changes keeps a failed verification pending until the comma
   const fixed = await resumeTask({ id: first.id, messagePath });
   assert.equal(fixed.status, 'DONE');
   assert.equal(fixed.verifyError, undefined);
+});
+
+test('roles.json describes the whole team in the three function kinds', () => {
+  const entries = Object.entries(routingRoles).filter(([name]) => !name.startsWith('_'));
+  for (const [name, role] of entries) {
+    if (role.executor === 'codex') continue;
+    assert.equal(role.executor, 'claude', name);
+    if (['spec', 'final-review'].includes(name)) continue;
+    assert.ok(role.agent && role.model && role.effort, name);
+    assert.ok(Boolean(role.codex) !== Boolean(role.claudeOnly), `${name}: exactly one of codex or claudeOnly`);
+  }
+  for (const name of ['migration', 'devops', 'test', 'docs', 'ai', 'integration', 'mobile', 'performance']) {
+    assert.equal(routingRoles[name].executor, 'codex', name);
+    assert.equal(routingRoles[name].fallback[0].executor, 'claude', name);
+    assert.equal(routingRoles[name].fallback[0].agent, routingRoles[name].agent, name);
+  }
+  assert.deepEqual(routingRoles.debug.codex, { model: 'gpt-6.1-sol', effort: 'high' });
+  assert.deepEqual(routingRoles['final-review'].codex, { model: 'gpt-6.1-sol', effort: 'high' });
+  assert.equal(routingRoles['final-review'].effort, 'medium');
+  assert.equal(routingRoles.pentest.claudeOnly, 'rede');
+  assert.equal(routingRoles.mechanical.fallback[0].agent, 'mechanical');
+  assert.equal(entries.length, 33);
+});
+
+test('proportion counts every Codex role with a Claude fallback, read from roles.json', () => {
+  sandbox();
+  for (const role of ['migration', 'docs', 'test']) routingRecord(role, { role });
+  routingRecord('claude-ai', { role: 'ai', executor: 'claude', status: 'reserved', reason: 'share' });
+  for (const role of ['mockup', 'review', 'debug', 'spec']) routingRecord(role, { role });
+  routingRecord('forced', { role: 'backend', forced: true });
+  assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 3, claude: 1 });
+  const custom = { _routing: {}, x: { executor: 'codex', fallback: [{ executor: 'claude' }] }, y: { executor: 'codex', fallback: [{ executor: 'wait' }] } };
+  routingRecord('x', { role: 'x' });
+  routingRecord('y', { role: 'y' });
+  assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR, { roles: custom }), { codex: 1, claude: 0 });
+});
+
+function forcedCard(card, role, executor = 'codex') {
+  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', `Função: ${role}`) + (executor === null ? '' : `Executor: ${executor}
+`));
+}
+
+test('Executor: codex runs a Claude role on its Codex equivalent with the agent body, and resume keeps it', async () => {
+  const { card, base } = sandbox();
+  forcedCard(card, 'debug');
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  assert.equal(meta.model, 'gpt-6.1-sol');
+  assert.equal(meta.effort, 'high');
+  assert.equal(meta.forced, true);
+  assert.ok(meta.commit);
+  assert.match(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'prompt.md'), 'utf8'), /^DEBUGGER BODY/);
+  const messagePath = join(base, 'message.md');
+  writeFileSync(messagePath, 'continue');
+  assert.equal((await resumeTask({ id: meta.id, messagePath })).status, 'DONE');
+  assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 0, claude: 0 });
+});
+
+test('Executor: codex on a Claude-only role is refused before any worktree', async () => {
+  const { card, git } = sandbox();
+  forcedCard(card, 'pentest');
+  await assert.rejects(runTask({ cardPath: card }), /no Codex equivalent.*rede/);
+  assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
+});
+
+test('Executor with another value is refused before any worktree', async () => {
+  const { card, git } = sandbox();
+  forcedCard(card, 'debug', 'claude');
+  await assert.rejects(runTask({ cardPath: card }), /invalid Executor "claude".*codex/);
+  assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
+});
+
+test('a Claude role without Executor: codex is still refused', async () => {
+  const { card } = sandbox();
+  forcedCard(card, 'debug', null);
+  await assert.rejects(runTask({ cardPath: card }), /runs on claude, not codex/);
+});
+
+test('usage lists every role with executor and model, Claude roles included', () => {
+  const result = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
+  for (const name of Object.keys(routingRoles).filter(n => !n.startsWith('_'))) {
+    assert.ok(result.routes[name].executor, name);
+    assert.ok(result.routes[name].model || result.routes[name].executor === 'wait', name);
+  }
+  assert.equal(result.routes.debug.executor, 'claude');
+  assert.equal(result.routes.debug.model, 'opus');
 });

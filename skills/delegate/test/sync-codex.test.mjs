@@ -246,3 +246,25 @@ test('sync writes agents, skills and company instructions with live memory and a
   sync({ claudeHome, codexHome, rolesPath });
   assert.ok(readFileSync(join(codexHome, 'AGENTS.md'), 'utf8').includes('# Índice atualizado'));
 });
+
+test('sync mirrors agents of Codex roles and of Claude roles with a codex equivalent, not Claude-only ones', t => {
+  const options = fixture(t, {
+    backend: { executor: 'codex', agent: 'backend-engineer', skills: [] },
+    debug: { executor: 'claude', agent: 'debugger', codex: { model: 'm', effort: 'high' } },
+    pentest: { executor: 'claude', agent: 'pentester', claudeOnly: 'rede' },
+  });
+  writeFileSync(join(options.claudeHome, 'agents', 'debugger.md'), VALID_MD.replace('backend-engineer', 'debugger'));
+  const result = sync(options);
+  assert.deepEqual(result.agents.sort(), ['backend-engineer', 'debugger']);
+  assert.ok(existsSync(join(options.codexHome, 'agents', 'debugger.toml')));
+  assert.ok(!existsSync(join(options.codexHome, 'agents', 'pentester.toml')));
+});
+
+test('sync checks skills only for Codex roles', t => {
+  const options = fixture(t, {
+    backend: { executor: 'codex', agent: 'backend-engineer', skills: [] },
+    debug: { executor: 'claude', agent: 'debugger', skills: ['nonexistent'], codex: { model: 'm', effort: 'high' } },
+  });
+  writeFileSync(join(options.claudeHome, 'agents', 'debugger.md'), VALID_MD.replace('backend-engineer', 'debugger'));
+  assert.doesNotThrow(() => sync(options));
+});
