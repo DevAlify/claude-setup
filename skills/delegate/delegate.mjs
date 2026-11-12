@@ -14,6 +14,7 @@ export const MAX_FIX_ROUNDS = 2;
 const REQUIRED = ['Issue', 'Função', 'Repositório', 'Objetivo', 'Critérios de aceite', 'Verificação'];
 
 const roles = () => JSON.parse(readFileSync(join(HERE, 'roles.json'), 'utf8'));
+const roleEntries = all => Object.entries(all).filter(([name]) => !name.startsWith('_'));
 
 function jsonlNewestFirst(dir) {
   const files = [];
@@ -94,7 +95,7 @@ export function route(role, roles, usage, now = Date.now()) {
         reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); aguardar o reinício semanal${resets} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
     }
     // Match the destination model's capped roles; review has no ceiling and cannot lend its exemption.
-    const ceilings = Object.values(roles).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
+    const ceilings = roleEntries(roles).map(([, r]) => r).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
     if (alternative.executor === 'codex' && (!ceilings.length || weekly >= Math.min(...ceilings))) continue;
     return { executor: alternative.executor, model: alternative.model, effort: alternative.effort, agent: alternative.agent,
       reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); usar ${alternative.executor} ${alternative.model}${alternative.agent ? ` com agente ${alternative.agent}` : ''} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
@@ -108,8 +109,8 @@ const routingMeta = (original, destination) => ({ model: destination.model, effo
 
 export function resolveRole(name) {
   const all = roles();
-  const role = all[name];
-  if (!role) throw new Error(`unknown role "${name}"; known: ${Object.keys(all).join(', ')}`);
+  const role = Object.hasOwn(all, name) && !name.startsWith('_') ? all[name] : null;
+  if (!role) throw new Error(`unknown role "${name}"; known: ${roleEntries(all).map(([key]) => key).join(', ')}`);
   if (role.executor !== 'codex') throw new Error(`role "${name}" runs on ${role.executor}, not codex`);
   return { name, ...role };
 }
@@ -143,6 +144,10 @@ export function validateCard(card) {
   // A field counts when it has a value on its line or a list item right below.
   const missing = REQUIRED.filter(f => !new RegExp(`^${f}:[ \\t]*(\\S|\\r?\\n[ \\t]*- )`, 'm').test(card));
   if (missing.length) throw new Error(`card missing fields: ${missing.join(', ')}`);
+  const requires = cardField(card, 'Requer');
+  if (requires && requires.split(',').some(value => !['mcp', 'internet', 'navegador'].includes(value.trim()))) {
+    throw new Error('invalid Requer: use mcp, internet, navegador separated by commas');
+  }
   return card;
 }
 
@@ -204,6 +209,49 @@ const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'ag
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
+
+/** Count dispatch decisions once per run, including legacy Codex implementation runs. */
+export function readRoutingDecisions(dir = runsDir(), { now = Date.now() } = {}) {
+  const counts = { codex: 0, claude: 0 };
+  if (!existsSync(dir)) return counts;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    let meta;
+    try { meta = JSON.parse(readFileSync(join(dir, entry.name, 'meta.json'), 'utf8')); }
+    catch (error) {
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) continue; // A dispatch may still be writing its metadata.
+      throw error;
+    }
+    if (!['frontend', 'backend', 'mechanical'].includes(meta?.role)) continue;
+    const at = Date.parse(meta.startedAt);
+    if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;
+    const executor = meta.executor ?? meta.routedTo?.executor ?? 'codex';
+    if (executor === 'claude' && meta.status === 'reserved' && ['requires', 'share', 'ceiling'].includes(meta.reason)) counts.claude++;
+    else if (executor === 'codex' && !['reserved', 'waiting'].includes(meta.status)) counts.codex++;
+  }
+  return counts;
+}
+
+function implementationRoute(original, card, usage, routing, claudeUsage) {
+  const fallback = original.fallback?.find(alternative => alternative.executor === 'claude');
+  const reserve = (reason, message) => ({ ...fallback, reason: message, reservationReason: reason });
+  const requires = cardField(card, 'Requer');
+  if (fallback && requires) return reserve('requires', `Requer: ${requires}; usar claude ${fallback.model}`);
+  if (process.env.DELEGATE_IGNORE_RESERVE === '1') return taskRoute(original, null);
+  const destination = taskRoute(original, usage);
+  if (destination.executor === 'claude') return { ...destination, reservationReason: 'ceiling' };
+  if (!fallback || !routing) return destination;
+  if (typeof routing.claudeWeeklyTokenCap === 'number') {
+    const output = Object.values((claudeUsage ?? readClaudeUsage()).byModel).reduce((total, row) => total + (row.output ?? 0), 0);
+    if (output >= routing.claudeWeeklyTokenCap) return destination;
+  }
+  const counts = readRoutingDecisions();
+  const total = counts.codex + counts.claude;
+  if (total && counts.claude / total < routing.share.claude / 100) {
+    return reserve('share', `proporção: Claude abaixo de ${routing.share.claude}% das decisões nos últimos 7 dias; usar claude ${fallback.model}`);
+  }
+  return destination;
+}
 
 function codexCommand(args) {
   const bin = process.env.CODEX_BIN ?? join(
@@ -322,21 +370,27 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
   });
 }
 
-export async function runTask({ cardPath, usage = null }) {
+export async function runTask({ cardPath, usage = null, routing = roles()._routing, claudeUsage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
   const original = resolveRole(cardField(card, 'Função'));
-  const destination = taskRoute(original, usage);
-  if (destination.executor === 'claude') return { status: 'reserved', role: original.name, message: destination.reason, usage, ...routingMeta(original, destination) };
+  const destination = implementationRoute(original, card, usage, routing, claudeUsage);
+  const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const id = `${issue}-${original.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
+  const runDir = join(runsDir(), id);
+  if (destination.executor === 'claude') {
+    const meta = { id, role: original.name, status: 'reserved', executor: 'claude', reason: destination.reservationReason,
+      startedAt: now(), message: destination.reason, usage, ...routingMeta(original, destination) };
+    mkdirSync(runDir, { recursive: true });
+    save(runDir, meta);
+    return meta;
+  }
   if (destination.executor === 'wait') return { status: 'waiting', role: original.name, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   const role = { ...original, model: destination.model, effort: destination.effort };
   const repo =resolve(cardField(card, 'Repositório'));
-  const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
-  const id = `${issue}-${role.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
   if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
   const branch = `agent/${id}`;
   git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, cardField(card, 'Base') || 'main'));
-  const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
   const agentBody = role.agent ? stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8')) : '';
   const prompt = buildPrompt({ agentBody, role, card });
@@ -454,7 +508,8 @@ const commands = {
   usage: async (args = []) => {
     const usage = readUsage();
     const all = roles();
-    const out = { ...(usage ?? { status: 'unknown' }), routes: Object.fromEntries(Object.entries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
+    const out = { ...(usage ?? { status: 'unknown' }), routing: { ...all._routing, decisions: readRoutingDecisions() },
+      routes: Object.fromEntries(roleEntries(all).map(([name, role]) => [name, route({ name, ...role }, all, process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage)])) };
     if (args.includes('--claude')) out.claude = readClaudeUsage();
     return out;
   },

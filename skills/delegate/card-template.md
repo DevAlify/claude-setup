@@ -3,6 +3,7 @@ Função: backend
 Repositório: C:/Users/alify/Documents/GitHub/<repo>
 Base: main
 Risco: normal | alto (alto = dinheiro, segurança, auth, migração; revisão do Codex com Sol medium)
+Requer: <opcional: mcp, internet, navegador, separados por vírgula; deixe vazio se não precisar>
 Spec/plano: <caminho do arquivo aprovado, ou "nenhum" para tarefa mecânica>
 Objetivo: <1 a 3 linhas>
 Arquivos permitidos: <globs>
