@@ -10,5 +10,6 @@ Arquivos permitidos: <globs>
 Critérios de aceite:
 - <critério verificável>
 Verificação: <comando exato que prova os critérios, compatível com cmd e bash; roda fora da sandbox depois do commit>
+Verificação pós-deploy: <opcional; em repositório com deploy no merge: o fluxo crítico do smoke e onde provar que o commit está em produção>
 
 Um cartão descreve uma mudança lógica e gera um commit; tarefas pequenas viram vários cartões no mesmo PR.
