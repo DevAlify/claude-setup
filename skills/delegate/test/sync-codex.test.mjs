@@ -113,9 +113,30 @@ test('sync rejects missing skills with role and skill names', t => {
   assert.throws(() => sync(options), error => ['backend', 'missing-one', 'missing-two'].every(text => error.message.includes(text)));
 });
 
-test('sync checks copied skills in Codex rather than accepting only their Claude source', t => {
-  const options = fixture(t, { backend: { executor: 'codex', skills: ['graphify'] } });
-  assert.throws(() => sync(options), /backend.*graphify/);
+test('sync bootstraps a clean Codex with referenced skills copied from Claude', t => {
+  const options = fixture(t, { mockup: { executor: 'codex', skills: ['high-end-visual-design', 'design-taste-frontend'] } });
+  assert.equal(existsSync(options.codexHome), false);
+  assert.doesNotThrow(() => sync(options));
+  for (const skill of ['high-end-visual-design', 'design-taste-frontend'])
+    assert.equal(readFileSync(join(options.codexHome, 'skills', skill, 'SKILL.md'), 'utf8'), '# Skill');
+});
+
+for (const missing of ['folder', 'SKILL.md']) {
+  test(`sync rejects a referenced copied skill with no Claude ${missing} before writing to Codex`, t => {
+    const options = fixture(t, { mockup: { executor: 'codex', skills: ['high-end-visual-design'] } });
+    const skillPath = join(options.claudeHome, 'skills', 'high-end-visual-design');
+    rmSync(missing === 'folder' ? skillPath : join(skillPath, 'SKILL.md'), { recursive: true });
+    assert.throws(() => sync(options), /mockup.*high-end-visual-design/);
+    assert.equal(existsSync(options.codexHome), false);
+  });
+}
+
+test('sync does not accept a Claude skill that is not scheduled for copying', t => {
+  const options = fixture(t, { backend: { executor: 'codex', skills: ['claude-only'] } });
+  mkdirSync(join(options.claudeHome, 'skills', 'claude-only'));
+  writeFileSync(join(options.claudeHome, 'skills', 'claude-only', 'SKILL.md'), '# Skill');
+  assert.throws(() => sync(options), /backend.*claude-only/);
+  assert.equal(existsSync(options.codexHome), false);
 });
 
 test('sync finds skills recursively in plugin skills directories', t => {

@@ -110,7 +110,8 @@ export function sync({
     const directories = [join(codexHome, 'skills'), ...pluginSkillsDirectories(join(codexHome, 'plugins'))];
     for (const [name, role] of roles) {
       for (const skill of role.skills || []) {
-        if (!directories.some(directory => hasSkill(directory, skill)))
+        const willCopy = SKILLS.includes(skill) && hasSkill(join(claudeHome, 'skills'), skill);
+        if (!willCopy && !directories.some(directory => hasSkill(directory, skill)))
           problems.push(`role ${name}: missing Codex skill ${skill}`);
       }
     }
