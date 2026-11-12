@@ -184,13 +184,24 @@ A V2 aumenta o número de chamadas. Para não repetir o problema que a medição
 
 ## 9. Decisões que são do Alify
 
-1. **Proporção inicial entre Claude e Codex.** Proposta: 40% e 60%, revista pela medição.
-2. **Teto semanal do Claude.** Proposta: 70%, igual ao do Codex.
-3. **Gate de merge.** Proposta: hook que nega o merge sem revisão aprovada. Alternativa mais simples: `gh pr merge` sair da lista de liberados e passar a pedir confirmação.
-4. **Quando o Fluxo 1 completo é obrigatório.** Proposta: escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro.
-5. **CI nos repositórios de produto.** Usa os minutos gratuitos do GitHub Actions. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
-6. **Grupo sob demanda.** A lista de seis papéis está certa, ou falta algum?
-7. **Fable no planejamento.** Proposta: continua por escalada, com o seu ok. A pesquisa não achou ganho em usá-lo como orquestrador.
+Decididas em 12/11/2026:
+
+- **Proporção inicial entre Claude e Codex:** 40% e 60%, revista pela medição.
+- **Gate de merge:** hook que nega o merge sem revisão aprovada.
+- **Fable no planejamento:** por escalada, com o ok do Alify. Se o Fable estiver indisponível, o papel roda em Opus.
+- **Contas do GitHub:** as duas contas (`DevAlify` e `fde1-clinic`) continuam logadas. O setup escolhe a conta pelo dono do repositório e nunca troca a conta ativa: o remoto leva o usuário na URL e cada comando `gh` roda com o token da conta certa.
+
+Em aberto:
+
+1. **Teto semanal do Claude.** Proposta: 70%, igual ao do Codex.
+2. **Quando o Fluxo 1 completo é obrigatório.** Proposta: escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro.
+3. **CI nos repositórios de produto.** Usa os minutos gratuitos do GitHub Actions. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
+4. **Grupo sob demanda.** A lista de seis papéis está certa, ou falta algum?
+5. **Conventional Commits como regra.** Hoje é costume do repositório. Proposta: virar regra no `CLAUDE.md`, conferida pelo hook de commit.
+6. **Método de merge.** Proposta: merge commit, como hoje, com squash proibido.
+7. **Tamanho de PR.** Proposta: aviso acima de 400 linhas alteradas, sem bloqueio.
+8. **IP da VPS no `settings.json` versionado.** Proposta: trocar o IP por um alias em `~/.ssh/config`, que não é versionado.
+9. **Modelo Terra do Codex.** Proposta: testar numa função leve por uma semana antes de entrar no `roles.json`.
 
 ## 10. Ordem de implementação
 
@@ -222,5 +233,5 @@ Cada onda vira um plano próprio depois que esta spec for aprovada.
 
 - **Feito:** pesquisa em seis frentes; esta spec.
 - **Em andamento:** nada.
-- **Travado:** aguardando a aprovação do Alify e as sete decisões da seção 9.
+- **Travado:** aguardando a aprovação do Alify e as nove decisões em aberto da seção 9.
 - **Próximo passo:** com a spec aprovada, escrever o plano da onda 1.
