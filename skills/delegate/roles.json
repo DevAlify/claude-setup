@@ -1,4 +1,5 @@
 {
+  "_routing": { "share": { "claude": 40, "codex": 60 }, "claudeWeeklyTokenCap": null },
   "spec":         { "executor": "claude", "model": "opus" },
   "final-review": { "executor": "claude", "model": "opus", "agent": "tech-lead" },
   "mockup":       { "executor": "codex", "model": "gpt-6-astra", "effort": "high",   "agent": null, "maxWeekly": 40, "fallback": [{"executor":"codex","model":"gpt-6.1-sol","effort":"medium"},{"executor":"wait"}], "skills": ["impeccable", "high-end-visual-design", "design-taste-frontend"] },
