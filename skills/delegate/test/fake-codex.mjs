@@ -32,7 +32,7 @@ if (out.endsWith('review.json')) {
   if (!process.env.FAKE_CODEX_NO_CHANGE) appendFileSync(join(process.cwd(), 'fake-change.txt'), 'change\n');
   writeFileSync(out, process.env.FAKE_CODEX_BAD_FINAL
     ? 'not json'
-    : JSON.stringify({ status: 'DONE', summary: `prompt had ${prompt.length} chars`, files: [], verification: { command: 'true', output: '' }, risks: 'none', commit_message: process.env.FAKE_CODEX_NO_MESSAGE ? '' : 'chore: fake change' }));
+    : JSON.stringify({ status: process.env.FAKE_CODEX_STATUS ?? 'DONE', summary: `prompt had ${prompt.length} chars`, files: [], verification: { command: 'true', output: '' }, risks: 'none', commit_message: process.env.FAKE_CODEX_NO_MESSAGE ? '' : 'chore: fake change' }));
 } else {
   writeFileSync(out, 'no findings');
 }

@@ -155,6 +155,7 @@ export function buildPrompt({ agentBody, role, card }) {
     '# Tarefa',
     card.trim(),
     '# Retorno',
+    'Uma execução é uma mudança lógica e um commit; se a tarefa pedir mais de uma mudança lógica, não implemente e devolva NEEDS_SPLIT com a divisão proposta em summary.',
     'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você depois que você terminar (não diga que não houve commit). A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
   ].filter(Boolean).join('\n\n');
 }
@@ -238,17 +239,38 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   const kind = ok ? null : failureKind(eventsText, stderr);
   meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
   if (kind === 'capacity') meta.failReason = 'capacity';
+  delete meta.verifyError;
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
+    let committed = false;
     try {
-      const status = git(meta.worktree, 'status', '--porcelain', '-uall');
+      // Disable rename detection so both the deleted source and added destination
+      // are checked and staged. NUL records preserve spaces, quotes and newlines.
+      const status = git(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
       if (status && result.commit_message) {
-        meta.changedFiles = parsePorcelain(status);
-        const globs = cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
+        meta.changedFiles = status.split('\0').filter(Boolean).map(record => record.slice(3));
+        const card = readFileSync(join(runDir, 'card.md'), 'utf8');
+        const globs = cardField(card, 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
         meta.outOfScope = outOfScope(meta.changedFiles, globs);
         if (meta.outOfScope.length && meta.status === 'DONE') meta.status = 'DONE_WITH_CONCERNS';
-        git(meta.worktree, 'add', '-A');
-        git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
-        meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+        if (globs.length) {
+          // Rebuild the index from HEAD: already-staged deletions otherwise
+          // no longer match stash/add pathspecs, including rename sources.
+          git(meta.worktree, 'reset', '--mixed', 'HEAD');
+        }
+        if (meta.outOfScope.length) {
+          git(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
+          meta.stashed = true;
+        }
+        const allowed = meta.changedFiles.filter(file => !meta.outOfScope.includes(file));
+        if (allowed.length) {
+          if (globs.length) {
+            git(meta.worktree, 'add', '-A', '--', ...allowed.map(file => `:(literal)${file}`));
+          }
+          else git(meta.worktree, 'add', '-A');
+          git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+          meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+          committed = true;
+        }
       } else if (status) {
         meta.status = 'failed';
         meta.commitError = 'empty commit_message with uncommitted changes';
@@ -256,6 +278,16 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     } catch (error) {
       meta.status = 'failed';
       meta.commitError = error.message;
+    }
+    if (committed && process.env.DELEGATE_SKIP_VERIFY !== '1') {
+      const command = meta.verification ?? cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Verificação');
+      try {
+        execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch (error) {
+        meta.status = 'failed';
+        const output = [error.stdout, error.stderr].filter(part => part?.length).map(part => part.toString()).join('\n');
+        meta.verifyError = (output.trimEnd() || error.message).split(/\r?\n/).slice(-20).join('\n');
+      }
     }
   }
   save(runDir, meta);
@@ -381,8 +413,9 @@ const clip = (text, max = 200) => { const s = String(text ?? '').replace(/\s+/g,
 export function summarize(meta, result) {
   const lines = [`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`];
   if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
-  for (const key of ['message', 'failReason', 'commitError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
+  for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
   if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
+  if (meta.stashed) lines.push(clip(`stashed: ${meta.outOfScope.join(', ')}`));
   if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
   if (result?.verification?.command) lines.push(clip(`verification: ${result.verification.command} → ${String(result.verification.output ?? '').split(/\r?\n/)[0]}`));
   if (result?.risks && !/^none$/i.test(result.risks)) lines.push(clip(`risks: ${result.risks}`));

@@ -8,4 +8,6 @@ Objetivo: <1 a 3 linhas>
 Arquivos permitidos: <globs>
 Critérios de aceite:
 - <critério verificável>
-Verificação: <comando exato que prova os critérios>
+Verificação: <comando exato que prova os critérios, compatível com cmd e bash; roda fora da sandbox depois do commit>
+
+Um cartão descreve uma mudança lógica e gera um commit; tarefas pequenas viram vários cartões no mesmo PR.

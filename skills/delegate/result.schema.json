@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "required": ["status", "summary", "files", "verification", "risks", "commit_message"],
   "properties": {
-    "status": { "type": "string", "enum": ["DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT"] },
+    "status": { "type": "string", "enum": ["DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT", "NEEDS_SPLIT"] },
     "summary": { "type": "string" },
     "files": {
       "type": "array",

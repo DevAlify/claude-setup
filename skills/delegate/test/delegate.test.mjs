@@ -129,14 +129,18 @@ test('parsePorcelain preserves quoted literal backslashes instead of decoding th
   assert.deepEqual(bridge.parsePorcelain(String.raw` M "literal\\303.txt"`), [String.raw`literal\303.txt`]);
 });
 
-test('runTask commits out-of-scope changes and downgrades DONE', async () => {
+test('runTask stashes out-of-scope changes without an empty commit and downgrades DONE', async () => {
   const { card } = sandbox();
   writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**, agents/** docs/**\n');
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'DONE_WITH_CONCERNS');
   assert.deepEqual(meta.changedFiles, ['fake-change.txt']);
   assert.deepEqual(meta.outOfScope, ['fake-change.txt']);
-  assert.ok(meta.commit);
+  assert.equal(meta.commit, undefined);
+  assert.equal(meta.stashed, true);
+  assert.equal(existsSync(join(meta.worktree, 'fake-change.txt')), false);
+  assert.match(worktreeGit(meta, 'stash', 'list'), new RegExp(`delegate:${meta.id} out-of-scope`));
+  assert.match(worktreeGit(meta, 'stash', 'show', '-u', '-p'), /change/);
 });
 
 test('finish checks each new file inside a new directory against a narrow glob', async () => {
@@ -174,6 +178,132 @@ function lockRepo(git, repo) {
   git('add', '.');
   git('commit', '-m', 'add lock');
 }
+
+function worktreeGit(meta, ...args) {
+  return execFileSync('git', ['-C', meta.worktree, ...args], { encoding: 'utf8' }).trimEnd();
+}
+
+test('finish commits only allowed paths including staged renames and deletions', async () => {
+  const { base, card, repo, git } = sandbox();
+  mkdirSync(join(repo, 'src'));
+  for (const name of ['old name.txt', 'delete.txt']) writeFileSync(join(repo, 'src', name), name);
+  writeFileSync(join(repo, 'outside.txt'), 'original');
+  git('add', '.');
+  git('commit', '-m', 'fixture');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: git diff --exit-code HEAD && node -e "if(require(\'node:fs\').existsSync(\'extra file.txt\'))process.exit(1)"') + 'Arquivos permitidos: src/**\n');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const first = await runTask({ cardPath: card });
+  worktreeGit(first, 'mv', 'src/old name.txt', 'src/new name.txt');
+  worktreeGit(first, 'rm', 'src/delete.txt');
+  writeFileSync(join(first.worktree, 'outside.txt'), 'outside staged');
+  worktreeGit(first, 'add', 'outside.txt');
+  writeFileSync(join(first.worktree, 'extra file.txt'), 'untracked');
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish scoped change');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.equal(meta.stashed, true);
+  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'outside.txt']);
+  assert.deepEqual(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').split('\n'),
+    ['src/delete.txt', 'src/new name.txt', 'src/old name.txt']);
+  assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'original');
+  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'outside staged');
+  assert.equal(readFileSync(join(meta.worktree, 'extra file.txt'), 'utf8'), 'untracked');
+});
+
+test('finish verifies after committing and uses the resume verification override', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: git diff --exit-code HEAD -- fake-change.txt && git cat-file -e HEAD:fake-change.txt') + 'Arquivos permitidos: fake-change.txt\n');
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'DONE');
+  // A command failure must be observable, not just the agent-reported verification.
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'Verificação: node -e "process.exit(7)"');
+  const failed = await resumeTask({ id: meta.id, messagePath });
+  assert.equal(failed.status, 'failed');
+  assert.ok(failed.commit);
+  assert.equal(typeof failed.verifyError, 'string');
+});
+
+test('finish stashes out-of-scope staged removals while committing allowed edits', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: fake-change.txt\n');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const first = await runTask({ cardPath: card });
+  worktreeGit(first, 'rm', 'README.md');
+  delete process.env.FAKE_CODEX_NO_CHANGE;
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish');
+  const meta = await resumeTask({ id: first.id, messagePath });
+  assert.equal(meta.status, 'DONE_WITH_CONCERNS');
+  assert.equal(meta.stashed, true);
+  assert.deepEqual(meta.outOfScope, ['README.md']);
+  assert.equal(readFileSync(join(meta.worktree, 'README.md'), 'utf8'), 'x');
+  assert.equal(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'), 'fake-change.txt');
+  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(existsSync(join(meta.worktree, 'README.md')), false);
+});
+
+test('finish retains the last 20 verification output lines and preserves the commit', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m,
+    'Verificação: node -e "for(let i=1;i<=25;i++)console.log(i);process.exit(1)"'));
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.verifyError, Array.from({ length: 20 }, (_, i) => String(i + 6)).join('\n'));
+  assert.equal(worktreeGit(meta, 'rev-parse', '--short', 'HEAD'), meta.commit);
+  assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'Verificação: node -e "process.exit(0)"');
+  const fixed = await resumeTask({ id: meta.id, messagePath });
+  assert.equal(fixed.status, 'DONE');
+  assert.equal(fixed.verifyError, undefined);
+});
+
+test('finish skips verification when requested or when there is no new commit', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação: node -e "process.exit(1)"'));
+  process.env.DELEGATE_SKIP_VERIFY = '1';
+  const skipped = await runTask({ cardPath: card });
+  assert.equal(skipped.status, 'DONE');
+  assert.ok(skipped.commit);
+  delete process.env.DELEGATE_SKIP_VERIFY;
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'no change');
+  const unchanged = await resumeTask({ id: skipped.id, messagePath });
+  assert.equal(unchanged.status, 'DONE');
+  assert.equal(unchanged.verifyError, undefined);
+});
+
+test('NEEDS_SPLIT CLI exits zero and leaves all changes without commit or stash', () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  process.env.FAKE_CODEX_STATUS = 'NEEDS_SPLIT';
+  const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'run', card], { encoding: 'utf8', env: { ...process.env, DELEGATE_IGNORE_RESERVE: '1' } });
+  const meta = JSON.parse(stdout);
+  assert.equal(meta.status, 'NEEDS_SPLIT');
+  assert.equal(meta.commit, undefined);
+  assert.equal(worktreeGit(meta, 'stash', 'list'), '');
+  assert.equal(readFileSync(join(meta.worktree, 'fake-change.txt'), 'utf8'), 'change\n');
+  assert.ok(JSON.parse(readFileSync(SCHEMA, 'utf8')).properties.status.enum.includes('NEEDS_SPLIT'));
+});
+
+test('return prompt instructs splitting multiple logical changes', () => {
+  const prompt = buildPrompt({ role: resolveRole('backend'), card: CARD });
+  assert.match(prompt, /uma mudança lógica e um commit/);
+  assert.match(prompt, /não implemente.*NEEDS_SPLIT.*summary/s);
+});
+
+test('summary exposes verification errors and stashed paths', () => {
+  const lines = bridge.summarize({ id: 'x', status: 'failed', verifyError: 'verification failed', stashed: true, outOfScope: ['extra.txt'] }, null);
+  assert.ok(lines.includes('verifyError: verification failed'));
+  assert.ok(lines.includes('stashed: extra.txt'));
+});
 
 test('runTask skips npm ci when DELEGATE_SKIP_INSTALL=1', async () => {
   const { card, git, repo } = sandbox();
@@ -269,6 +399,8 @@ function sandbox() {
   delete process.env.FAKE_CODEX_BREAK_GIT;
   delete process.env.FAKE_CODEX_NO_MESSAGE;
   delete process.env.FAKE_CODEX_VERDICT;
+  delete process.env.FAKE_CODEX_STATUS;
+  delete process.env.DELEGATE_SKIP_VERIFY;
   process.env.DELEGATE_SKIP_INSTALL = '1';
   const card = join(base, 'card.md');
   writeFileSync(card, CARD.replace('Função: mechanical', 'Função: backend').replace('/tmp/repo', repo));
