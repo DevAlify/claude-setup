@@ -6,11 +6,25 @@
       "Bash(gh label *)",
       "Bash(gh run *)",
       "Bash(gh api *)",
-      "Bash(ssh -i ~/.ssh/umbra_oracle root@2.25.248.100 *)",
+      "Bash(ssh syphrax-vps *)",
       "Bash(node ~/.claude/skills/delegate/delegate.mjs *)"
     ]
   },
   "model": "opus",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/guard.mjs\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  },
   "enabledPlugins": {
     "ponytail@ponytail": true,
     "superpowers@superpowers-marketplace": true
@@ -36,13 +50,22 @@
     },
     "claude-opus-5-5": {
       "effortLevel": "medium"
+    },
+    "claude-fable-5-1": {
+      "effortLevel": "medium"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "medium"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
     }
   },
   "agentPushNotifEnabled": true,
   "autoMode": {
     "allow": [
       "$defaults",
-      "O usu·rio (Alify, dono das contas e orgs DevAlify, umbraas e syphraax, e da VPS 2.25.248.100) autorizou: consultas sÛ de leitura em bancos e serviÁos de produÁ„o via SSH nessa VPS; rodar a ponte delegate do Codex; em git e GitHub nas contas e orgs DevAlify, umbraas e syphraax, executar aÁıes administrativas e destrutivas (criar, renomear, transferir, arquivar e apagar repositÛrios, administrar orgs e configuraÁıes, mergear sem revis„o cruzada) somente depois que o Claude descrever a aÁ„o no chat e o Alify autorizar explicitamente; push, labels e merge de PR com revis„o cruzada aprovada ou pelo Argos seguem liberados."
+      "O usu√°rio (Alify, dono das contas e orgs DevAlify, umbraas e syphraax, e da VPS da syphrax, apelido ssh syphrax-vps) autorizou: consultas s√≥ de leitura em bancos e servi√ßos de produ√ß√£o via SSH nessa VPS; rodar a ponte delegate do Codex; em git e GitHub nas contas e orgs DevAlify, umbraas e syphraax, executar a√ß√µes administrativas e destrutivas (criar, renomear, transferir, arquivar e apagar reposit√≥rios, administrar orgs e configura√ß√µes, mergear sem revis√£o cruzada) somente depois que o Claude descrever a a√ß√£o no chat e o Alify autorizar explicitamente; push, labels e merge de PR com revis√£o cruzada aprovada ou pelo Argos seguem liberados."
     ]
   }
 }
