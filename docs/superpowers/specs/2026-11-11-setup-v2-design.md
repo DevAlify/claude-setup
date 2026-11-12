@@ -68,7 +68,7 @@ Regras do fluxo:
 
 ### Fluxo 2: execução diluída e atômica
 
-O Claude deixa de ser plano B e passa a implementar. A ponte continua sendo o único caminho de despacho, para os dois fornecedores.
+O Claude deixa de ser plano B e passa a implementar. Para o Codex, a ponte continua sendo o único caminho de despacho. Para o Claude, até a onda 4 o orquestrador abre o subagente e o próprio subagente commita; despachar o Claude pela ponte (`claude -p`) é trabalho da onda 4.
 
 **Quem implementa cada tarefa.** A ponte decide, nesta ordem:
 
@@ -85,29 +85,32 @@ A revisão cruzada continua sendo sempre do fornecedor que não implementou.
 |---|---|
 | Um cartão descreve uma mudança lógica e gera um commit. Tarefas pequenas da mesma natureza viram vários cartões no mesmo PR, não um cartão só. | `card-template.md` e `SKILL.md` |
 | Cada execução gera exatamente um commit. O resultado traz `commit: {message, files}`, e a ponte faz `git add` só dos arquivos listados. Se o trabalho pedir mais de um commit, a execução volta como `NEEDS_SPLIT` e o cartão é dividido. | `result.schema.json` e `delegate.mjs` |
-| Arquivo fora de "Arquivos permitidos" não entra no commit. A execução volta como `DONE_WITH_CONCERNS` com o arquivo listado. | `delegate.mjs` |
-| A Verificação do cartão roda sobre a árvore exata do commit: depois de commitar, a ponte confere num checkout limpo desse commit, sem sobras da execução. Sobra não commitada reprova a execução. | `delegate.mjs` |
-| No Claude, um hook nega `git add -A`, `git add .` e `git commit -a`, e confere a mensagem no formato Conventional Commits. | Hook `PreToolUse` global |
+| Arquivo fora de "Arquivos permitidos" não entra no commit: fica listado no resultado e guardado num stash da worktree. A execução volta como `DONE_WITH_CONCERNS` e não reprova por isso. | `delegate.mjs` |
+| A Verificação do cartão roda sobre a árvore exata do commit. Depois de commitar, a ponte guarda em stash o que ficou fora do commit e roda a Verificação na mesma worktree, que já tem as dependências instaladas. Se a Verificação falhar, a execução volta como `failed`, com o commit preservado na worktree. | `delegate.mjs` |
+| `NEEDS_SPLIT` não gera commit. O orquestrador divide o cartão e remove a worktree. | `delegate.mjs` e `SKILL.md` |
+| No Claude, um hook nega `git add -A`, `git add --all`, `git add -u`, `git add .`, `git commit -a` e `git commit -am`, e confere a mensagem no formato Conventional Commits. No Claude não há ponte: a garantia é esse hook mais o campo de atomicidade do parecer. | Hook `PreToolUse` global |
 | O merge preserva os commits: merge commit ou rebase, nunca squash. | Hook em `gh pr merge` |
 
 **Isolamento.** Uma worktree e uma branch por tarefa, para os dois fornecedores. No máximo duas implementações simultâneas de cada lado.
 
 **Testes.** O implementador faz TDD. O `test-engineer` entra só em tarefa com `Risco: alto`, para escrever o teste de aceitação antes da implementação.
 
-**Migração de banco.** Sempre em duas fases (expandir, depois contrair), em PRs separados, com a fase declarada no cartão. É o que torna o rollback possível.
+**Migração de banco.** Sempre em duas fases (expandir, depois contrair), em PRs separados, com a fase declarada no cartão. É o que torna o rollback possível. Quem executa é o `migration-engineer`, em toda tarefa que altera esquema de banco.
+
+**Infraestrutura.** Tarefa que mexe em pipeline, Dockerfile, Coolify ou Cloudflare vai para o `devops-engineer`.
 
 ### Fluxo 3: revisão, merge e pós-deploy
 
 | Passo | Quem | O que muda em relação a hoje |
 |---|---|---|
 | Revisão cruzada | `cross-reviewer` do outro fornecedor | O parecer ganha campos obrigatórios: o teste falha quando o código quebra, cada commit é atômico, nada fora do escopo. Revisa contra a spec, sem opinar sobre estilo. |
-| Segurança | `security-reviewer` | Além de uma vez por leva, entra em toda tarefa com `Risco: alto`. Exige saída de varredura de segredos e de dependências. |
+| Segurança | `security-reviewer` | Além de uma vez por leva, entra em toda tarefa com `Risco: alto`. Exige saída de varredura de segredos e de dependências. No último PR da leva, a label `no-automerge` continua segurando o merge até o parecer dele. |
 | Revisão final | `tech-lead` ou Argos | Sem mudança. |
-| Gate de merge | Hook `PreToolUse` em `gh pr merge` | Novo. Nega o merge se não houver revisão final aprovada registrada no PR, e nega squash. Substitui a proteção de branch que o plano Free não oferece. |
+| Gate de merge | Hook `PreToolUse` em `gh pr merge` | Novo. A revisão final aprovada passa a ser registrada no PR por um comentário de formato fixo: `final-review: APPROVE <revisor> <sha>`. O hook nega o merge se não houver esse comentário com o SHA igual ao último commit do PR, ou uma aprovação nativa do GitHub. Nega também squash e PR com a label `no-automerge`. Substitui a proteção de branch que o plano Free não oferece. Limite conhecido: não cobre merge por `gh api` nem push direto na `main`. |
 | Pós-deploy | `release-verifier` | Novo. Depois do merge, confere o health check e roda o smoke de um fluxo crítico. Registra o resultado na issue do Linear. Se falhar, abre o caminho de rollback. |
 | Registro | `docs-writer` | Novo. Atualiza changelog e documentação afetada, em commit próprio. |
 
-Em cada repositório de produto, o CI passa a conferir o formato dos commits, rodar os testes e varrer segredos. Ele não bloqueia o merge sozinho (plano Free), mas o hook de merge lê o resultado dele.
+Em cada repositório de produto, o CI passa a conferir o formato dos commits, rodar os testes e varrer segredos. Ele não bloqueia o merge sozinho (plano Free). A partir da onda 5, o hook de merge também lê o resultado dele; até lá, PR sem checks passa pelo gate só com a revisão registrada.
 
 ## 5. O time
 
@@ -169,6 +172,8 @@ Todo agente segue o mesmo molde, e um teste do `sync-codex` recusa agente fora d
 | "Subagente Claude implementando só quando o Codex estiver sem limite" | `CLAUDE.md`, seção Multimodelo | O Claude implementa por padrão a parte dele |
 | "Tarefas pequenas da mesma natureza vão num cartão só" | `SKILL.md` do delegate e memória de economia | Um cartão por mudança lógica; vários cartões no mesmo PR |
 | "Especialista próprio só quando um trabalho recorrente pedir" | `CLAUDE.md`, Time de agentes | Vale para o grupo sob demanda; o núcleo é fixo |
+| `security-reviewer` "uma vez por leva grande" | `CLAUDE.md`, Time de agentes, e `agents/security-reviewer.md` | Uma vez por leva e também em toda tarefa com `Risco: alto` |
+| "Conferir `gh auth status`, conta DevAlify, antes de qualquer push" | `CLAUDE.md`, Regras da casa, e `SKILL.md` do delegate | A conta é escolhida pelo dono do repositório, sem trocar a conta ativa |
 
 Continuam valendo sem mudança: sessões separadas de decisão e execução, teto de duas rodadas de revisão, Fable só por escalada, mockup aprovado antes de front, Linear como fila, nada pago sem aviso.
 
@@ -195,7 +200,7 @@ Autorizadas pelo Alify em 12/11/2026, com os ajustes de boas práticas da revis�
 
 1. **Teto semanal do Claude:** 70%, igual ao do Codex.
 2. **Quando o Fluxo 1 completo é obrigatório:** escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro, e também qualquer decisão difícil de reverter. Toda decisão desse tipo gera um ADR.
-3. **CI nos repositórios de produto:** sim, com os minutos gratuitos do GitHub Actions. Roda lint, testes e varredura de segredos no último commit do PR e confere a mensagem de todos os commits. O teste commit a commit fica na ponte: como cada execução gera um commit só e a Verificação roda na árvore exata dele, todo commit do PR chega verificado. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
+3. **CI nos repositórios de produto:** sim, com os minutos gratuitos do GitHub Actions. Roda lint, testes e varredura de segredos no último commit do PR e confere a mensagem de todos os commits. O teste commit a commit fica na ponte: como cada execução gera um commit só e a Verificação roda na árvore exata dele, todo commit de execução do Codex chega verificado. Commits do Claude, de correção e de documentação são conferidos pelo hook e pela revisão. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
 4. **Grupo sob demanda:** `pentester`, `ai-engineer`, `integration-engineer`, `mobile-engineer`, `performance-engineer` e `data-analyst`.
 5. **Conventional Commits como regra:** vira regra no `CLAUDE.md`. É conferida em dois lugares, porque o hook local pode ser pulado: no hook de commit e no CI.
 6. **Método de merge:** merge commit, com squash proibido. O merge commit guarda cada commit atômico e ainda marca a fronteira do PR, o que permite reverter o PR inteiro de uma vez.
