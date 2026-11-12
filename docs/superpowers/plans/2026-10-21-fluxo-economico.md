@@ -23,7 +23,7 @@
 
 - [x] Tasks 1 a 5 (código): subagente Sonnet `backend-engineer`, 75 testes. Desvios aceitos: `files` do schema como objetos no `summary`, teste do CLI `summary`, `usage [--claude]` na ajuda.
 - [x] Tasks 6 a 8 (texto): Codex Luna em 3 rodadas (a 1ª falhou por acentos corrompidos no PowerShell; a 2ª, pedida pela revisão cruzada, alinhou tech-lead e economia). Revisão cruzada Sonnet: fidelidade confirmada.
-- [ ] Task 9: revisão do Codex no branch inteiro, PR, tech-lead, merge, sync-codex e pull na VM. Pendências fora do código: issues do Linear da empresa (Argos com conta dedicada; "Uso semanal"), porque só o Linear pessoal está conectado.
+- [x] Task 9: PR #33 mergeado em 22/10/2026, com a revisão do Codex e do tech-lead. Não conferido neste repositório: se a VM deu pull e rodou o sync-codex depois do merge, e se as issues "Argos com conta dedicada" e "Uso semanal" foram criadas no Linear da empresa.
 
 ---
 
