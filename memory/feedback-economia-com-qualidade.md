@@ -10,7 +10,7 @@ Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explíci
 **O que fica (são as proteções que pegam erro real):**
 - TDD em toda lógica nova.
 - Revisão cruzada de cada entrega pelo outro fornecedor.
-- Revisão final do branch inteiro pelo fornecedor que não implementou (Argos em `feat/*`; `tech-lead` em `agent/*` e fora da org) antes do merge.
+- Revisão final do branch inteiro pelo fornecedor que não implementou (`tech-lead`, ou o revisor automático descrito no contexto local, quando houver) antes do merge.
 - Suíte completa e build antes do merge.
 
 **O que muda (era repetição):**

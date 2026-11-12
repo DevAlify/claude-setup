@@ -437,6 +437,26 @@ function realDeps(cwd, config) {
   };
 }
 
+// Base config ships with the setup; ~/.claude/context/config.json (local, not versioned) overrides it.
+export function loadConfig(read = (p) => readFileSync(p, "utf8"), home = homedir()) {
+  const base = JSON.parse(read(fileURLToPath(new URL("./guard.config.json", import.meta.url))));
+  let local = {};
+  let raw = null;
+  try {
+    raw = read(resolve(home, ".claude", "context", "config.json"));
+  } catch {}
+  if (raw !== null) {
+    try {
+      local = JSON.parse(raw) ?? {};
+    } catch (e) {
+      console.error(`[guard] ~/.claude/context/config.json inválido, ignorado: ${e.message}`);
+    }
+  }
+  const merged = { ...base, ...local };
+  if (!Array.isArray(merged.owners)) merged.owners = [];
+  return merged;
+}
+
 function main() {
   let input;
   try {
@@ -446,7 +466,7 @@ function main() {
     return;
   }
   try {
-    const config = JSON.parse(readFileSync(new URL("./guard.config.json", import.meta.url), "utf8"));
+    const config = loadConfig();
     const cwd = input.cwd || process.cwd();
     const r = decide({ tool: input.tool_name, command: input.tool_input?.command, cwd }, realDeps(cwd, config));
     if (r)

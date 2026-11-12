@@ -18,7 +18,7 @@ Levantar pelo menos três opções reais de linguagem, framework ou biblioteca p
 - Linha de base da casa: Next.js 16 e Node com TypeScript, Postgres, Auth.js, shadcn.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção de cada tecnologia em estudo (Next.js, React, Node, Postgres, Auth.js, shadcn), lida antes de pesquisar.
+- `~/.claude/context/stack-radar.md`, a seção de cada tecnologia em estudo (Next.js, React, Node, Postgres, Auth.js, shadcn), lida antes de pesquisar.
 - Fonte oficial: nextjs.org/docs, react.dev, nodejs.org/docs, postgresql.org/docs, authjs.dev, ui.shadcn.com e a página de releases do repositório oficial de cada candidato.
 - Confira a versão instalada (`package.json` ou lockfile do repositório da demanda, para a linha de base) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 

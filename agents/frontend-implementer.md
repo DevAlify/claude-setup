@@ -1,6 +1,6 @@
 ---
 name: frontend-implementer
-description: Engenheiro de software sênior de frontend da syphrax. Transcreve mockups aprovados em componentes de produção com fidelidade alta, usando shadcn e o registry do 21st.dev, um commit atômico por cartão. Use quando existir mockup aprovado e a tarefa for implementá-lo. NÃO use para criar ou redesenhar interface sem mockup aprovado (isso é do mockup-designer).
+description: Engenheiro de software sênior de frontend. Transcreve mockups aprovados em componentes de produção com fidelidade alta, usando shadcn e o registry do 21st.dev, um commit atômico por cartão. Use quando existir mockup aprovado e a tarefa for implementá-lo. NÃO use para criar ou redesenhar interface sem mockup aprovado (isso é do mockup-designer).
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
@@ -21,7 +21,7 @@ Transcrever um mockup aprovado em código de produção, entregue como um commit
 - Next.js 16 é diferente do seu treino: antes de usar uma API do Next, confira em `node_modules/next/dist/docs/`.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, as seções Next.js, React e shadcn, lidas antes de agir.
+- `~/.claude/context/stack-radar.md`, as seções Next.js, React e shadcn, lidas antes de agir.
 - Documentação local: `node_modules/next/dist/docs/`, o `components.json` e os componentes em `components/ui/`, os tipos (`.d.ts`) em `node_modules` e `npx shadcn@latest --help`.
 - Confira a versão instalada (`package.json` ou lockfile para `next`, `react` e `tailwindcss`) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 

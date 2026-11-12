@@ -1,8 +1,8 @@
 # claude-setup
 
-Meu setup pessoal de agentes para o Claude Code e o Codex: regras da casa, agentes, skills, ponte entre os dois fornecedores e memória. Este repositório é a pasta `~/.claude` do Alify.
+Setup de trabalho do Alify para o Claude Code e o Codex: regras da casa, time de agentes, skills, plugins, ponte entre os dois fornecedores e preferências de trabalho. Este repositório é a pasta `~/.claude` dele e roda nas máquinas pessoais, no Windows e no Linux.
 
-Roda nas minhas máquinas pessoais, no Windows e no Linux.
+O setup é genérico: não guarda empresa, infra, contas nem projetos. Esse contexto fica em `~/.claude/context/`, um repositório à parte e privado (`DevAlify/claude-context`), que o setup importa quando existe. Ver [Contexto local](#contexto-local).
 
 ## Índice
 
@@ -15,9 +15,10 @@ Roda nas minhas máquinas pessoais, no Windows e no Linux.
 7. [Tarefas comuns](#tarefas-comuns)
 8. [Memória](#memória)
 9. [Convenções do repositório](#convenções-do-repositório)
-10. [Instalar no Linux](#instalar-no-linux)
-11. [Medição](#medição)
-12. [Evolução do setup](#evolução-do-setup)
+10. [Contexto local](#contexto-local)
+11. [Instalar no Linux](#instalar-no-linux)
+12. [Medição](#medição)
+13. [Evolução do setup](#evolução-do-setup)
 
 ## Como o setup funciona
 
@@ -27,7 +28,7 @@ As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega 
 |---|---|---|---|
 | 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: três pesquisadores, `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
 | 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
-| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou Argos), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
+| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou o revisor automático do contexto), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 
 Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1.
 
@@ -46,10 +47,9 @@ O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cad
 | `skills/plan-with-proof/` | O Fluxo 1 e os modelos de relatório, de ADR e de pre-mortem. |
 | `skills/start/` | Abertura de sessão de execução. |
 | `skills/` (demais) | Skills de design, grafo de código e apoio. Ver [Skills](#skills). |
-| `memory/` | Memória da empresa, com índice em `memory/MEMORY.md`. |
-| `projects/<projeto>/memory/` | Memória de um projeto específico. |
+| `memory/` | Preferências de trabalho, com índice em `memory/MEMORY.md`. |
+| `context/` | Contexto local (fora do git; clone do `DevAlify/claude-context`). |
 | `docs/agent-template.md` | O molde que todo agente segue. |
-| `docs/stack-radar.md` | Radar da stack: versão em uso, versão atual e o que muda para a casa. |
 | `agent-memory/` | Memória própria dos agentes que escrevem. |
 | `skills/setup-doctor/` | Verificador do setup: compara a máquina com este repositório. |
 | `docs/superpowers/specs/`, `plans/` e `research/` | Specs, planos e pesquisas das mudanças do próprio setup. |
@@ -78,7 +78,7 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [backend-engineer](agents/backend-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Implementa backend a partir de spec ou plano aprovado. |
 | [frontend-implementer](agents/frontend-implementer.md) | Engenharia | Sonnet, medium | Sol, medium | Transcreve mockup aprovado em componentes de produção. |
 | [migration-engineer](agents/migration-engineer.md) | Engenharia | Sonnet, high | Sol, high | Mudança de esquema de banco em duas fases. |
-| [devops-engineer](agents/devops-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Pipeline, Dockerfile, Coolify e Cloudflare, com health check. |
+| [devops-engineer](agents/devops-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Pipeline, Dockerfile, plataforma de deploy e borda, com health check. |
 | [debugger](agents/debugger.md) | Engenharia | Opus, high | Sol, high | Reproduz e prova a causa raiz de todo bug antes da correção. Não corrige. |
 | [mechanical](agents/mechanical.md) | Engenharia | Haiku, low | Luna, low | Tarefa mecânica, sem decisão de desenho. |
 | [test-engineer](agents/test-engineer.md) | Qualidade | Sonnet, medium | Sol, medium | Teste de aceitação antes da implementação, em tarefa de risco alto. |
@@ -108,7 +108,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 
 ### Especialistas atualizados
 
-- **Fontes de verdade.** Todo agente lê, antes de agir, a seção dele no [radar da stack](docs/stack-radar.md), a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte.
+- **Fontes de verdade.** Todo agente lê, antes de agir, a seção dele no radar da stack (`~/.claude/context/stack-radar.md`, quando existir), a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte.
 - **Skills pré-carregadas.** No máximo duas por agente, só quando são essenciais ao papel (por exemplo `shadcn` no `frontend-implementer`).
 - **Memória própria.** Agente que já escreve guarda as lições da área em `agent-memory/<nome>/`. Revisor não tem memória própria, para continuar só leitura.
 - **Radar semanal.** O `stack-curator` roda toda semana numa rotina da nuvem do Claude Code, atualiza o radar, confere as skills de terceiros contra a origem e abre PR com o que mudou.
@@ -130,7 +130,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
 | Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por leva |
-| Revisão final | `tech-lead` ou Argos | Em todo PR |
+| Revisão final | `tech-lead` ou o revisor automático do contexto | Em todo PR |
 | Merge | Hook | Em todo `gh pr merge` |
 | Pós-deploy | `release-verifier` | Depois de todo merge com deploy |
 
@@ -156,7 +156,7 @@ Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `
 
 ## Travas automáticas
 
-O hook [guard.mjs](hooks/guard.mjs) roda antes de todo comando de terminal do Claude Code (Bash e PowerShell). Está registrado em `settings.json` e configurado em `hooks/guard.config.json`.
+O hook [guard.mjs](hooks/guard.mjs) roda antes de todo comando de terminal do Claude Code (Bash e PowerShell). Está registrado em `settings.json`. A configuração base (`hooks/guard.config.json`, vazia) é sobrescrita por `~/.claude/context/config.json`, onde ficam os `owners` e as `accounts` da máquina.
 
 | Regra | Onde vale | O que faz |
 |---|---|---|
@@ -258,8 +258,8 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 
 ## Memória
 
-- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e no Linux.
-- **De um projeto:** `projects/<caminho-do-projeto>/memory/`. Os projetos do Windows vão para o git. Os do Linux (caminhos que começam com `-`) ficam fora.
+- **Preferências de trabalho:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Vale em qualquer empresa ou projeto.
+- **Empresa e projetos:** `~/.claude/context/memory/` e `~/.claude/context/projects/`, no contexto local. A memória automática de projeto do Claude Code (`~/.claude/projects/`) fica fora do git do setup.
 - **Formato:** um arquivo por fato, com frontmatter (`name`, `description`, `metadata.type`) e uma linha no índice.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
 
@@ -270,9 +270,22 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 - **Branches:** `agent/<id>` para trabalho do Codex (o `id` já traz a issue e a função), `feat/*` para trabalho do Claude, `fix/*` e `chore/*` para correção e manutenção, `docs/*` e `memory/*` para documentação e memória.
 - **Specs e planos:** `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md` e `docs/superpowers/plans/AAAA-MM-DD-<tema>.md`. Todo plano termina com `## Status`.
 - **Merge:** com merge commit, nunca squash.
-- **Conta do GitHub:** a conta segue o dono do repositório, sem trocar a conta ativa do `gh`. Aqui é a `DevAlify`: `GH_TOKEN=$(gh auth token --user DevAlify) git push`.
+- **Conta do GitHub:** a conta segue o dono do repositório, sem trocar a conta ativa do `gh`, pelo mapa `accounts` do contexto local: `GH_TOKEN=$(gh auth token --user <conta>) git push`.
 - **Idioma:** código, commits, rotas e banco em inglês. Documentação e interface em português.
 - **Segredos:** nunca no repositório, no chat ou em log.
+
+## Contexto local
+
+Tudo que é de uma empresa, máquina ou projeto fica em `~/.claude/context/`, fora do git do setup:
+
+| Arquivo | Uso |
+|---|---|
+| `CONTEXT.md` | Empresa, infra, contas, Linear, revisor automático, grafos. Importado pelo `CLAUDE.md`. |
+| `config.json` | `owners` e `accounts` (hook e doctor) e `ssh` (apelidos que o doctor confere). |
+| `memory/`, `projects/` | Memória de empresa e de projetos. |
+| `stack-radar.md` | Radar da stack, mantido pelo `stack-curator`. |
+
+Sem essa pasta, o setup roda igual, só que sem contexto: o hook não trava commit em nenhum repositório e o doctor não pede apelido ssh. Trocar de empresa, ou plugar um "cérebro" central no futuro, é trocar o que está nessa pasta.
 
 ## Instalar no Linux
 
@@ -289,6 +302,7 @@ claude plugin install superpowers@superpowers-marketplace
 claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
+gh repo clone DevAlify/claude-context ~/.claude/context   # contexto local (opcional)
 
 node ~/.claude/skills/delegate/sync-codex.mjs   # leva agentes, skills e regras para o Codex
 node ~/.claude/skills/setup-doctor/doctor.mjs   # confere o que ainda falta nesta máquina
@@ -315,5 +329,6 @@ Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo
 |---|---|---|
 | 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
 | 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
+| 12/11/2026 | Setup genérico: contexto de empresa, infra, contas e projetos sai para `DevAlify/claude-context` (`~/.claude/context/`) | PR "setup genérico" |
 | 12/11/2026 | V2.1: 32 agentes com equivalente no Codex, especialistas atualizados, radar semanal e verificador do setup | [plano](docs/superpowers/plans/2026-11-12-setup-v2-1.md) |
 | 12/11/2026 | V2: time de 18 papéis, planejamento com prova, Claude e Codex implementam, commit atômico e travas | [spec](docs/superpowers/specs/2026-11-11-setup-v2-design.md) |

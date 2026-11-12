@@ -13,8 +13,4 @@
 *.bak
 !/memory/
 !/agent-memory/
-!/projects/
-/projects/*/*
-!/projects/*/memory/
-# Projetos do Linux (caminhos começam com "-") não vão para o git.
-/projects/-*/
+# Memória de projeto e contexto local (~/.claude/context) ficam fora: vão no DevAlify/claude-context.

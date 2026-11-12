@@ -5,7 +5,7 @@ description: Turn any public URL into a production-grade 9-section design.md spe
 
 # getdesign
 
-> Local version 2.0 (Umbra): complete responsive coverage (min-width, max-width, ranges, and container queries). Original: github.com/mohtashammurshid/getdesign.
+> Local version 2.0: complete responsive coverage (min-width, max-width, ranges, and container queries). Original: github.com/mohtashammurshid/getdesign.
 
 Generate a grounded, production-grade `design.md` for any public URL using the coding agent's own tools. This skill is the portable twin of the hosted [getdesign.app](https://getdesign.app) agent — same 9-section output, no sandbox required.
 

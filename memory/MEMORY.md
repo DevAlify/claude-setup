@@ -1,23 +1,12 @@
-# Memória da empresa (arquivos em ~/.claude/memory/)
-- [Contas do GitHub](github-account-devalify.md) — duas contas no gh (DevAlify e fde1-clinic); repositório da casa usa o token da DevAlify por comando, sem trocar a conta ativa.
-- [Empresa Umbra](umbra-empresa.md) — syphrax, minúsculo (06/10: novo nome da fusão Sypher Way & Umbra Ltda.); (CNPJ 69.341.042/0001-92, 3 sócios-adm); marca única syphrax desde 07/10 (Umbra e SypherWay aposentadas; só tecnologia, sem marketing); MEI antigo; sem revisor jurídico.
-- [Escala internacional de produto](umbra-escala-internacional.md) — vender software fora do BR afeta backend e dados, não o site.
+# Preferências de trabalho (arquivos em ~/.claude/memory/)
 - [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
-- [Infra Umbra](umbra-infra.md) — estado atual: Hostinger KVM 4 + Coolify self-hosted + Cloudflare Tunnel, apps, borda, e-mail, domínios, monitor, backoffice.
-- [Mapa de segredos e scripts](umbra-infra-segredos.md) — onde fica cada token e script no PC e na VPS (só caminhos, nunca valores).
-- [Site da Sypher Way](sypherway-site.md) — repo syphraax/sypherway-web (Documents/GitHub/sypherway-web); pt/en/es, WhatsApp+form; tokens do eclipse; LGPD antes do pixel.
-- [Linear: workspace certo](linear-workspace-certo.md) — empresa = syphrax (antigo umbraa, times Umbraa e Sypher); Umbra = pessoal (Solvos e Syndra, via linear-umbra); hyperionint é o errado.
-- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível nos sites: mostrar a ideia/antes-depois e esperar o ok; tela nova passa por revisão de UX antes do ok.
-- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude é o repo pessoal DevAlify/claude-setup; mudou regra/skill/memória → push e avisar para dar pull nas outras máquinas.
+- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível: mostrar a ideia/antes-depois e esperar o ok; tela nova passa por revisão de UX antes do ok.
+- [Sync do ~/.claude](claude-config-sync.md) — ~/.claude = DevAlify/claude-setup (genérico); ~/.claude/context = DevAlify/claude-context (local); mudou algo → PR no repo certo e avisar pull.
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
-- [Auth padrão: Auth.js](feedback-auth-padrao.md) — Auth.js estável é o padrão; backoffice é exceção (login próprio com jose).
-- [Design system, brand kit e arquitetura](umbra-design-arquitetura.md) — repos su-design-system, su-brandkit e architecture-design; atualizar a arquitetura sempre com os 2 artefatos.
-- [Docs, devops e armazenamento](backoffice-docs-devops-storage.md) — docs = área do backoffice (docs.umbraa.dev); devops vira seção; arquivos na VPS; backup VPS+Drive, sem R2.
 - [Front com bibliotecas de componentes](feedback-front-bibliotecas-componentes.md) — shadcn + 21st.dev em todo front; Magic MCP é pago.
 - [Codex: modelos e créditos](codex-modelos-e-creditos.md) — Astra≈Fable, Sol carro-chefe, Luna ~20x mais barato; local e nuvem no mesmo pote → Codex local.
 - [Fonte oficial primeiro](feedback-fonte-oficial-primeiro.md) — preço/limite: doc oficial antes, terceiros depois.
-- [Linear sempre atualizado](feedback-linear-manter-atualizado.md) — Linear é a fila dos agentes; Claude mantém em dia.
 - [Executar plano por subagentes](feedback-execucao-por-subagentes.md) — sempre subagent-driven + revisor; não perguntar inline.
 - [Matar processo só por PID](feedback-matar-processo-por-pid.md) — nunca taskkill /IM node.exe; um agente já derrubou todos os Node (MCP, Codex).
 - [Sem vault, grafos por projeto](sem-vault-grafos-por-projeto.md) — não usar o vault Obsidian; conhecimento vem do graphify de cada projeto
@@ -25,8 +14,6 @@
 - [Resposta objetiva no fim](feedback-resposta-objetiva.md) — toda resposta ao Alify termina com "Resposta objetiva:" (1 a 3 frases: o que foi feito, estado, próximo passo).
 - [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — A + C (05/10/2026), teto por função; plano B sem Opus e mockup em wait (21/10); revisão sempre liberada, merge espera aprovação.
 - [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (rodadas de plano, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre.
-- [Organização GitHub syphraax](github-org-syphraax.md) — repos da empresa na org (free: sem proteção de branch em privado); chaves de deploy precisam estar ligadas na org.
-- [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão 2 rodadas; Argos final de feat/*; security-reviewer por leva; usage --claude semanal.
-- [Avisos no WhatsApp](claude-avisos-whatsapp.md) — grupo "Claude - Avisos" via WAHA da VPS; script Carreira/Ferramentas/avisar.py.
-- [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
+- [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão 2 rodadas; revisão final pelo tech-lead ou revisor automático do contexto; security-reviewer por leva; usage --claude semanal.
+- [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade, contexto local e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
 - [Agentes: time completo](feedback-agentes-time-completo.md) — toda proposta de agente com modelo do Claude e equivalente do Codex; especialistas atualizados pela fonte, não pela memória do modelo.

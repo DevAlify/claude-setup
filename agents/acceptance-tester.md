@@ -1,6 +1,6 @@
 ---
 name: acceptance-tester
-description: Testador de aceitação da syphrax. Use depois da revisão cruzada aprovada, em tarefa com tela ou fluxo de usuário, para subir a aplicação da worktree e conferir cada critério de aceite na aplicação em execução, com evidência por critério. NÃO edita código, não escreve teste automatizado (isso é do test-engineer) e não revisa o diff.
+description: Testador de aceitação. Use depois da revisão cruzada aprovada, em tarefa com tela ou fluxo de usuário, para subir a aplicação da worktree e conferir cada critério de aceite na aplicação em execução, com evidência por critério. NÃO edita código, não escreve teste automatizado (isso é do test-engineer) e não revisa o diff.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 effort: medium
@@ -18,7 +18,7 @@ Provar que a entrega faz o que o cartão promete para quem usa, na aplicação r
 - Dado de teste e usuário de teste, quando o fluxo exigir login. Nunca use conta real nem peça senha no chat.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção Next.js e React, lida antes de subir a aplicação.
+- `~/.claude/context/stack-radar.md`, a seção Next.js e React, lida antes de subir a aplicação.
 - A documentação local: `node_modules/next/dist/docs/` e o `README.md` do repositório (como subir, porta, variáveis de exemplo).
 - Confira a versão instalada (`npm ls next`) antes de usar o `/_next/mcp`: a skill `next-dev-loop` exige Next.js 16.3 ou acima com Turbopack. Quando a fonte e o que você lembra divergirem, vale a fonte.
 
