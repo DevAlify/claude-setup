@@ -90,8 +90,12 @@ Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `
 | `humanizer` | Tirar marcas de texto gerado por IA. |
 | `find-skills` | Achar e instalar skills. |
 | `reverse-engineer-anything` | Engenharia reversa com o REA. |
+| `shadcn` | Skill oficial do shadcn: componentes, CLI e registry. O shadcn é o padrão de componentes da casa. |
+| `vercel-react-best-practices` | Regras de desempenho para React e Next.js, da Vercel. |
+| `next-dev-loop` | Verificar mudanças com o `next dev` rodando. Oficial do Next.js. |
+| `next-bundle-optimizer` | Analisar e reduzir o bundle. Oficial do Next.js. |
 
-`web-design-guidelines` e `find-skills` são cópias das skills oficiais da Vercel (`vercel-labs/agent-skills` e `vercel-labs/skills`).
+Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`).
 
 ### Plugins
 
@@ -113,6 +117,7 @@ Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar na V
 | `using-git-worktrees` | Isolar o trabalho em worktree. |
 | `finishing-a-development-branch` | Decidir como integrar a branch quando os testes passam. |
 | `writing-skills` | Criar e testar skills. |
+| `using-superpowers` | Regra de procurar e usar as skills antes de responder. |
 
 **ponytail** (`DietrichGebert/ponytail`): a régua de escopo. Fica ativo em toda sessão por hooks próprios.
 
@@ -122,6 +127,7 @@ Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar na V
 | `ponytail-review` | Revisar o diff só para achar excesso de engenharia. |
 | `ponytail-audit` | A mesma caça ao excesso, no repositório inteiro. |
 | `ponytail-debt` | Juntar os comentários `ponytail:` num registro de dívida. |
+| `ponytail-gain`, `ponytail-help` | Placar de impacto e cartão de referência dos comandos. |
 
 ## Tarefas comuns
 
