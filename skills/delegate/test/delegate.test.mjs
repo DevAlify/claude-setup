@@ -199,20 +199,68 @@ test('finish commits only allowed paths including staged renames and deletions',
   writeFileSync(join(first.worktree, 'outside.txt'), 'outside staged');
   worktreeGit(first, 'add', 'outside.txt');
   writeFileSync(join(first.worktree, 'extra file.txt'), 'untracked');
+  for (const folder of ['src', 'other']) {
+    mkdirSync(join(first.worktree, folder, 'ação'), { recursive: true });
+    writeFileSync(join(first.worktree, folder, 'ação', 'novo arquivo.txt'), folder);
+  }
   const messagePath = join(base, 'msg.md');
   writeFileSync(messagePath, 'finish scoped change');
   const meta = await resumeTask({ id: first.id, messagePath });
   assert.equal(meta.status, 'DONE_WITH_CONCERNS');
   assert.equal(meta.stashed, true);
-  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'outside.txt']);
-  assert.deepEqual(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD').split('\n'),
-    ['src/delete.txt', 'src/new name.txt', 'src/old name.txt']);
+  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'other/ação/novo arquivo.txt', 'outside.txt']);
+  assert.deepEqual(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-z', '-r', 'HEAD').split('\0').filter(Boolean),
+    ['src/ação/novo arquivo.txt', 'src/delete.txt', 'src/new name.txt', 'src/old name.txt']);
+  assert.equal(worktreeGit(meta, 'show', 'HEAD:src/ação/novo arquivo.txt'), 'src');
+  assert.equal(existsSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt')), false);
   assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
   assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'original');
   worktreeGit(meta, 'stash', 'apply');
   assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'outside staged');
   assert.equal(readFileSync(join(meta.worktree, 'extra file.txt'), 'utf8'), 'untracked');
+  assert.equal(readFileSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt'), 'utf8'), 'other');
 });
+
+test('resume clears stashed metadata when no new files are stashed', async () => {
+  const { base, card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  const first = await runTask({ cardPath: card });
+  assert.equal(first.stashed, true);
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const unchanged = await resumeTask({ id: first.id, messagePath });
+  assert.equal(unchanged.stashed, undefined);
+  assert.ok(!bridge.summarize(unchanged, null).some(line => line.startsWith('stashed:')));
+  const savedCard = join(process.env.AGENT_RUNS_DIR, first.id, 'card.md');
+  writeFileSync(savedCard, readFileSync(card, 'utf8').replace('src/**', 'fake-change.txt'));
+  delete process.env.FAKE_CODEX_NO_CHANGE;
+  const allowed = await resumeTask({ id: first.id, messagePath });
+  assert.equal(allowed.status, 'DONE');
+  assert.equal(allowed.stashed, undefined);
+  assert.deepEqual(allowed.outOfScope, []);
+  assert.ok(!bridge.summarize(allowed, null).some(line => line.startsWith('stashed:')));
+});
+
+for (const source of ['card', 'resume']) {
+  test(`finish rejects an empty verification command from ${source} after committing`, async () => {
+    const { base, card } = sandbox();
+    process.env.FAKE_CODEX_NO_CHANGE = '1';
+    const first = await runTask({ cardPath: card });
+    const messagePath = join(base, 'msg.md');
+    if (source === 'card') {
+      const savedCard = join(process.env.AGENT_RUNS_DIR, first.id, 'card.md');
+      writeFileSync(savedCard, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação:   '));
+    }
+    writeFileSync(messagePath, source === 'resume' ? 'Verificação:   \n' : 'finish');
+    delete process.env.FAKE_CODEX_NO_CHANGE;
+    const meta = await resumeTask({ id: first.id, messagePath });
+    assert.equal(meta.status, 'failed');
+    assert.equal(meta.verifyError, 'empty verification command');
+    assert.equal(worktreeGit(meta, 'rev-parse', '--short', 'HEAD'), meta.commit);
+    assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
+  });
+}
 
 test('finish verifies after committing and uses the resume verification override', async () => {
   const { card } = sandbox();
@@ -303,6 +351,13 @@ test('summary exposes verification errors and stashed paths', () => {
   const lines = bridge.summarize({ id: 'x', status: 'failed', verifyError: 'verification failed', stashed: true, outOfScope: ['extra.txt'] }, null);
   assert.ok(lines.includes('verifyError: verification failed'));
   assert.ok(lines.includes('stashed: extra.txt'));
+});
+
+test('summary omits stashed line when outOfScope is empty or absent', () => {
+  for (const outOfScope of [[], undefined]) {
+    const lines = bridge.summarize({ id: 'x', status: 'DONE', stashed: true, outOfScope }, null);
+    assert.ok(!lines.some(line => line.startsWith('stashed:')));
+  }
 });
 
 test('runTask skips npm ci when DELEGATE_SKIP_INSTALL=1', async () => {

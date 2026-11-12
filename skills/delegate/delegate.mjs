@@ -240,6 +240,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
   if (kind === 'capacity') meta.failReason = 'capacity';
   delete meta.verifyError;
+  delete meta.stashed;
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     let committed = false;
     try {
@@ -282,6 +283,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     if (committed && process.env.DELEGATE_SKIP_VERIFY !== '1') {
       const command = meta.verification ?? cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Verificação');
       try {
+        if (!command.trim()) throw new Error('empty verification command');
         execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
       } catch (error) {
         meta.status = 'failed';
@@ -415,7 +417,7 @@ export function summarize(meta, result) {
   if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
   for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
   if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
-  if (meta.stashed) lines.push(clip(`stashed: ${meta.outOfScope.join(', ')}`));
+  if (meta.stashed && meta.outOfScope?.length) lines.push(clip(`stashed: ${meta.outOfScope.join(', ')}`));
   if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
   if (result?.verification?.command) lines.push(clip(`verification: ${result.verification.command} → ${String(result.verification.output ?? '').split(/\r?\n/)[0]}`));
   if (result?.risks && !/^none$/i.test(result.risks)) lines.push(clip(`risks: ${result.risks}`));
