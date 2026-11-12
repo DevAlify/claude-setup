@@ -1,8 +1,8 @@
 # claude-setup
 
-Setup de agentes da syphrax para o Claude Code e o Codex: regras da casa, agentes, skills, ponte entre os dois fornecedores e memória da empresa. Este repositório é a pasta `~/.claude` do Alify.
+Meu setup pessoal de agentes para o Claude Code e o Codex: regras da casa, agentes, skills, ponte entre os dois fornecedores e memória. Este repositório é a pasta `~/.claude` do Alify.
 
-A máquina principal é o Windows. A VM só faz pull.
+Roda nas minhas máquinas pessoais, no Windows e no Linux.
 
 ## Índice
 
@@ -15,7 +15,7 @@ A máquina principal é o Windows. A VM só faz pull.
 7. [Tarefas comuns](#tarefas-comuns)
 8. [Memória](#memória)
 9. [Convenções do repositório](#convenções-do-repositório)
-10. [Instalar na VM](#instalar-na-vm-linux)
+10. [Instalar no Linux](#instalar-no-linux)
 11. [Medição](#medição)
 12. [Evolução do setup](#evolução-do-setup)
 
@@ -192,7 +192,7 @@ Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada 
 
 ### Plugins
 
-Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar na VM](#instalar-na-vm-linux)) e ativados em `settings.json`. Eles fornecem o processo e a régua de escopo que o `CLAUDE.md` manda seguir.
+Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar no Linux](#instalar-no-linux)) e ativados em `settings.json`. Eles fornecem o processo e a régua de escopo que o `CLAUDE.md` manda seguir.
 
 **superpowers** (`obra/superpowers-marketplace`): o processo de trabalho.
 
@@ -230,7 +230,7 @@ Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar na V
 2. Se o agente for executar no Codex, aponte uma função do `roles.json` para ele (campo `agent`). No Codex, o modelo e o esforço vêm da função, não do agente.
 3. Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele valida o molde, confere que as skills citadas no `roles.json` existem no Codex e remove agente gerado que ficou órfão.
 4. Abra branch e PR neste repositório, com revisão cruzada e revisão final do `tech-lead`.
-5. Depois do merge, dê pull na VM e rode o `sync-codex.mjs` lá.
+5. Depois do merge, dê pull nas outras máquinas e rode o `sync-codex.mjs` nelas.
 
 ### Alterar uma regra da casa
 
@@ -258,8 +258,8 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 
 ## Memória
 
-- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e na VM.
-- **De um projeto:** `projects/<caminho-do-projeto>/memory/`. Os projetos do Windows vão para o git. Os da VM (caminhos que começam com `-`) ficam fora.
+- **Da empresa:** `memory/`, com o índice `memory/MEMORY.md` importado pelo `CLAUDE.md`. Carrega em qualquer repositório, no Windows e no Linux.
+- **De um projeto:** `projects/<caminho-do-projeto>/memory/`. Os projetos do Windows vão para o git. Os do Linux (caminhos que começam com `-`) ficam fora.
 - **Formato:** um arquivo por fato, com frontmatter (`name`, `description`, `metadata.type`) e uma linha no índice.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
 
@@ -274,7 +274,7 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 - **Idioma:** código, commits, rotas e banco em inglês. Documentação e interface em português.
 - **Segredos:** nunca no repositório, no chat ou em log.
 
-## Instalar na VM (Linux)
+## Instalar no Linux
 
 ```bash
 cd ~/.claude
@@ -300,8 +300,6 @@ Para atualizar:
 cd ~/.claude && git pull
 node ~/.claude/skills/delegate/sync-codex.mjs   # se o pull mudou agente, skill, CLAUDE.md ou o índice da memória
 ```
-
-A VM nunca faz commit nem push neste repositório, só pull.
 
 ## Medição
 

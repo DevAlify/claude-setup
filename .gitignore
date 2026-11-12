@@ -16,5 +16,5 @@
 !/projects/
 /projects/*/*
 !/projects/*/memory/
-# Projetos da VM (caminhos Linux começam com "-") não vão para o git.
+# Projetos do Linux (caminhos começam com "-") não vão para o git.
 /projects/-*/

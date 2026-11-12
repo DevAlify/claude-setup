@@ -57,7 +57,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função no Codex: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`, que **nunca cai em Opus**: mockup vai para Sol medium e depois `wait` (fila até o reinício semanal); `rate_limited` vai direto para o plano B, sem redespacho. Revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada. O teto do Claude é em tokens e fica desligado até a medição de linha de base definir o número.
 - Depois do merge, o `release-verifier` confere o health check e roda o smoke de um fluxo crítico, e registra o resultado na issue do Linear.
 - **Gates com gatilho** (cada um só roda quando a condição existe): `requirements-analyst` antes da spec, em toda demanda que não seja ajuste pequeno (critério de aceite sem número ou verificação não passa); `debugger` em todo bug, antes do cartão de correção (sem causa raiz reproduzida não há correção); `acceptance-tester` depois da revisão cruzada, em tarefa com tela ou fluxo de usuário (cada critério conferido na aplicação rodando); `ux-reviewer` em todo PR com mudança visível; `dependency-auditor` quando o PR altera `package.json` ou o lockfile.
-- Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes, skills, regras ou o índice da memória.
+- Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. Cada máquina roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes, skills, regras ou o índice da memória.
 
 ## Engenharia
 - **Commit atômico.** Um commit contém uma mudança lógica completa, com o teste dela, e só ela. Um cartão descreve uma mudança lógica e gera um commit; tarefas pequenas viram vários cartões no mesmo PR. `git add` é feito pelo nome do arquivo: `git add -A`, `git add .` e `git commit -a` não são usados. Trabalho que pede mais de um commit volta como `NEEDS_SPLIT`.
@@ -88,7 +88,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 ## Memória
 - Fato ou regra que vale para a empresa toda (pessoas, infra, contas, decisões, feedback de como trabalhar) vai em `~/.claude/memory/`, com uma linha no índice abaixo. Só o que é exclusivo de um projeto fica na memória daquele projeto.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
-- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull na VM.
+- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull nas outras máquinas.
 - **Conta ou máquina nova:** rode `node ~/.claude/skills/setup-doctor/doctor.mjs` (skill `setup-doctor`) e instale o que faltar até o setup ficar igual ao repositório. Conectores do claude.ai e rotinas da nuvem são por conta e precisam ser conferidos à mão.
 
 @~/.claude/memory/MEMORY.md
