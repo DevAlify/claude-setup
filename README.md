@@ -95,7 +95,7 @@ Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `
 | `next-dev-loop` | Verificar mudanças com o `next dev` rodando. Oficial do Next.js. |
 | `next-bundle-optimizer` | Analisar e reduzir o bundle. Oficial do Next.js. |
 
-Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`).
+Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`).
 
 ### Plugins
 
