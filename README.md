@@ -39,8 +39,8 @@ O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cad
 |---|---|
 | `CLAUDE.md` | Regras da casa. Vale em todos os repositórios. |
 | `settings.json` | Permissões, modelo padrão, plugins, hooks e regras do modo automático. |
-| `agents/` | Os 18 agentes do núcleo, um arquivo por agente. |
-| `agents/on-demand/` | Os seis agentes que só entram quando a demanda pede. |
+| `agents/` | Os 24 agentes do núcleo, um arquivo por agente. |
+| `agents/on-demand/` | Os oito agentes que só entram quando a demanda pede. |
 | `hooks/` | `guard.mjs`, o hook de travas, com a configuração e os testes. |
 | `skills/delegate/` | Ponte para o Codex: `SKILL.md`, `roles.json`, `delegate.mjs`, `sync-codex.mjs`, esquemas e testes. |
 | `skills/plan-with-proof/` | O Fluxo 1 e os modelos de relatório, de ADR e de pre-mortem. |
@@ -49,42 +49,90 @@ O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cad
 | `memory/` | Memória da empresa, com índice em `memory/MEMORY.md`. |
 | `projects/<projeto>/memory/` | Memória de um projeto específico. |
 | `docs/agent-template.md` | O molde que todo agente segue. |
+| `docs/stack-radar.md` | Radar da stack: versão em uso, versão atual e o que muda para a casa. |
+| `agent-memory/` | Memória própria dos agentes que escrevem. |
+| `skills/setup-doctor/` | Verificador do setup: compara a máquina com este repositório. |
 | `docs/superpowers/specs/`, `plans/` e `research/` | Specs, planos e pesquisas das mudanças do próprio setup. |
 
 O `.gitignore` é uma lista de permissão: só o que está na tabela vai para o git. Credenciais, sessões e caches ficam fora.
 
 ## Agentes
 
-Todo agente segue o [molde](docs/agent-template.md): frontmatter com `name`, `description`, `tools`, `model`, `effort` e `maxTurns`, e o corpo com Missão, Entradas, Processo, Barra de qualidade, Saída, Limites e Retorno. O `sync-codex.mjs` recusa agente fora do molde.
+São 32 agentes: 24 no núcleo e 8 sob demanda. Todo agente segue o [molde](docs/agent-template.md): frontmatter com `name`, `description`, `tools`, `model`, `effort` e `maxTurns` (e, quando cabe, `skills` e `memory`), e o corpo com Missão, Entradas, Processo, Barra de qualidade, Saída, Limites e Retorno. O `sync-codex.mjs` recusa agente fora do molde.
+
+Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; Astra, como o Fable, só por escalada e no mockup. Onde aparece "só Claude", o papel precisa de algo que a área isolada do Codex não tem.
 
 ### Núcleo
 
-| Agente | Fluxo | Modelo e esforço | Papel |
-|---|---|---|---|
-| [stack-researcher](agents/stack-researcher.md) | 1 | Opus, high | Pesquisa linguagens, frameworks e bibliotecas, com fonte por afirmação. |
-| [infra-researcher](agents/infra-researcher.md) | 1 | Opus, high | Pesquisa infraestrutura, provedores, limites e preço, e faz a conta de capacidade. |
-| [risk-researcher](agents/risk-researcher.md) | 1 | Sonnet, high | Segurança, LGPD, dependência de fornecedor e custo de saída. |
-| [architect](agents/architect.md) | 1 | Opus, high | Decide em ADR com pelo menos três alternativas e faz o pre-mortem. |
-| [verifier](agents/verifier.md) | 1 | Sonnet, high | Abre cada fonte, refaz cada conta e tenta refutar a decisão. |
-| [planner](agents/planner.md) | 1 | Opus, medium | Fatia a spec aprovada em cartões atômicos. |
-| [mockup-designer](agents/mockup-designer.md) | 2 | Codex Astra, high | Mockup para aprovação antes de qualquer mudança visível. |
-| [backend-engineer](agents/backend-engineer.md) | 2 | Sonnet ou Codex Sol, medium | Implementa backend a partir de spec ou plano aprovado. |
-| [frontend-implementer](agents/frontend-implementer.md) | 2 | Sonnet ou Codex Sol, medium | Transcreve mockup aprovado em componentes de produção. |
-| [migration-engineer](agents/migration-engineer.md) | 2 | Sonnet, high | Mudança de esquema de banco em duas fases. |
-| [test-engineer](agents/test-engineer.md) | 2 | Sonnet, medium | Teste de aceitação antes da implementação, em tarefa de risco alto. |
-| [devops-engineer](agents/devops-engineer.md) | 2 | Sonnet, medium | Pipeline, Dockerfile, Coolify e Cloudflare, com health check. |
-| [mechanical](agents/mechanical.md) | 2 | Haiku ou Codex Luna, low | Tarefa mecânica, sem decisão de desenho. |
-| [cross-reviewer](agents/cross-reviewer.md) | 3 | Sonnet ou Codex Sol | Revisão cruzada entre fornecedores. Não edita. |
-| [security-reviewer](agents/security-reviewer.md) | 3 | Sonnet, high | Segurança por leva e em toda tarefa de risco alto. Não edita. |
-| [tech-lead](agents/tech-lead.md) | 3 | Opus, medium | Revisão final de PR `agent/*` e de repositório fora da organização. |
-| [release-verifier](agents/release-verifier.md) | 3 | Haiku, low | Health check e smoke depois do merge. |
-| [docs-writer](agents/docs-writer.md) | 3 | Haiku, low | Changelog e documentação, em commit próprio. |
+| Agente | Área | Claude | Codex | Papel |
+|---|---|---|---|---|
+| [requirements-analyst](agents/requirements-analyst.md) | Produto | Opus, medium | Sol, high | Transforma o pedido em brief com critérios de aceite verificáveis. |
+| [stack-researcher](agents/stack-researcher.md) | Pesquisa | Opus, high | só Claude (internet) | Pesquisa linguagens, frameworks e bibliotecas, com fonte por afirmação. |
+| [infra-researcher](agents/infra-researcher.md) | Pesquisa | Opus, high | só Claude (internet) | Pesquisa infraestrutura, provedores, limites e preço, e faz a conta de capacidade. |
+| [risk-researcher](agents/risk-researcher.md) | Pesquisa | Sonnet, high | só Claude (internet) | Segurança, LGPD, dependência de fornecedor e custo de saída. |
+| [architect](agents/architect.md) | Arquitetura | Opus, high (Fable por escalada) | Sol, high (Astra por escalada) | Decide em ADR com pelo menos três alternativas e faz o pre-mortem. |
+| [verifier](agents/verifier.md) | Arquitetura | Sonnet, high | só Claude (internet) | Abre cada fonte, refaz cada conta e tenta refutar a decisão. |
+| [planner](agents/planner.md) | Arquitetura | Opus, medium | Sol, high | Fatia a spec aprovada em cartões atômicos. |
+| [mockup-designer](agents/mockup-designer.md) | Design | Opus, medium | Astra, high | Mockup para aprovação antes de qualquer mudança visível. |
+| [ux-reviewer](agents/ux-reviewer.md) | Design | Sonnet, medium | só Claude (navegador) | Fidelidade ao mockup, estados, teclado, contraste e larguras, em todo PR com mudança visível. |
+| [backend-engineer](agents/backend-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Implementa backend a partir de spec ou plano aprovado. |
+| [frontend-implementer](agents/frontend-implementer.md) | Engenharia | Sonnet, medium | Sol, medium | Transcreve mockup aprovado em componentes de produção. |
+| [migration-engineer](agents/migration-engineer.md) | Engenharia | Sonnet, high | Sol, high | Mudança de esquema de banco em duas fases. |
+| [devops-engineer](agents/devops-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Pipeline, Dockerfile, Coolify e Cloudflare, com health check. |
+| [debugger](agents/debugger.md) | Engenharia | Opus, high | Sol, high | Reproduz e prova a causa raiz de todo bug antes da correção. Não corrige. |
+| [mechanical](agents/mechanical.md) | Engenharia | Haiku, low | Luna, low | Tarefa mecânica, sem decisão de desenho. |
+| [test-engineer](agents/test-engineer.md) | Qualidade | Sonnet, medium | Sol, medium | Teste de aceitação antes da implementação, em tarefa de risco alto. |
+| [acceptance-tester](agents/acceptance-tester.md) | Qualidade | Sonnet, medium | só Claude (navegador) | Confere cada critério de aceite na aplicação rodando. |
+| [cross-reviewer](agents/cross-reviewer.md) | Qualidade | Sonnet, medium | Sol, low ou medium | Revisão cruzada entre fornecedores. Não edita. |
+| [tech-lead](agents/tech-lead.md) | Qualidade | Opus, medium | Sol, high | Revisão final de PR `agent/*` e de repositório fora da organização. |
+| [security-reviewer](agents/security-reviewer.md) | Segurança | Sonnet, high | Sol, high | Segurança por leva e em toda tarefa de risco alto. Não edita. |
+| [dependency-auditor](agents/dependency-auditor.md) | Segurança | Sonnet, low | só Claude (internet) | Licença, manutenção e vulnerabilidade de dependência nova. |
+| [release-verifier](agents/release-verifier.md) | Operações | Haiku, low | só Claude (rede e Linear) | Health check e smoke depois do merge. |
+| [docs-writer](agents/docs-writer.md) | Operações | Haiku, low | Luna, low | Changelog e documentação, em commit próprio. |
+| [stack-curator](agents/stack-curator.md) | Conhecimento | Sonnet, medium | só Claude (internet) | Mantém o radar da stack toda semana e abre PR com o que mudou. |
 
 ### Sob demanda
 
-Em `agents/on-demand/`: [pentester](agents/on-demand/pentester.md) (só com escopo assinado), [ai-engineer](agents/on-demand/ai-engineer.md), [integration-engineer](agents/on-demand/integration-engineer.md), [mobile-engineer](agents/on-demand/mobile-engineer.md), [performance-engineer](agents/on-demand/performance-engineer.md) e [data-analyst](agents/on-demand/data-analyst.md).
+| Agente | Área | Claude | Codex | Papel |
+|---|---|---|---|---|
+| [pentester](agents/on-demand/pentester.md) | Segurança | Opus, high | só Claude (rede) | Teste de intrusão, só com escopo assinado. |
+| [incident-responder](agents/on-demand/incident-responder.md) | Operações | Opus, high | só Claude (ssh e rede) | Incidente em produção: impacto, mitigação proposta, linha do tempo e postmortem. |
+| [ai-engineer](agents/on-demand/ai-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Integra modelo de linguagem num produto, com o provedor já decidido. |
+| [integration-engineer](agents/on-demand/integration-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | API e webhook de terceiro. |
+| [mobile-engineer](agents/on-demand/mobile-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Uso em celular além do responsivo; PWA primeiro. |
+| [performance-engineer](agents/on-demand/performance-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Lentidão medida: mede antes, muda o mínimo, mede depois. |
+| [data-analyst](agents/on-demand/data-analyst.md) | Dados | Sonnet, low | só Claude (acesso a banco) | Responde pergunta com número, só leitura. |
+| [seo-i18n-reviewer](agents/on-demand/seo-i18n-reviewer.md) | Sites | Sonnet, low | Sol, low | Paridade entre idiomas, metadados e texto jurídico no lugar certo. |
 
 Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não aqui.
+
+### Especialistas atualizados
+
+- **Fontes de verdade.** Todo agente lê, antes de agir, a seção dele no [radar da stack](docs/stack-radar.md), a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte.
+- **Skills pré-carregadas.** No máximo duas por agente, só quando são essenciais ao papel (por exemplo `shadcn` no `frontend-implementer`).
+- **Memória própria.** Agente que já escreve guarda as lições da área em `agent-memory/<nome>/`. Revisor não tem memória própria, para continuar só leitura.
+- **Radar semanal.** O `stack-curator` roda toda semana numa rotina da nuvem do Claude Code, atualiza o radar, confere as skills de terceiros contra a origem e abre PR com o que mudou.
+
+### Gates
+
+| Gate | Quem | Quando |
+|---|---|---|
+| Critérios de aceite verificáveis | `requirements-analyst` | Antes da spec, em toda demanda que não seja ajuste pequeno |
+| Spec aprovada | Alify | Antes de implementar |
+| Prova do planejamento | `verifier` | Quando há escolha de tecnologia ou decisão difícil de reverter |
+| Mockup aprovado | Alify | Antes de qualquer mudança visível |
+| Causa raiz provada | `debugger` | Em todo bug, antes do cartão de correção |
+| Comando destrutivo | Hook | Sempre |
+| Commit atômico | Hook e ponte | Sempre |
+| Verificação por commit | Ponte | Em toda execução do Codex |
+| Revisão cruzada | `cross-reviewer` do outro fornecedor | Em toda entrega, duas rodadas no máximo |
+| Aceite na aplicação rodando | `acceptance-tester` | Em tarefa com tela ou fluxo de usuário |
+| Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
+| Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
+| Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por leva |
+| Revisão final | `tech-lead` ou Argos | Em todo PR |
+| Merge | Hook | Em todo `gh pr merge` |
+| Pós-deploy | `release-verifier` | Depois de todo merge com deploy |
 
 ## Papéis e modelos
 
@@ -99,6 +147,8 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | nenhum; ponytail | 85% | o outro fornecedor |
 | `review` | o fornecedor que não implementou | gpt-6.1-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude | Opus | tech-lead | | |
+
+O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude (entram na proporção), executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
 
 **Quem implementa cada tarefa**, nesta ordem: o campo `Requer:` do cartão (MCP, internet ou navegador) manda para o Claude; fornecedor acima do teto cede para o outro; as demais seguem a proporção de `_routing.share` no `roles.json` (40% Claude e 60% Codex), contada por tarefas despachadas nos últimos sete dias. O teto do Claude é em tokens (`claudeWeeklyTokenCap`) e fica desligado até a medição de linha de base definir o número.
 
@@ -125,6 +175,7 @@ Limites: o hook analisa texto. Comando ofuscado, script em arquivo, merge por `g
 | `delegate` | Despachar tarefa para o Codex, revisar e levar até o merge. |
 | `start` | Abrir sessão de execução: Status do plano, Linear e uso da semana. |
 | `plan-with-proof` | Planejamento com pesquisa, decisão em ADR e verificação independente. |
+| `setup-doctor` | Conferir e completar o setup ao trocar de conta ou de máquina. |
 | `graphify` | Grafo de conhecimento do código. Consultar o grafo antes de abrir arquivos. |
 | `design-taste-frontend`, `high-end-visual-design`, `impeccable`, `redesign-existing-projects` | Desenho e revisão de interface. |
 | `getdesign` | Extrair o `design.md` de um site de referência. |
@@ -193,6 +244,14 @@ node ~/.claude/skills/delegate/sync-codex.mjs
 
 Gera os agentes em `~/.codex/agents/`, copia as skills listadas em `SKILLS` no próprio script e escreve o `~/.codex/AGENTS.md`. A pasta `~/.codex` não é versionada: tudo nela que vem deste repositório é gerado.
 
+### Conferir o setup numa conta ou máquina nova
+
+```bash
+node ~/.claude/skills/setup-doctor/doctor.mjs
+```
+
+O script só lê. Ele compara a máquina com este repositório (arquivos, hook registrado, plugins, agentes citados no `roles.json`, Codex sincronizado, ferramentas, contas do GitHub e apelido ssh) e imprime a correção de cada item que falta. Aplique uma correção por vez e rode de novo até sair com 0. O que é por conta e o script não vê: os conectores do claude.ai e as rotinas agendadas na nuvem.
+
 ### Despachar uma tarefa
 
 Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-template.md`, `delegate.mjs run` em segundo plano e leitura do resultado por `delegate.mjs summary <id>`.
@@ -232,6 +291,7 @@ claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
 
 node ~/.claude/skills/delegate/sync-codex.mjs   # leva agentes, skills e regras para o Codex
+node ~/.claude/skills/setup-doctor/doctor.mjs   # confere o que ainda falta nesta máquina
 ```
 
 Para atualizar:
@@ -257,4 +317,5 @@ Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo
 |---|---|---|
 | 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
 | 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
+| 12/11/2026 | V2.1: 32 agentes com equivalente no Codex, especialistas atualizados, radar semanal e verificador do setup | [plano](docs/superpowers/plans/2026-11-12-setup-v2-1.md) |
 | 12/11/2026 | V2: time de 18 papéis, planejamento com prova, Claude e Codex implementam, commit atômico e travas | [spec](docs/superpowers/specs/2026-11-11-setup-v2-design.md) |
