@@ -1,7 +1,7 @@
 # Setup V2: time de agentes com papel determinístico
 
 **Data:** 11/11/2026
-**Estado:** proposta, aguardando aprovação do Alify
+**Estado:** aprovada pelo Alify em 12/11/2026
 **Pesquisa de apoio:** `docs/superpowers/research/2026-11-11-setup-v2/` (seis relatórios, cada afirmação com fonte)
 
 ## 1. Objetivo
@@ -157,7 +157,7 @@ Todo agente segue o mesmo molde, e um teste do `sync-codex` recusa agente fora d
 | `sync-codex.mjs` | Não remove agente órfão; valida só `name` e `description` | Remove órfão gerado, valida o molde, grava modelo e esforço |
 | Skills do Codex | O `roles.json` cita `test-driven-development` e `verification-before-completion`, que não estão em `~/.codex/skills` | O sync confere que toda skill citada existe no Codex e falha se não existir |
 | `## Status` dos planos | Dois planos antigos desatualizados ou sem Status | Corrigidos; a skill `start` avisa quando o Status contradiz o git |
-| Conta do GitHub | A memória diz que DevAlify é a única conta logada; hoje há duas | Memória corrigida e troca de conta explícita antes do push |
+| Conta do GitHub | A memória diz que DevAlify é a única conta logada; hoje há duas | Memória corrigida; a conta é escolhida pelo dono do repositório, sem trocar a conta ativa |
 | Hooks | Nenhum no `settings.json` | Três hooks globais: comando destrutivo, commit atômico, gate de merge |
 | Modelo Terra do Codex | Fora do `roles.json` | Teste medido num papel leve antes de decidir |
 
@@ -191,17 +191,20 @@ Decididas em 12/11/2026:
 - **Fable no planejamento:** por escalada, com o ok do Alify. Se o Fable estiver indisponível, o papel roda em Opus.
 - **Contas do GitHub:** as duas contas (`DevAlify` e `fde1-clinic`) continuam logadas. O setup escolhe a conta pelo dono do repositório e nunca troca a conta ativa: o remoto leva o usuário na URL e cada comando `gh` roda com o token da conta certa.
 
-Em aberto:
+Autorizadas pelo Alify em 12/11/2026, com os ajustes de boas práticas da revisão do mesmo dia:
 
-1. **Teto semanal do Claude.** Proposta: 70%, igual ao do Codex.
-2. **Quando o Fluxo 1 completo é obrigatório.** Proposta: escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro.
-3. **CI nos repositórios de produto.** Usa os minutos gratuitos do GitHub Actions. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
-4. **Grupo sob demanda.** A lista de seis papéis está certa, ou falta algum?
-5. **Conventional Commits como regra.** Hoje é costume do repositório. Proposta: virar regra no `CLAUDE.md`, conferida pelo hook de commit.
-6. **Método de merge.** Proposta: merge commit, como hoje, com squash proibido.
-7. **Tamanho de PR.** Proposta: aviso acima de 400 linhas alteradas, sem bloqueio.
-8. **IP da VPS no `settings.json` versionado.** Proposta: trocar o IP por um alias em `~/.ssh/config`, que não é versionado.
-9. **Modelo Terra do Codex.** Proposta: testar numa função leve por uma semana antes de entrar no `roles.json`.
+1. **Teto semanal do Claude:** 70%, igual ao do Codex.
+2. **Quando o Fluxo 1 completo é obrigatório:** escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro, e também qualquer decisão difícil de reverter. Toda decisão desse tipo gera um ADR.
+3. **CI nos repositórios de produto:** sim, com os minutos gratuitos do GitHub Actions. Roda lint, testes e varredura de segredos no último commit do PR e confere a mensagem de todos os commits. O teste commit a commit fica na ponte, que já roda a Verificação a cada commit. Se algum repositório estourar a cota gratuita, a decisão volta com o preço.
+4. **Grupo sob demanda:** `pentester`, `ai-engineer`, `integration-engineer`, `mobile-engineer`, `performance-engineer` e `data-analyst`.
+5. **Conventional Commits como regra:** vira regra no `CLAUDE.md`. É conferida em dois lugares, porque o hook local pode ser pulado: no hook de commit e no CI.
+6. **Método de merge:** merge commit, com squash proibido. O merge commit guarda cada commit atômico e ainda marca a fronteira do PR, o que permite reverter o PR inteiro de uma vez.
+7. **Tamanho de PR:** aviso acima de 400 linhas alteradas e justificativa obrigatória no corpo do PR acima de 1.000. Arquivos gerados e de lock não contam. Branch aberta há mais de dois dias também gera aviso.
+8. **IP da VPS no `settings.json` versionado:** trocar por um apelido em `~/.ssh/config`, que não é versionado.
+9. **Modelo Terra do Codex:** testar numa função leve por uma semana antes de entrar no `roles.json`.
+10. **Contas do GitHub:** configuração do git por dono do remoto (`includeIf` por URL), que define a credencial e a autoria do commit, mais o token da conta certa em cada comando `gh`. A primeira tarefa da onda 1 testa isso num repositório de cada conta.
+
+Decidido também em 12/11/2026: quatro skills de terceiros entram no setup (`shadcn`, `vercel-react-best-practices`, `next-dev-loop` e `next-bundle-optimizer`). Nenhuma skill "roteadora" de mercado foi adotada.
 
 ## 10. Ordem de implementação
 
@@ -233,5 +236,5 @@ Cada onda vira um plano próprio depois que esta spec for aprovada.
 
 - **Feito:** pesquisa em seis frentes; esta spec.
 - **Em andamento:** nada.
-- **Travado:** aguardando a aprovação do Alify e as nove decisões em aberto da seção 9.
-- **Próximo passo:** com a spec aprovada, escrever o plano da onda 1.
+- **Travado:** nada. Spec aprovada pelo Alify em 12/11/2026.
+- **Próximo passo:** escrever o plano da onda 1 numa sessão de decisão.
