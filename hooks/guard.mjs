@@ -1,0 +1,394 @@
+#!/usr/bin/env node
+// PreToolUse guard for Bash/PowerShell. Text analysis only: it catches the common
+// shapes of a command, not every possible obfuscation (see README of the hook in the spec).
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-z0-9._/-]+\))?!?: .+/;
+
+// ---------- text helpers ----------
+
+// `\"` is an escape inside double quotes unless it closes the string (end or before space/operator), e.g. "C:\"
+const escQ = (s, i) => s[i] === "\\" && s[i + 1] === '"' && i + 2 < s.length && !/[\s;|&]/.test(s[i + 2]);
+
+function split(s, mode) {
+  const out = [];
+  let cur = "";
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (q === '"' && escQ(s, i)) {
+        cur += '\\"';
+        i++;
+        continue;
+      }
+      cur += c;
+      if (c === q) q = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      q = c;
+      cur += c;
+      continue;
+    }
+    if (mode === "stmt") {
+      if (c === ";" || c === "\n") (out.push(cur), (cur = ""));
+      else if ((c === "&" && s[i + 1] === "&") || (c === "|" && s[i + 1] === "|")) (out.push(cur), (cur = ""), i++);
+      else cur += c;
+    } else if (c === "|") (out.push(cur), (cur = ""));
+    else cur += c;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+function tokenize(s) {
+  const toks = [];
+  let cur = "";
+  let has = false;
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (q === '"' && escQ(s, i)) {
+        cur += '"';
+        i++;
+      } else if (c === q) q = null;
+      else cur += c;
+      continue;
+    }
+    if (c === '"' || c === "'") (q = c), (has = true);
+    else if (/\s/.test(c)) {
+      if (has) toks.push(cur);
+      (cur = ""), (has = false);
+    } else (cur += c), (has = true);
+  }
+  if (has) toks.push(cur);
+  return toks;
+}
+
+const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "builtin", "&"]);
+const base = (t) => t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.exe$/, "");
+
+// tokens of one command, with env assignments and wrappers removed and the command name normalized
+function cmdTokens(seg) {
+  let t = tokenize(seg);
+  while (t.length && (/^\w+=/.test(t[0]) || WRAPPERS.has(base(t[0])))) t = t.slice(1);
+  if (t.length) t[0] = base(t[0]);
+  return t;
+}
+
+const GIT_VAL = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
+const GIT_BOOL = new Set(["-p", "-P", "--no-pager", "--paginate", "--bare", "--no-replace-objects", "--literal-pathspecs"]);
+// drops git global options so `git -C . push --force` looks like `git push --force`
+function gitArgs(tokens) {
+  let i = 1;
+  for (;;) {
+    const t = tokens[i];
+    if (t === undefined) break;
+    if (GIT_VAL.has(t)) i += 2;
+    else if (/^--(git-dir|work-tree|namespace|exec-path)=/.test(t) || GIT_BOOL.has(t)) i += 1;
+    else break;
+  }
+  return tokens.slice(i);
+}
+
+const cluster = (t, ch) => /^-[a-zA-Z]+$/.test(t) && ch.test(t);
+
+export function parseOwner(url) {
+  const m = /[:/]([^:/\s]+)\/[^/\s]+?(?:\.git)?\/?\s*$/.exec(String(url ?? "").trim());
+  return m ? m[1] : null;
+}
+
+// ---------- rule 1: destructive ----------
+
+const RM_NAMES = new Set(["rm", "ri", "del", "erase", "rd", "rmdir", "remove-item"]);
+const CMD_STYLE = new Set(["del", "erase", "rd", "rmdir"]);
+const PS_FORCE = /^-fo(r(c(e)?)?)?$/i;
+
+function dangerousTarget(raw, loose) {
+  let t = raw.replace(/\\/g, "/").toLowerCase();
+  while (t.length > 1 && t.endsWith("/")) t = t.slice(0, -1);
+  if (t.endsWith("/*") || t === "*") t = t.slice(0, -2) || (t === "*" ? "*" : "/");
+  if (t === "") t = "/";
+  if (["/", "~", "$home", "${home}", "$env:userprofile", "%userprofile%"].includes(t)) return true;
+  if (/^[a-z]:$/.test(t) || /^\/[a-z]$/.test(t)) return true;
+  if (/^([a-z]:|\/[a-z])\/users\/[^/]+$/.test(t)) return true;
+  return loose && [".", "..", "*"].includes(t);
+}
+
+const SQL = /\b(drop\s+(database|schema|table)|truncate)\b/i;
+const rule = (decision, reason) => ({ decision, reason: `[guard] ${reason}` });
+
+function sqlArgs(cmd, tokens) {
+  if (cmd === "sqlite3") return tokens.slice(1);
+  const out = [];
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (["-c", "-e", "--command", "--execute"].includes(t)) out.push(tokens[++i] ?? "");
+    else if (/^--(command|execute)=/.test(t)) out.push(t.split("=").slice(1).join("="));
+    else if (/^-[ce]./.test(t)) out.push(t.slice(2));
+  }
+  return out;
+}
+
+function destructive(cmd, tokens, ctx) {
+  const rest = tokens.slice(1);
+  if (RM_NAMES.has(cmd)) {
+    const isFlag = (t) => t.startsWith("-") || (CMD_STYLE.has(cmd) && /^\/[a-z]$/i.test(t));
+    const flags = rest.filter(isFlag);
+    const rec = flags.some(
+      (f) => /^--recursive$/.test(f) || (CMD_STYLE.has(cmd) && /^\/s$/i.test(f)) || (cluster(f, /[rR]/) && !PS_FORCE.test(f)),
+    );
+    const force = flags.some((f) => f === "--force" || PS_FORCE.test(f) || (cluster(f, /[fF]/) && !/^-(Confirm|Verbose)/i.test(f)));
+    if (!rec || (cmd === "rm" && !ctx.ps && !force)) return null;
+    const loose = cmd === "rm" && force;
+    if (rest.filter((t) => !isFlag(t)).some((t) => dangerousTarget(t, loose)))
+      return rule("deny", "remoção recursiva em raiz, home ou pasta de usuário. Apague só o caminho exato da pasta do projeto (ex.: node_modules, dist).");
+    return null;
+  }
+  if (cmd === "taskkill" && rest.some((t) => t.toLowerCase() === "/im"))
+    return rule("deny", "taskkill /IM derruba todos os processos com esse nome (já derrubou o Node do MCP e do Codex). Mate processo só pelo PID: taskkill /PID <pid>.");
+  if (["stop-process", "spps", "kill"].includes(cmd) && rest.some((t) => /^-n(a(m(e)?)?)?$/i.test(t)))
+    return rule("deny", "Stop-Process -Name derruba todos os processos com esse nome. Mate processo só pelo PID: Stop-Process -Id <pid>.");
+  if (["pkill", "killall"].includes(cmd) && rest.flatMap((t) => t.split(/\s+/)).some((t) => ["node", "chrome", "code"].includes(base(t))))
+    return rule("deny", `${cmd} de node/chrome/code derruba processos de outras sessões. Mate processo só pelo PID: kill <pid>.`);
+  if (["prisma", "npx", "pnpm", "yarn", "bunx", "bun", "npm"].includes(cmd) && tokens.some((t) => base(t) === "prisma")) {
+    const has = (...seq) => tokens.some((_, i) => seq.every((s, k) => tokens[i + k] === s));
+    if (has("migrate", "reset") || (has("db", "push") && tokens.includes("--force-reset")))
+      return rule("deny", "prisma migrate reset / db push --force-reset apaga o banco. Use prisma migrate dev ou uma migração nova com plano de rollback aprovado.");
+  }
+  if (["psql", "mysql", "sqlite3"].includes(cmd) && sqlArgs(cmd, tokens).some((a) => SQL.test(a)))
+    return rule("deny", "SQL destrutivo (DROP DATABASE/SCHEMA/TABLE, TRUNCATE) na linha de comando. Faça por migração revisada, com rollback aprovado.");
+  return null;
+}
+
+function gitAsk(rest) {
+  const [sub, ...a] = rest;
+  const ask = (m) => rule("ask", m);
+  if (sub === "push") {
+    if (a.some((t) => t === "--force" || cluster(t, /f/)))
+      return ask("git push --force reescreve o histórico remoto. Prefira --force-with-lease --force-if-includes.");
+    if (a.some((t) => !t.startsWith("-") && t.startsWith("+")))
+      return ask("refspec com + equivale a push --force. Prefira --force-with-lease.");
+  }
+  if (sub === "reset" && a.includes("--hard")) return ask("git reset --hard descarta mudanças não commitadas.");
+  if (sub === "clean" && a.some((t) => t === "--force" || cluster(t, /f/))) return ask("git clean -f apaga arquivos não rastreados sem volta. Rode antes com -n.");
+  if (sub === "checkout") {
+    const i = a.indexOf("--");
+    if (a[0] === "." || (i >= 0 && a[i + 1] === ".")) return ask("git checkout -- . descarta todas as mudanças do diretório.");
+  }
+  if (sub === "restore" && a.includes(".") && !(a.includes("--staged") && !a.includes("--worktree")))
+    return ask("git restore . descarta todas as mudanças do diretório.");
+  if (sub === "stash" && ["drop", "clear"].includes(a[0])) return ask("git stash drop/clear apaga trabalho guardado.");
+  if (sub === "branch" && a.includes("-D")) return ask("git branch -D apaga a branch mesmo sem merge.");
+  return null;
+}
+
+// ---------- rule 2: atomic commit ----------
+
+function commitRule(rest) {
+  const a = rest.slice(1);
+  let all = false;
+  let msg;
+  for (let i = 0; i < a.length; i++) {
+    const t = a[i];
+    if (t === "--all") all = true;
+    else if (t === "--message" || t === "-m") msg ??= a[++i];
+    else if (t.startsWith("--message=")) msg ??= t.slice(10);
+    else if (/^-m./.test(t)) msg ??= t.slice(2);
+    else if (cluster(t, /a/)) {
+      all = true;
+      if (t.endsWith("m")) msg ??= a[++i];
+    } else if (cluster(t, /m$/)) msg ??= a[++i];
+  }
+  if (all) return rule("deny", "commit -a/-am inclui tudo que está rastreado. Adicione os arquivos da mudança pelo nome (git add <arquivo>), um commit por mudança lógica.");
+  if (msg === undefined || /\$\(|`/.test(msg)) return null;
+  if (CC.test(msg) || msg.startsWith("Merge ") || msg.startsWith('Revert "')) return null;
+  return rule("deny", 'mensagem fora do Conventional Commits. Use "tipo(escopo): descrição" com tipo em feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory.');
+}
+
+function addRule(rest) {
+  if (rest.slice(1).some((t) => t === "--all" || t === "--update" || t === "." || t === "*" || cluster(t, /[Au]/)))
+    return rule("deny", "git add em massa (-A, -u, ., *). Adicione os arquivos da mudança pelo nome, um commit por mudança lógica.");
+  return null;
+}
+
+// ---------- rule 3: merge gate ----------
+
+const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"]);
+const FORMAT = "final-review: APPROVE <revisor> <sha>";
+
+function mergeRule(tokens, ctx) {
+  const pos = [];
+  const flags = [];
+  let repo;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === "-R" || t === "--repo") repo = tokens[++i];
+    else if (t.startsWith("--repo=")) repo = t.slice(7);
+    else if (VAL_FLAGS.has(t)) i++;
+    else if (t.startsWith("-")) flags.push(t);
+    else pos.push(t);
+  }
+  if (pos[0] !== "pr" || pos[1] !== "merge") return null;
+  const parts = (repo ?? "").split("/");
+  const owner = parts.length === 2 && parts[0] ? parts[0] : ctx.owner();
+  if (!ctx.listed(owner)) return null;
+  if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
+    return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge ou --rebase.");
+  const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
+  let pr;
+  try {
+    pr = ctx.deps.prInfo(args, owner);
+    if (!pr || typeof pr.headRefOid !== "string") throw new Error("resposta inválida do gh");
+  } catch (e) {
+    return rule("deny", `não consegui conferir a revisão (${String(e?.message ?? e).split("\n")[0]}). Rode gh auth status e tente de novo; sem conferência não há merge.`);
+  }
+  if ((pr.labels ?? []).includes("no-automerge"))
+    return rule("deny", "o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
+  if (pr.reviewDecision === "APPROVED") return null;
+  const oid = pr.headRefOid.toLowerCase();
+  const re = /^\s*final-review:\s*APPROVE\s+\S+\s+([0-9a-fA-F]{7,40})\s*$/gm;
+  for (const body of pr.comments ?? [])
+    for (const m of String(body).matchAll(re)) if (oid.startsWith(m[1].toLowerCase())) return null;
+  return rule("deny", `sem revisão final válida para o commit ${oid.slice(0, 7)}. Peça o parecer do revisor e registre um comentário no PR com uma linha: ${FORMAT} (sha = início do HEAD atual do PR, 7 a 40 hex). Push novo invalida a aprovação.`);
+}
+
+// ---------- engine ----------
+
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
+const FETCH = new Set(["curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"]);
+const EXEC = new Set(["sh", "bash", "zsh", "iex", "invoke-expression"]);
+
+function inner(cmd, tokens) {
+  if (SHELLS.has(cmd)) {
+    const i = tokens.findIndex((t, k) => k > 0 && /^-[a-zA-Z]*c$/.test(t));
+    return i > 0 && tokens[i + 1] !== undefined ? { script: tokens[i + 1], ps: false } : null;
+  }
+  if (cmd === "cmd") {
+    const i = tokens.findIndex((t) => /^\/[ck]$/i.test(t));
+    return i > 0 ? { script: tokens.slice(i + 1).join(" "), ps: false } : null;
+  }
+  if (cmd === "powershell" || cmd === "pwsh") {
+    const i = tokens.findIndex((t, k) => k > 0 && /^-c(o(m(m(a(n(d)?)?)?)?)?)?$/i.test(t));
+    return i > 0 ? { script: tokens.slice(i + 1).join(" "), ps: true } : null;
+  }
+  return null;
+}
+
+function scan(command, ctx, depth, out) {
+  if (depth > 3) return;
+  for (const stmt of split(command, "stmt")) {
+    const pipeline = split(stmt, "pipe").map(cmdTokens).filter((t) => t.length);
+    pipeline.forEach((t, i) => {
+      if (FETCH.has(t[0]) && pipeline.slice(i + 1).some((n) => EXEC.has(n[0])))
+        out.push(rule("deny", "baixar e executar script direto no shell (curl|sh, irm|iex). Baixe o arquivo, leia e só então execute."));
+    });
+    if (/\b(iex|invoke-expression)\b.*\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b/i.test(stmt))
+      out.push(rule("deny", "iex sobre download (iex (irm ...)). Baixe o arquivo, leia e só então execute."));
+    for (const tokens of pipeline) {
+      const cmd = tokens[0];
+      const nested = inner(cmd, tokens);
+      if (nested) scan(nested.script, { ...ctx, ps: nested.ps || ctx.ps }, depth + 1, out);
+      const d = destructive(cmd, tokens, ctx);
+      if (d) out.push(d);
+      if (cmd === "git") {
+        const rest = gitArgs(tokens);
+        const a = gitAsk(rest);
+        if (a) out.push(a);
+        if (rest[0] === "add" || rest[0] === "commit") {
+          const owner = ctx.owner();
+          if (ctx.listed(owner)) {
+            const r = rest[0] === "add" ? addRule(rest) : commitRule(rest);
+            if (r) out.push(r);
+          }
+        }
+      }
+      if (cmd === "gh" && ctx.env.GUARD_MERGE_GATE !== "off") {
+        const r = mergeRule(tokens, ctx);
+        if (r) out.push(r);
+      }
+    }
+  }
+}
+
+export function decide({ tool, command, cwd }, deps) {
+  if (!["Bash", "PowerShell"].includes(tool) || typeof command !== "string" || !command.trim()) return null;
+  const owners = (deps.config?.owners ?? []).map((o) => o.toLowerCase());
+  let cached;
+  const ctx = {
+    deps,
+    ps: tool === "PowerShell",
+    env: deps.env ?? process.env,
+    owner() {
+      if (cached === undefined) {
+        try {
+          cached = deps.remoteOwner(cwd) ?? null;
+        } catch {
+          cached = null;
+        }
+      }
+      return cached;
+    },
+    listed: (o) => !!o && owners.includes(String(o).toLowerCase()),
+  };
+  const out = [];
+  scan(command, ctx, 0, out);
+  return out.find((r) => r.decision === "deny") ?? out.find((r) => r.decision === "ask") ?? null;
+}
+
+// ---------- real dependencies and entry point ----------
+
+function realDeps(cwd, config) {
+  const opts = (extra) => ({ encoding: "utf8", timeout: 20000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
+  return {
+    config,
+    env: process.env,
+    remoteOwner: (dir) => {
+      try {
+        return parseOwner(execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined })));
+      } catch {
+        return null;
+      }
+    },
+    prInfo: (args, owner) => {
+      const acct = Object.entries(config.accounts ?? {}).find(([k]) => k.toLowerCase() === String(owner).toLowerCase())?.[1];
+      const env = { ...process.env };
+      if (acct) env.GH_TOKEN = execFileSync("gh", ["auth", "token", "--user", acct], opts()).trim();
+      const raw = execFileSync("gh", ["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments"], opts({ env }));
+      const j = JSON.parse(raw);
+      return {
+        headRefOid: j.headRefOid,
+        reviewDecision: j.reviewDecision,
+        labels: (j.labels ?? []).map((l) => l.name),
+        comments: (j.comments ?? []).map((c) => c.body),
+      };
+    },
+  };
+}
+
+function main() {
+  let input;
+  try {
+    input = JSON.parse(readFileSync(0, "utf8"));
+  } catch (e) {
+    console.error(`[guard] entrada inválida, seguindo sem checar: ${e.message}`);
+    return;
+  }
+  try {
+    const config = JSON.parse(readFileSync(new URL("./guard.config.json", import.meta.url), "utf8"));
+    const cwd = input.cwd || process.cwd();
+    const r = decide({ tool: input.tool_name, command: input.tool_input?.command, cwd }, realDeps(cwd, config));
+    if (r)
+      process.stdout.write(
+        JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.reason } }),
+      );
+  } catch (e) {
+    console.error(`[guard] erro interno, seguindo sem checar: ${e.message}`);
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
