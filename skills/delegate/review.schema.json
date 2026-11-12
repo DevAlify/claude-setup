@@ -8,11 +8,11 @@
     "checks": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tests_fail_when_broken", "commits_atomic", "in_scope"],
+      "required": ["tests_fail_when_broken", "commits_atomic", "scope_clean"],
       "properties": {
         "tests_fail_when_broken": { "type": "boolean" },
         "commits_atomic": { "type": "boolean" },
-        "in_scope": { "type": "boolean" }
+        "scope_clean": { "type": "boolean" }
       }
     },
     "findings": {
