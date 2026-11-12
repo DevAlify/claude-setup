@@ -10,6 +10,6 @@ metadata:
 
 Default to free/open-source tooling. When something needs a paid plan, say so explicitly with the price and the free alternative, and wait for approval — never adopt it silently.
 
-**Why:** "Se precisar de pago, me avisa. Creio não precisar." (2026-09-22, on the Penumbra review layer). Bootstrapped company, MRR-first — see [[umbra-empresa]].
+**Why:** "Se precisar de pago, me avisa. Creio não precisar." (2026-09-22).
 
 **How to apply:** e.g. branch protection on the private repo needs GitHub Pro (US$4/mo) — presented as an option, not enabled. Same for paid AI review bots, registrar upsells, hosting tiers.

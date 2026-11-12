@@ -8,7 +8,7 @@ const join = (...a) => a.join('/'); // forward slashes work on Windows too and k
 import { fileURLToPath } from 'node:url';
 
 const MARKER = '# generated-by: sync-codex';
-const FILES = ['CLAUDE.md', 'settings.json', 'hooks/guard.mjs', 'hooks/guard.config.json', 'skills/delegate/roles.json', 'docs/agent-template.md', 'docs/stack-radar.md'];
+const FILES = ['CLAUDE.md', 'settings.json', 'hooks/guard.mjs', 'hooks/guard.config.json', 'skills/delegate/roles.json', 'docs/agent-template.md'];
 const PLUGINS = [
   { key: 'superpowers@superpowers-marketplace', market: 'superpowers-marketplace', repo: 'obra/superpowers-marketplace' },
   { key: 'ponytail@ponytail', market: 'ponytail', repo: 'DietrichGebert/ponytail' },
@@ -98,14 +98,23 @@ export function check(env) {
   add('tools', 'ferramentas', tools, 'node, git, gh e codex ok', 'instalar o que falta (node 24+: https://nodejs.org; gh: https://cli.github.com; codex: npm i -g @openai/codex)');
 
   // 8. gh accounts
-  const accounts = [...new Set(Object.values(json(p('hooks', 'guard.config.json'))?.accounts || {}))].filter(a => /^[\w-]+$/.test(a));
+  const local = json(p('context', 'config.json'));
+  const config = { ...(json(p('hooks', 'guard.config.json')) || {}), ...(local || {}) };
+  const accounts = [...new Set(Object.values(config.accounts || {}))].filter(a => /^[\w-]+$/.test(a));
   const noAcc = accounts.filter(a => safeRun('gh', ['auth', 'token', '--user', a]).status !== 0);
   add('gh', 'github', noAcc.map(a => `conta ${a} sem login no gh`), 'contas do gh logadas', 'gh auth login');
 
-  // 9. ssh alias
-  const ssh = safeRun('ssh', ['-G', 'syphrax-vps']);
-  const host = (/^hostname (.+)$/m.exec(ssh.stdout) || [])[1]?.trim();
-  add('ssh', 'ssh', ssh.status === 0 && host && host !== 'syphrax-vps' ? [] : ['apelido syphrax-vps não definido'], 'apelido syphrax-vps definido', 'criar "Host syphrax-vps" (com HostName, User e IdentityFile) em ~/.ssh/config');
+  // 9. ssh aliases listed in the local context (config.json "ssh")
+  const aliases = (Array.isArray(config.ssh) ? config.ssh : []).filter(a => /^[\w.-]+$/.test(a));
+  const noAlias = aliases.filter(a => {
+    const r = safeRun('ssh', ['-G', a]);
+    const host = (/^hostname (.+)$/m.exec(r.stdout) || [])[1]?.trim();
+    return !(r.status === 0 && host && host !== a);
+  });
+  add('ssh', 'ssh', noAlias.map(a => `apelido ${a} não definido`), aliases.length ? `apelidos ${aliases.join(', ')} definidos` : 'nenhum apelido ssh pedido pelo contexto', 'criar "Host <apelido>" (com HostName, User e IdentityFile) em ~/.ssh/config');
+
+  // 9b. local context (warning only: the setup works without it)
+  items.push({ id: 'context', area: 'contexto', ok: true, fix: '', detail: exists(p('context', 'CONTEXT.md')) ? 'contexto local em ~/.claude/context' : 'sem contexto local (~/.claude/context); setup roda genérico' });
 
   // 10. default model (warning only)
   const model = settings?.model;

@@ -14,7 +14,7 @@ skill impeccable, e ele cuida da direção visual.
 
 **How to apply:** infra, DNS, headers e configuração de servidor seguem sem pedir. Qualquer
 mudança em `src/` visível ao visitante, inclusive textos legais, é proposta antes, e o PR só
-vem depois do ok. Related: [[umbra-empresa]]
+vem depois do ok.
 
 **Revisão de UX antes do ok (13/10/2026):** tela nova (site ou sistema) passa por uma revisão de UX
 antes de ir para a aprovação do Alify: `impeccable critique` (heurísticas, carga cognitiva, personas)

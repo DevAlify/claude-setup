@@ -1,6 +1,6 @@
-Issue: UMB-00 https://linear.app/syphrax/issue/UMB-00
+Issue: ABC-00 https://linear.app/<workspace>/issue/ABC-00
 Função: backend
-Repositório: C:/Users/alify/Documents/GitHub/<repo>
+Repositório: <caminho absoluto do checkout>
 Base: main
 Risco: normal | alto (alto = dinheiro, segurança, auth, migração; revisão do Codex com Sol medium)
 Requer: <opcional: mcp, internet, navegador, separados por vírgula; deixe vazio se não precisar>

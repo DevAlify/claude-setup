@@ -19,7 +19,7 @@ Decidir uma única questão de arquitetura por ADR, comparando pelo menos três 
 - ADRs anteriores do repositório em `docs/decisoes/`.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção de cada tecnologia em comparação (Next.js, Node, Postgres, Auth.js, Coolify e Cloudflare), lida antes de pontuar a linha de base da casa.
+- `~/.claude/context/stack-radar.md`, a seção de cada tecnologia em comparação (Next.js, Node, Postgres, Auth.js, plataforma de deploy e borda), lida antes de pontuar a linha de base da casa.
 - Fonte oficial: só as citadas nos três relatórios (`[Fn]`). Sem web: o que não tem fonte nos relatórios não entra na matriz.
 - Confira a versão instalada (`package.json` e lockfile do repositório da demanda, ao descrever a stack atual) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 

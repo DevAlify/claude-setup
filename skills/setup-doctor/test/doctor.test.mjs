@@ -20,9 +20,10 @@ const settings = over => JSON.stringify({
 });
 
 const baseFiles = () => ({
-  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/docs/agent-template.md`]: '', [`${C}/docs/stack-radar.md`]: '',
+  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/docs/agent-template.md`]: '',
   [`${C}/settings.json`]: settings(),
-  [`${C}/hooks/guard.config.json`]: JSON.stringify({ accounts: { a: 'DevAlify', b: 'DevAlify' } }),
+  [`${C}/hooks/guard.config.json`]: JSON.stringify({ owners: [], accounts: {} }),
+  [`${C}/context/config.json`]: JSON.stringify({ accounts: { a: 'DevAlify', b: 'DevAlify' }, ssh: ['prod'] }),
   [`${C}/skills/delegate/roles.json`]: JSON.stringify({
     _routing: { agent: 'nope' },
     spec: { executor: 'claude' },
@@ -45,7 +46,7 @@ function mk({ files = {}, drop = [], runs = {} } = {}) {
     'git rev-list --count HEAD..origin/main': out('0\n'),
     'node --version': out('v24.1.0\n'), 'git --version': out('git 2\n'), 'gh --version': out('gh 2\n'), 'codex --version': out('codex 1\n'),
     'gh auth token --user DevAlify': out('SECRET'),
-    'ssh -G syphrax-vps': out('user x\nhostname 10.0.0.9\n'),
+    'ssh -G prod': out('user x\nhostname 10.0.0.9\n'),
     ...runs,
   };
   return {
@@ -64,7 +65,7 @@ const item = (items, id) => items.find(i => i.id === id);
 
 test('all fine: every item ok, no fix', () => {
   const items = check(mk());
-  assert.equal(items.length, 10);
+  assert.equal(items.length, 11);
   for (const i of items) { assert.equal(i.ok, true, `${i.id} ${i.detail}`); assert.equal(i.fix, ''); }
 });
 
@@ -72,7 +73,7 @@ const cases = {
   repo: ['repo', mk({ runs: { 'git remote -v': out('origin\thttps://x/other.git') } })],
   'repo-behind': ['repo', mk({ runs: { 'git rev-list --count HEAD..origin/main': out('3\n') } })],
   'repo-branch': ['repo', mk({ runs: { 'git rev-parse --abbrev-ref HEAD': out('feat/x\n') } })],
-  files: ['files', mk({ drop: [`${C}/docs/stack-radar.md`] })],
+  files: ['files', mk({ drop: [`${C}/docs/agent-template.md`] })],
   hook: ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: {} }) } })],
   plugins: ['plugins', mk({ files: { [`${C}/settings.json`]: settings({ enabledPlugins: { 'ponytail@ponytail': true } }) } })],
   agents: ['agents', mk({ drop: [`${C}/agents/on-demand/tech-lead.md`] })],
@@ -82,7 +83,7 @@ const cases = {
   tools: ['tools', mk({ runs: { 'codex --version': 'throw' } })],
   'tools-old': ['tools', mk({ runs: { 'node --version': out('v22.1.0') } })],
   gh: ['gh', mk({ runs: { 'gh auth token --user DevAlify': { status: 1, stdout: '' } } })],
-  ssh: ['ssh', mk({ runs: { 'ssh -G syphrax-vps': out('hostname syphrax-vps\n') } })],
+  ssh: ['ssh', mk({ runs: { 'ssh -G prod': out('hostname prod\n') } })],
 };
 for (const [name, [id, env]] of Object.entries(cases)) {
   test(`fails alone: ${name}`, () => {
@@ -122,4 +123,9 @@ test('end to end: exit 1 on empty folders, --json prints a list', () => {
     const j = spawnSync(process.execPath, [DOCTOR, '--json'], { env, encoding: 'utf8' });
     assert.ok(Array.isArray(JSON.parse(j.stdout)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('without local context the setup is generic: no gh accounts or ssh aliases required', () => {
+  const env = mk({ drop: [`${C}/context/config.json`], runs: { 'gh auth token --user DevAlify': { status: 1, stdout: '' } } });
+  assert.deepEqual(check(env).filter(i => !i.ok).map(i => i.id), []);
 });

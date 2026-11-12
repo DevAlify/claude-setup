@@ -6,7 +6,6 @@
       "Bash(gh label *)",
       "Bash(gh run *)",
       "Bash(gh api *)",
-      "Bash(ssh syphrax-vps *)",
       "Bash(node ~/.claude/skills/delegate/delegate.mjs *)"
     ]
   },
@@ -65,7 +64,7 @@
   "autoMode": {
     "allow": [
       "$defaults",
-      "O usuário (Alify, dono das contas e orgs DevAlify, umbraas e syphraax, e da VPS da syphrax, apelido ssh syphrax-vps) autorizou: consultas só de leitura em bancos e serviços de produção via SSH nessa VPS; rodar a ponte delegate do Codex; em git e GitHub nas contas e orgs DevAlify, umbraas e syphraax, executar ações administrativas e destrutivas (criar, renomear, transferir, arquivar e apagar repositórios, administrar orgs e configurações, mergear sem revisão cruzada) somente depois que o Claude descrever a ação no chat e o Alify autorizar explicitamente; push, labels e merge de PR com revisão cruzada aprovada ou pelo Argos seguem liberados."
+      "O usuário (Alify, dono das contas e organizações do GitHub em que trabalha) autorizou: rodar a ponte delegate do Codex; em git e GitHub nas contas e organizações dele, executar ações administrativas e destrutivas (criar, renomear, transferir, arquivar e apagar repositórios, administrar orgs e configurações, mergear sem revisão cruzada) somente depois que o Claude descrever a ação no chat e o Alify autorizar explicitamente; push, labels e merge de PR com revisão aprovada seguem liberados."
     ]
   }
 }

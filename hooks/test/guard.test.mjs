@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { decide, parseOwner } from "../guard.mjs";
 
-const config = JSON.parse(readFileSync(new URL("../guard.config.json", import.meta.url), "utf8"));
+// Fixture: the shipped guard.config.json is empty; owners come from the local context.
+const config = { owners: ["DevAlify", "syphraax", "umbraas"], accounts: { DevAlify: "DevAlify", syphraax: "DevAlify", umbraas: "DevAlify" } };
 const GUARD = fileURLToPath(new URL("../guard.mjs", import.meta.url));
 
 const mk = (over = {}) => ({
@@ -290,4 +291,12 @@ test("rule 3 PR URL and --repo forms decide the repository", () => {
   assert.equal(run("gh pr merge https://github.com/stranger/repo/pull/7 --squash", out), null);
   for (const f of ["-R DevAlify/repo", "--repo DevAlify/repo", "-R=DevAlify/repo", "--repo=DevAlify/repo", "-R github.com/DevAlify/repo"])
     assert.equal(run(`gh pr merge 7 ${f}`, { ...out, prInfo: () => info() }).decision, "deny", f);
+});
+
+test("loadConfig: local context overrides the empty base config", async () => {
+  const { loadConfig } = await import("../guard.mjs");
+  const files = { base: JSON.stringify({ owners: [], accounts: {} }), local: JSON.stringify({ owners: ["acme"], accounts: { acme: "me" } }) };
+  const read = (p) => (p.endsWith("guard.config.json") ? files.base : p.endsWith("context/config.json") ? files.local : (() => { throw new Error("ENOENT"); })());
+  assert.deepEqual(loadConfig(read, "/h"), { owners: ["acme"], accounts: { acme: "me" } });
+  assert.deepEqual(loadConfig((p) => (p.endsWith("guard.config.json") ? files.base : (() => { throw new Error("ENOENT"); })()), "/h"), { owners: [], accounts: {} });
 });

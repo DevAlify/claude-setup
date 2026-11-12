@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Redator de documentação da syphrax. Use depois que os commits de código de um PR estão prontos, para atualizar o changelog e a documentação afetada (README, docs/, ADR, CLAUDE.md ou AGENTS.md do repositório) num commit próprio. NÃO altera código, testes nem configuração, e não documenta o que não está no diff.
+description: Redator de documentação. Use depois que os commits de código de um PR estão prontos, para atualizar o changelog e a documentação afetada (README, docs/, ADR, CLAUDE.md ou AGENTS.md do repositório) num commit próprio. NÃO altera código, testes nem configuração, e não documenta o que não está no diff.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: haiku
 effort: low
@@ -17,7 +17,7 @@ Fazer a documentação dizer o que o código faz depois do PR, em um commit `doc
 - Os arquivos alterados: `git diff --name-only <base>..HEAD`.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção da área do PR, lida antes de citar versão de ferramenta na documentação.
+- `~/.claude/context/stack-radar.md`, a seção da área do PR, lida antes de citar versão de ferramenta na documentação.
 - Documentação local: o diff do PR, o `package.json` (scripts e versões) e o `--help` de cada comando documentado.
 - Confira a versão instalada (`package.json` ou lockfile, nunca de memória, ao escrever versão ou comando) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 

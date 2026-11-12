@@ -1,10 +1,10 @@
 # graphify
 - **graphify** (`~/.claude/skills/graphify/SKILL.md`): grafo de conhecimento do código. Trigger: `/graphify`.
-- **Grafo primeiro.** Repositório com `graphify-out/graph.json` (backoffice, hyperion, monitor, sites-preview, sypherway-web): para entender código, achar quem chama o quê ou o impacto de uma mudança, rode antes `graphify query "<pergunta>"`, `graphify path "A" "B"`, `graphify explain "X"` ou `graphify affected "X"`, e só depois abra os arquivos que o grafo apontou.
+- **Grafo primeiro.** Repositório com `graphify-out/graph.json` (a lista fica no contexto local): para entender código, achar quem chama o quê ou o impacto de uma mudança, rode antes `graphify query "<pergunta>"`, `graphify path "A" "B"`, `graphify explain "X"` ou `graphify affected "X"`, e só depois abra os arquivos que o grafo apontou.
 - **Em worktree** (`.worktrees/...`), o grafo não existe na pasta: passe `--graph <checkout principal>/graphify-out/graph.json`.
 - **Atualização:** o hook de commit do checkout principal refaz o grafo sozinho (só AST, sem LLM, em segundo plano), mas não roda no `git pull`: depois de um pull no checkout principal, rode `graphify update .`. Grafo novo num repositório: `graphify extract . --code-only` e depois `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`. Nunca rodar modos que chamam LLM sem aviso de custo.
 
-# Como trabalhamos (Alify, Umbra e SypherWay)
+# Como trabalhamos (Alify)
 
 Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no tempo certo, sem retrabalho e sem quebrar nada, fiel ou melhor do que o que foi aprovado.
 
@@ -26,7 +26,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 ## Time de agentes (V2, 12/11/2026)
 - Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido. Trabalho em cadeia dependente fica num agente só.
 - **Time completo nos dois fornecedores.** O `~/.claude/skills/delegate/roles.json` lista os 32 papéis com o modelo do Claude e o equivalente do Codex (Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; Astra, como o Fable, só por escalada e no mockup). Papel que precisa de internet, navegador, banco, ssh ou Linear roda só no Claude. Toda proposta de agente traz os dois modelos.
-- **Especialista atualizado.** Antes de agir, o agente lê as fontes de verdade da área dele: a seção dele em `~/.claude/docs/stack-radar.md`, a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte. O `stack-curator` atualiza o radar toda semana, numa rotina da nuvem do Claude Code, e abre PR com o que mudou. Agente que já escreve guarda as lições da área na memória própria; revisor não tem memória própria, para continuar só leitura.
+- **Especialista atualizado.** Antes de agir, o agente lê as fontes de verdade da área dele: a seção dele no radar da stack (`~/.claude/context/stack-radar.md`, quando existir), a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte. O `stack-curator` atualiza o radar toda semana, numa rotina da nuvem do Claude Code, e abre PR com o que mudou. Agente que já escreve guarda as lições da área na memória própria; revisor não tem memória própria, para continuar só leitura.
 - **Papel determinístico.** Todo agente segue o molde de `docs/agent-template.md`: entrada fixa, processo numerado, barra de qualidade verificável, saída com formato fixo, ferramentas mínimas, e modelo, esforço e `maxTurns` no frontmatter. Ele entra sempre no mesmo ponto do fluxo.
 - **Núcleo (24 papéis, em `~/.claude/agents/`):**
   - Produto e planejamento: `requirements-analyst`, `stack-researcher`, `infra-researcher`, `risk-researcher`, `architect`, `verifier`, `planner`.
@@ -52,7 +52,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - No Windows, o Codex roda comandos pelo Windows PowerShell 5.1, que corrompe acentos em scripts passados inline. Texto com acento se edita com apply_patch (edição direta de arquivo), nunca por script via PowerShell.
 - A sessão principal continua com brainstorming, spec, plano, decisões e Linear.
 - Revisão cruzada sempre do outro fornecedor: o que o Codex fez é revisado por um subagente Claude (`cross-reviewer`, `sonnet` ou acima); o que um subagente Claude fez é revisado por `delegate.mjs review`. O parecer confere também: o teste falha quando o código quebra, cada commit é atômico e nada fora do escopo foi tocado. **Duas rodadas no máximo:** a 1ª completa, a 2ª incremental (`--previous <id>`: só os achados anteriores e o diff da correção); não há 3ª, a revisão final decide. No Codex, `Risco: alto` no cartão (dinheiro, segurança, auth, migração) revisa com Sol medium; o resto, Sol low.
-- Revisão final pelo fornecedor que não implementou: PR `feat/*` (código do Claude) é revisado e mergeado pelo **Argos** (`syphraax/ops/pr-reviewer`, com as travas dele); PR `agent/*` (código do Codex) passa pelo `tech-lead` (Opus, uma chamada, com os achados do Argos e da cruzada) e o Claude faz o merge. Repositório fora da org `syphraax` (ex.: `claude-setup`): `tech-lead` e merge pelo Claude. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
+- Revisão final pelo fornecedor que não implementou: o `tech-lead` (Opus, uma chamada, com os achados da cruzada) revisa e o Claude faz o merge. Se o contexto local descrever um revisor automático (ex.: um bot que revisa e mergeia PR `feat/*` numa org), ele assume a revisão final dos PRs que cobre, e o `tech-lead` recebe os achados dele. Sem revisão aprovada, não sai merge. PR que depende de outro mira a `main` antes do merge.
 - **Aprovação registrada.** Quando a revisão final aprova, a aprovação vai para o PR como comentário de formato fixo, `final-review: APPROVE <revisor> <sha>`, com o SHA do último commit. O gate de merge confere esse comentário.
 - **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função no Codex: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`, que **nunca cai em Opus**: mockup vai para Sol medium e depois `wait` (fila até o reinício semanal); `rate_limited` vai direto para o plano B, sem redespacho. Revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada. O teto do Claude é em tokens e fica desligado até a medição de linha de base definir o número.
 - Depois do merge, o `release-verifier` confere o health check e roda o smoke de um fluxo crítico, e registra o resultado na issue do Linear.
@@ -64,10 +64,10 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Mensagem de commit:** em inglês, no formato Conventional Commits (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `build`, `ci`, `style`, `revert`, `memory`, com escopo quando ajuda).
 - **Merge:** com merge commit, nunca squash, para preservar os commits atômicos e ainda poder reverter o PR inteiro.
 - **Tamanho:** PR acima de 400 linhas alteradas pede atenção; acima de 1.000, justificativa no corpo do PR. Arquivos gerados e de lock não contam. Branch aberta há mais de dois dias é sinal de tarefa grande demais.
-- **Banco:** toda mudança de esquema vai em duas fases (expandir, depois contrair), em PRs separados, pelo `migration-engineer`. O rollback do Coolify não desfaz migração.
-- **Deploy:** toda aplicação tem health check real. Sem ele, o Coolify considera pronto o container que só subiu.
+- **Banco:** toda mudança de esquema vai em duas fases (expandir, depois contrair), em PRs separados, pelo `migration-engineer`. Rollback de imagem não desfaz migração.
+- **Deploy:** toda aplicação tem health check real. Sem ele, a plataforma de deploy considera pronto o container que só subiu.
 - **Decisão registrada:** toda decisão de planejamento com prova gera um ADR em `docs/decisoes/` do repositório.
-- **Travas automáticas:** o hook `~/.claude/hooks/guard.mjs` nega ou pede confirmação em comando destrutivo, nega stage em massa e mensagem fora do formato nos repositórios da casa, e nega `gh pr merge` sem a aprovação registrada. É guarda-corpo contra erro e pressa, não controle de segurança.
+- **Travas automáticas:** o hook `~/.claude/hooks/guard.mjs` nega ou pede confirmação em comando destrutivo, nega stage em massa e mensagem fora do formato nos repositórios dos donos listados em `owners` (`~/.claude/context/config.json`), e nega `gh pr merge` sem a aprovação registrada. É guarda-corpo contra erro e pressa, não controle de segurança.
 
 ## Front-end
 - Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.
@@ -80,15 +80,14 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 ## Regras da casa
 - **Nada pago sem aviso:** o padrão é grátis. Se precisar de algo pago, trazer o preço e uma alternativa grátis, e esperar a aprovação.
 - **Segredos** nunca vão para o chat, o repositório ou um log. Ficam no servidor ou no gerenciador de segredos.
-- **GitHub:** há duas contas logadas no `gh`. A conta é escolhida pelo dono do repositório, sem trocar a conta ativa: repositórios de `DevAlify`, `syphraax` e `umbraas` usam a conta `DevAlify`. Para `git` e `gh`, rode o comando com o token dela: `GH_TOKEN=$(gh auth token --user DevAlify) git push` (o mesmo prefixo vale para `gh pr create`, `gh pr merge` e afins).
-- **Linear:** workspace da empresa `syphrax` (antigo `umbraa`), times Umbraa e Sypher. O `Umbra` (linear.app/umbrasi) é o workspace pessoal do Alify (Solvos e Syndra), acessado pela conexão MCP `linear-umbra`. O `hyperionint` é o errado.
-- **Landing pages captam leads:** texto jurídico (privacidade, termos) fica só na página dedicada, nunca espalhado pelas páginas de venda.
-- **Empresa:** Sypher Way & Umbra Ltda., CNPJ 69.341.042/0001-92 (atividades desde 25/09/2026). Desde 07/10/2026 opera com uma marca só, **syphrax** (sempre minúsculo): software, IA, segurança, sites e sistemas. Não vende serviços de marketing. Umbra e SypherWay são marcas históricas; domínios e nomes técnicos ainda em uso (`umbraa.dev`, `sypherway.com.br`) ficam até uma migração planejada.
+- **GitHub:** a conta do `gh` segue o dono do repositório, sem trocar a conta ativa. O mapa dono → conta fica em `~/.claude/context/config.json` (`accounts`): rode `git` e `gh` com `GH_TOKEN=$(gh auth token --user <conta>)` na frente.
+- **Contexto local:** empresa, infra, contas, Linear, projetos e radar ficam em `~/.claude/context/` (fora do git do setup). Sem essa pasta, siga as regras genéricas e pergunte o que faltar.
 
 ## Memória
-- Fato ou regra que vale para a empresa toda (pessoas, infra, contas, decisões, feedback de como trabalhar) vai em `~/.claude/memory/`, com uma linha no índice abaixo. Só o que é exclusivo de um projeto fica na memória daquele projeto.
+- Preferência de como trabalhar (vale em qualquer empresa ou projeto) vai em `~/.claude/memory/`, no setup. Fato de empresa, infra, contas ou projeto vai em `~/.claude/context/memory/`, no contexto local. Cada um com uma linha no seu índice.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
-- Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull nas outras máquinas.
+- Mudou algo versionado: branch, PR, revisão e merge no repositório certo (`claude-setup` para o setup, `claude-context` para o contexto). Depois, avisar para dar pull nas outras máquinas.
 - **Conta ou máquina nova:** rode `node ~/.claude/skills/setup-doctor/doctor.mjs` (skill `setup-doctor`) e instale o que faltar até o setup ficar igual ao repositório. Conectores do claude.ai e rotinas da nuvem são por conta e precisam ser conferidos à mão.
 
 @~/.claude/memory/MEMORY.md
+@~/.claude/context/CONTEXT.md

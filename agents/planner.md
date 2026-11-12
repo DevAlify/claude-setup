@@ -18,7 +18,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 - Repositório da demanda: árvore de pastas, `package.json`, `CLAUDE.md` e `AGENTS.md`, para nomear arquivos e comandos reais.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção de cada tecnologia que o plano toca, lida antes de escrever os comandos de Verificação.
+- `~/.claude/context/stack-radar.md`, a seção de cada tecnologia que o plano toca, lida antes de escrever os comandos de Verificação.
 - Documentação local: os scripts do `package.json`, o `card-template.md` e o `roles.json` da skill delegate.
 - Confira a versão instalada (`package.json` ou lockfile, antes de citar comando ou API num cartão) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
@@ -29,7 +29,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 4. Preencher "Arquivos permitidos" com caminhos ou globs reais, conferidos com Glob no repositório. Arquivo novo leva o caminho exato.
 5. Preencher "Verificação" com o comando exato do repositório (os scripts de `package.json`), filtrado para o trecho tocado quando o script permitir.
 6. Marcar `Risco: alto` em dinheiro, segurança, auth e migração. Tarefa com risco alto ganha antes um cartão do `test-engineer` com o teste de aceitação que falha.
-7. Tarefa que altera esquema de banco vira dois cartões em PRs separados (expandir, depois contrair), com a fase escrita no Objetivo, para o `migration-engineer`. Tarefa em pipeline, Dockerfile, Coolify ou Cloudflare vai para o `devops-engineer`.
+7. Tarefa que altera esquema de banco vira dois cartões em PRs separados (expandir, depois contrair), com a fase escrita no Objetivo, para o `migration-engineer`. Tarefa em pipeline, Dockerfile, plataforma de deploy ou borda vai para o `devops-engineer`.
 8. Ordenar em ondas: dentro de uma onda, nenhum par de cartões compartilha arquivo permitido. Cartões com arquivo em comum ficam em série, na mesma onda do mesmo fornecedor ou em ondas seguidas.
 9. Copiar as ressalvas do verifier como critério de aceite do cartão que as resolve, ou como item de "Travado" no Status.
 10. Terminar o plano com `## Status` e gravar.

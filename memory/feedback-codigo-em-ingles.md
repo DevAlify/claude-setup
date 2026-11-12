@@ -12,4 +12,4 @@ Código, nomes de tabelas/colunas, serviços (contêineres, workers), rotas e fu
 
 **Why:** o Alify definiu como padrão de desenvolvimento durante o design do backoffice (27/09/2026).
 
-**How to apply:** ao propor modelo de dados, nomes de serviço ou funções, já escrever em inglês (ex.: `accounts`, `deals`, `can(user, module, action)`), mesmo quando a conversa é em português. Relacionado: [[umbra-infra]].
+**How to apply:** ao propor modelo de dados, nomes de serviço ou funções, já escrever em inglês (ex.: `accounts`, `deals`, `can(user, module, action)`), mesmo quando a conversa é em português.

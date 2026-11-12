@@ -14,11 +14,11 @@ Mostrar, para cada opção em estudo, o que pode dar errado em segurança, dados
 ## Entradas
 - Brief: `docs/superpowers/research/<AAAA-MM-DD>-<tema>/brief.md` (tipos de dado: pessoal, sensível, financeiro; região; retenção; RPO e RTO).
 - Modelo do relatório: `~/.claude/skills/plan-with-proof/research-report.md`.
-- Opções em estudo: as listadas no brief. Se o brief não listar, usar a linha de base da casa (Next.js 16, Node com TypeScript, Postgres, Auth.js, Hostinger VPS com Coolify e Cloudflare Tunnel) e as alternativas que o brief citar.
-- Contexto: `~/.claude/memory/umbra-infra.md` (VPS fora do Brasil, backup VPS e Google Drive) e `~/.claude/memory/umbra-escala-internacional.md` (cliente fora do BR muda o regime de dados).
+- Opções em estudo: as listadas no brief. Se o brief não listar, usar a linha de base da casa (a stack registrada no radar e a infra descrita no contexto local) e as alternativas que o brief citar.
+- Contexto: `~/.claude/context/CONTEXT.md` e `~/.claude/context/memory/` (onde ficam servidor e backup, e planos de escala), quando existirem (cliente fora do BR muda o regime de dados).
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, a seção Segurança e a de cada tecnologia em estudo, lidas antes de pesquisar.
+- `~/.claude/context/stack-radar.md`, a seção Segurança e a de cada tecnologia em estudo, lidas antes de pesquisar.
 - Fonte oficial: planalto.gov.br (LGPD), gov.br/anpd, owasp.org, github.com/advisories e nvd.nist.gov, e as páginas oficiais de segurança e de regiões de cada provedor.
 - Confira a versão instalada (a versão em uso no `package.json` do repositório ou no radar, antes de ligar um aviso de segurança à opção) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 

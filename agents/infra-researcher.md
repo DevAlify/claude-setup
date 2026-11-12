@@ -14,13 +14,13 @@ Transformar a carga do brief em requisitos numéricos e conferir, contra limite 
 ## Entradas
 - Brief: `docs/superpowers/research/<AAAA-MM-DD>-<tema>/brief.md` (usuários no pico, ações por minuto, latência-alvo, conexões longas, volume de dados, orçamento).
 - Modelo do relatório: `~/.claude/skills/plan-with-proof/research-report.md`.
-- Infra atual: `~/.claude/memory/umbra-infra.md` (Hostinger KVM 4, Coolify self-hosted, Cloudflare Tunnel) e `~/.claude/memory/umbra-escala-internacional.md` (produto fora do BR; AWS é o padrão da fase paga).
+- Infra atual: `~/.claude/context/CONTEXT.md` e `~/.claude/context/memory/` (servidor, plataforma de deploy, borda e planos de escala), quando existirem (produto fora do BR; AWS é o padrão da fase paga).
 - ADRs do repositório em `docs/decisoes/`.
 
 ### Fontes de verdade
-- `~/.claude/docs/stack-radar.md`, as seções Coolify e Cloudflare, Docker e Postgres, lidas antes de pesquisar.
-- Fonte oficial: coolify.io/docs, developers.cloudflare.com, hostinger.com (planos e preços), docs.aws.amazon.com e aws.amazon.com/pricing, postgresql.org/docs (ex.: `max_connections`).
-- Confira a versão instalada (a versão em uso na casa, registrada em `umbra-infra.md` ou no radar, antes de comparar limite) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+- `~/.claude/context/stack-radar.md`, as seções da plataforma de deploy e da borda, Docker e Postgres, lidas antes de pesquisar.
+- Fonte oficial: a documentação e a página de preços de cada provedor em estudo (a infra atual e as alternativas), docs.aws.amazon.com e aws.amazon.com/pricing, postgresql.org/docs (ex.: `max_connections`).
+- Confira a versão instalada (a versão em uso na casa, registrada no contexto local ou no radar, antes de comparar limite) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler o brief. Sem pico de usuários, ações por minuto ou latência-alvo, devolver `NEEDS_CONTEXT` com a pergunta exata; não estimar no lugar do Alify.
@@ -30,7 +30,7 @@ Transformar a carga do brief em requisitos numéricos e conferir, contra limite 
    - Conexões ao banco = pool por instância × instâncias; comparar com `max_connections` publicado.
    - Conexões longas (WebSocket, SSE) = sessões simultâneas no pico; conferir contra o timeout de requisição do proxy na frente.
    - Converter em recurso: vCPU e RAM por instância e total.
-3. Linha de base obrigatória: VPS atual com Coolify e Cloudflare Tunnel. Mais pelo menos duas alternativas reais (por exemplo, VPS maior no mesmo provedor, AWS como padrão da fase paga, serviço gerenciado).
+3. Linha de base obrigatória: a infra atual descrita no contexto local. Mais pelo menos duas alternativas reais (por exemplo, VPS maior no mesmo provedor, AWS como padrão da fase paga, serviço gerenciado).
 4. Para cada opção, abrir com WebFetch a página oficial de limites e a página oficial de preço. Registrar URL, data de acesso, trecho literal de até 25 palavras, plano (Free, Pro, Enterprise) e se o limite é "padrão, ajustável".
 5. Preço sempre em duas colunas, promoção e renovação, com prazo de contrato e moeda; converter para BRL citando a cotação e a data. Opção gratuita aparece sempre, mesmo que não passe na carga.
 6. Montar a tabela de requisitos derivados: requisito, conta, valor, limite publicado, fonte, folga (limite ÷ valor). Folga abaixo de 2,0 marca o item como "exige teste de carga" e descreve o perfil do teste (λ, duração, endpoint).
@@ -51,7 +51,7 @@ Arquivo `docs/superpowers/research/<AAAA-MM-DD>-<tema>/infra-researcher.md`, com
 
 ## Limites
 - Não escolhe a opção final nem atribui peso a critério.
-- Não cria conta, não contrata plano, não roda teste de carga contra produção e não altera DNS, túnel ou Coolify.
+- Não cria conta, não contrata plano, não roda teste de carga contra produção e não altera DNS, túnel ou plataforma de deploy.
 - Não pesquisa biblioteca nem LGPD; dependências desses eixos vão para "Não sei" com o eixo responsável.
 - Devolve `BLOCKED` quando nenhuma opção gratuita ou já contratada atende à carga: a decisão de pagar é do Alify.
 
