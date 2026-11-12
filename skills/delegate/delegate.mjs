@@ -284,7 +284,8 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   const kind = ok ? null : failureKind(eventsText, stderr);
   meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
   if (kind === 'capacity') meta.failReason = 'capacity';
-  delete meta.verifyError;
+  // a verifyError from the previous attempt stays until verification passes, even if this attempt changes nothing
+  const verifyPending = Boolean(meta.verifyError);
   delete meta.stashed;
   if (result && ['DONE', 'DONE_WITH_CONCERNS'].includes(meta.status)) {
     let committed = false;
@@ -325,11 +326,13 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
       meta.status = 'failed';
       meta.commitError = error.message;
     }
-    if (committed && process.env.DELEGATE_SKIP_VERIFY !== '1') {
+    if (process.env.DELEGATE_SKIP_VERIFY === '1') delete meta.verifyError;
+    else if (committed || verifyPending) {
       const command = meta.verification ?? cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Verificação');
       try {
         if (!command.trim()) throw new Error('empty verification command');
         execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
+        delete meta.verifyError;
       } catch (error) {
         meta.status = 'failed';
         const output = [error.stdout, error.stderr].filter(part => part?.length).map(part => part.toString()).join('\n');

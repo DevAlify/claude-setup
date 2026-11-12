@@ -1115,3 +1115,20 @@ test('reviewTask rejects an unknown risk', async () => {
   const { worktree } = await runTask({ cardPath: card });
   await assert.rejects(reviewTask({ worktree, risk: 'high' }), /invalid risk "high": use normal or alto/);
 });
+
+test('resume without changes keeps a failed verification pending until the command passes', async () => {
+  const { card } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, 'Verificação: node -e "process.exit(1)"'));
+  const first = await runTask({ cardPath: card });
+  assert.equal(first.status, 'failed');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  const messagePath = join(dirname(card), 'msg.md');
+  writeFileSync(messagePath, 'nothing to change');
+  const again = await resumeTask({ id: first.id, messagePath });
+  assert.equal(again.status, 'failed');
+  assert.equal(typeof again.verifyError, 'string');
+  writeFileSync(messagePath, 'now it passes\nVerificação: node -e "process.exit(0)"\n');
+  const fixed = await resumeTask({ id: first.id, messagePath });
+  assert.equal(fixed.status, 'DONE');
+  assert.equal(fixed.verifyError, undefined);
+});
