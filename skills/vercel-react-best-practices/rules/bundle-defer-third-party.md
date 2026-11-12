@@ -29,19 +29,32 @@ export default function RootLayout({ children }) {
 **Correct (loads after hydration):**
 
 ```tsx
+// app/deferred-analytics.tsx
+'use client'
+
 import dynamic from 'next/dynamic'
 
+// `ssr: false` is only allowed inside a Client Component
 const Analytics = dynamic(
   () => import('@vercel/analytics/react').then(m => m.Analytics),
   { ssr: false }
 )
+
+export function DeferredAnalytics() {
+  return <Analytics />
+}
+```
+
+```tsx
+// app/layout.tsx
+import { DeferredAnalytics } from './deferred-analytics'
 
 export default function RootLayout({ children }) {
   return (
     <html>
       <body>
         {children}
-        <Analytics />
+        <DeferredAnalytics />
       </body>
     </html>
   )
