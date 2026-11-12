@@ -3,6 +3,7 @@
 // shapes of a command, not every possible obfuscation (see README of the hook in the spec).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-z0-9._/-]+\))?!?: .+/;
@@ -93,6 +94,24 @@ function gitArgs(tokens) {
     else break;
   }
   return tokens.slice(i);
+}
+
+// effective directory of a git command: -C is cumulative (each relative to the previous), --work-tree/--git-dir simple forms
+function gitDir(tokens, cwd) {
+  let dir = cwd ?? ".";
+  let tree;
+  let gdir;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === "-C") dir = resolve(dir, tokens[++i] ?? ".");
+    else if (t === "--work-tree") tree = resolve(dir, tokens[++i] ?? ".");
+    else if (t === "--git-dir") gdir = resolve(dir, tokens[++i] ?? ".");
+    else if (t.startsWith("--work-tree=")) tree = resolve(dir, t.slice(12));
+    else if (t.startsWith("--git-dir=")) gdir = resolve(dir, t.slice(10));
+    else if (GIT_VAL.has(t)) i++;
+    else if (!/^--(namespace|exec-path)=/.test(t) && !GIT_BOOL.has(t)) break;
+  }
+  return tree ?? gdir ?? dir;
 }
 
 const cluster = (t, ch) => /^-[a-zA-Z]+$/.test(t) && ch.test(t);
@@ -229,13 +248,17 @@ function mergeRule(tokens, ctx) {
     const t = tokens[i];
     if (t === "-R" || t === "--repo") repo = tokens[++i];
     else if (t.startsWith("--repo=")) repo = t.slice(7);
+    else if (t.startsWith("-R=")) repo = t.slice(3);
     else if (VAL_FLAGS.has(t)) i++;
     else if (t.startsWith("-")) flags.push(t);
     else pos.push(t);
   }
   if (pos[0] !== "pr" || pos[1] !== "merge") return null;
+  // repo from -R/--repo (optionally with host) or from a PR URL selector
+  const url = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
   const parts = (repo ?? "").split("/");
-  const owner = parts.length === 2 && parts[0] ? parts[0] : ctx.owner();
+  if (parts.length === 3) parts.shift();
+  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[1] : ctx.owner();
   if (!ctx.listed(owner)) return null;
   if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
     return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge ou --rebase.");
@@ -300,7 +323,7 @@ function scan(command, ctx, depth, out) {
         const a = gitAsk(rest);
         if (a) out.push(a);
         if (rest[0] === "add" || rest[0] === "commit") {
-          const owner = ctx.owner();
+          const owner = ctx.owner(gitDir(tokens, ctx.cwd));
           if (ctx.listed(owner)) {
             const r = rest[0] === "add" ? addRule(rest) : commitRule(rest);
             if (r) out.push(r);
@@ -318,20 +341,21 @@ function scan(command, ctx, depth, out) {
 export function decide({ tool, command, cwd }, deps) {
   if (!["Bash", "PowerShell"].includes(tool) || typeof command !== "string" || !command.trim()) return null;
   const owners = (deps.config?.owners ?? []).map((o) => o.toLowerCase());
-  let cached;
+  const cache = new Map();
   const ctx = {
     deps,
+    cwd,
     ps: tool === "PowerShell",
     env: deps.env ?? process.env,
-    owner() {
-      if (cached === undefined) {
+    owner(dir = cwd) {
+      if (!cache.has(dir)) {
         try {
-          cached = deps.remoteOwner(cwd) ?? null;
+          cache.set(dir, deps.remoteOwner(dir) ?? null);
         } catch {
-          cached = null;
+          cache.set(dir, null);
         }
       }
-      return cached;
+      return cache.get(dir);
     },
     listed: (o) => !!o && owners.includes(String(o).toLowerCase()),
   };

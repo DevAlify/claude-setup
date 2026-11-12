@@ -229,3 +229,30 @@ test("e2e ignores other tools and survives bad input", () => {
   r = exec(JSON.stringify({ tool_name: "Bash", tool_input: {} }));
   assert.deepEqual([r.status, r.stdout], [0, ""]);
 });
+
+// effective git directory (-C) decides the owner
+const byDir = (map) => ({ remoteOwner: (d) => map[String(d).split(/[\\/]/).pop()] ?? "outsider" });
+test("rule 2 uses the repository targeted by -C", () => {
+  const o = byDir({ home: "DevAlify" });
+  assert.equal(kind("git -C /w/home add -A", o), "deny");
+  assert.equal(kind('git -C /w/home commit -m "oops"', o), "deny");
+  assert.equal(kind("git -C /w/other add -A", { ...o, remoteOwner: (d) => (/home$/.test(d) ? "DevAlify" : "outsider") }), "pass");
+  // cwd is a listed repo, -C points outside: passes
+  assert.equal(kind("git -C /w/out add -A", { remoteOwner: (d) => (/out$/.test(d) ? "outsider" : "DevAlify") }), "pass");
+  // chained and relative -C
+  assert.equal(kind("git -C /w -C home add -A", o), "deny");
+  assert.equal(kind("git -C /w -C ../w/home add -A", o), "deny");
+  assert.equal(kind("git --work-tree=/w/home add -A", o), "deny");
+});
+test("rule 3 PR URL and --repo forms decide the repository", () => {
+  const out = { remoteOwner: () => "outsider" };
+  const url = "https://github.com/DevAlify/repo/pull/7";
+  assert.equal(run(`gh pr merge ${url} --merge`, { ...out, prInfo: () => info() }).decision, "deny");
+  let got;
+  const prInfo = (args, owner) => ((got = { args, owner }), info({ reviewDecision: "APPROVED" }));
+  assert.equal(run(`gh pr merge ${url} --merge`, { ...out, prInfo }), null);
+  assert.equal(got.owner, "DevAlify");
+  assert.equal(run("gh pr merge https://github.com/stranger/repo/pull/7 --squash", out), null);
+  for (const f of ["-R DevAlify/repo", "--repo DevAlify/repo", "-R=DevAlify/repo", "--repo=DevAlify/repo", "-R github.com/DevAlify/repo"])
+    assert.equal(run(`gh pr merge 7 ${f}`, { ...out, prInfo: () => info() }).decision, "deny", f);
+});
