@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { decide, parseOwner } from "../guard.mjs";
 
 const config = JSON.parse(readFileSync(new URL("../guard.config.json", import.meta.url), "utf8"));
@@ -194,6 +195,40 @@ test("rule 3 owner from -R and selectors passed to prInfo", () => {
   assert.equal(run("gh pr merge 7 --repo other/repo --squash", { remoteOwner: () => "DevAlify" }), null);
   assert.equal(run("gh pr merge 7 -R other/repo", { remoteOwner: () => "DevAlify" }), null);
   assert.equal(kind('bash -c "gh pr merge 7 --squash"'), "deny");
+});
+
+// review fixes
+const TOK = "GH_TOKEN=$(gh auth token --user DevAlify)";
+test("command substitution in env prefix does not hide the command", () => {
+  assert.equal(kind(`${TOK} gh pr merge 41 --merge`, { prInfo: () => info() }), "deny");
+  assert.equal(kind(`${TOK} gh pr merge 41 --squash`), "deny");
+  assert.equal(kind(`${TOK} git commit -am "bad"`), "deny");
+  assert.equal(kind(`${TOK} git add -A`), "deny");
+  assert.equal(kind(`GH_TOKEN="$(gh auth token --user DevAlify)" gh pr merge 41 --squash`), "deny");
+  assert.equal(kind("GH_TOKEN=`gh auth token` git add -A"), "deny");
+  assert.equal(kind(`${TOK} gh pr create --fill`), "pass");
+  assert.equal(kind("A=1 B=$(echo x; echo y) git add -A"), "deny");
+  assert.equal(kind('A=$(echo "a | b" && (echo c)) git add -A'), "deny");
+});
+test("git -C expands ~, $HOME and msys drive paths", () => {
+  let dir;
+  const o = { home: "/h", remoteOwner: (d) => ((dir = d), "DevAlify") };
+  assert.equal(kind("git -C ~/.claude add -A", o), "deny");
+  assert.equal(dir, resolve("/h", ".claude"));
+  assert.equal(kind("git -C $HOME/r add -A", o), "deny");
+  assert.equal(dir, resolve("/h", "r"));
+});
+test("git -C /c/Users/x/repo maps to C:/", { skip: process.platform !== "win32" }, () => {
+  let dir;
+  run("git -C /c/Users/x/repo add -A", { remoteOwner: (d) => ((dir = d), "DevAlify") });
+  assert.equal(dir, resolve("C:/Users/x/repo"));
+});
+test("kill -n is Name only in PowerShell", () => {
+  assert.equal(kind("kill -n 9 1234", other), "pass");
+  assert.equal(kind("kill -Name node", other, "PowerShell"), "deny");
+});
+test("commit scope accepts uppercase", () => {
+  assert.equal(kind('git commit -m "feat(UMB-222): x"'), "pass");
 });
 
 test("parseOwner", () => {

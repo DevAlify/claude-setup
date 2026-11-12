@@ -3,15 +3,36 @@
 // shapes of a command, not every possible obfuscation (see README of the hook in the spec).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-z0-9._/-]+\))?!?: .+/;
+const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
 
 // ---------- text helpers ----------
 
 // `\"` is an escape inside double quotes unless it closes the string (end or before space/operator), e.g. "C:\"
 const escQ = (s, i) => s[i] === "\\" && s[i + 1] === '"' && i + 2 < s.length && !/[\s;|&]/.test(s[i + 2]);
+
+// index of the last char of a $( ... ) or backtick substitution starting at s[i] (nested parens and quotes inside), or -1
+function subEnd(s, i) {
+  if (s[i] === "`") {
+    const j = s.indexOf("`", i + 1);
+    return j < 0 ? s.length - 1 : j;
+  }
+  if (s[i] !== "$" || s[i + 1] !== "(") return -1;
+  let depth = 1;
+  for (let j = i + 2; j < s.length; j++) {
+    const c = s[j];
+    if (c === "'" || c === '"') {
+      const k = s.indexOf(c, j + 1);
+      if (k < 0) return s.length - 1;
+      j = k;
+    } else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return j;
+  }
+  return s.length - 1;
+}
 
 function split(s, mode) {
   const out = [];
@@ -19,6 +40,14 @@ function split(s, mode) {
   let q = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
+    if (q !== "'") {
+      const e = subEnd(s, i);
+      if (e >= 0) {
+        cur += s.slice(i, e + 1);
+        i = e;
+        continue;
+      }
+    }
     if (q) {
       if (q === '"' && escQ(s, i)) {
         cur += '\\"';
@@ -52,6 +81,15 @@ function tokenize(s) {
   let q = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
+    if (q !== "'") {
+      const e = subEnd(s, i);
+      if (e >= 0) {
+        cur += s.slice(i, e + 1);
+        has = true;
+        i = e;
+        continue;
+      }
+    }
     if (q) {
       if (q === '"' && escQ(s, i)) {
         cur += '"';
@@ -97,17 +135,22 @@ function gitArgs(tokens) {
 }
 
 // effective directory of a git command: -C is cumulative (each relative to the previous), --work-tree/--git-dir simple forms
-function gitDir(tokens, cwd) {
+function gitDir(tokens, cwd, home) {
+  // ~ and $HOME become the user directory; on Windows msys /c/x becomes C:/x
+  const fix = (p) => {
+    if (process.platform === "win32") p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`);
+    return p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|\\|$)/, () => home);
+  };
   let dir = cwd ?? ".";
   let tree;
   let gdir;
   for (let i = 1; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t === "-C") dir = resolve(dir, tokens[++i] ?? ".");
-    else if (t === "--work-tree") tree = resolve(dir, tokens[++i] ?? ".");
-    else if (t === "--git-dir") gdir = resolve(dir, tokens[++i] ?? ".");
-    else if (t.startsWith("--work-tree=")) tree = resolve(dir, t.slice(12));
-    else if (t.startsWith("--git-dir=")) gdir = resolve(dir, t.slice(10));
+    if (t === "-C") dir = resolve(dir, fix(tokens[++i] ?? "."));
+    else if (t === "--work-tree") tree = resolve(dir, fix(tokens[++i] ?? "."));
+    else if (t === "--git-dir") gdir = resolve(dir, fix(tokens[++i] ?? "."));
+    else if (t.startsWith("--work-tree=")) tree = resolve(dir, fix(t.slice(12)));
+    else if (t.startsWith("--git-dir=")) gdir = resolve(dir, fix(t.slice(10)));
     else if (GIT_VAL.has(t)) i++;
     else if (!/^--(namespace|exec-path)=/.test(t) && !GIT_BOOL.has(t)) break;
   }
@@ -170,7 +213,7 @@ function destructive(cmd, tokens, ctx) {
   }
   if (cmd === "taskkill" && rest.some((t) => t.toLowerCase() === "/im"))
     return rule("deny", "taskkill /IM derruba todos os processos com esse nome (já derrubou o Node do MCP e do Codex). Mate processo só pelo PID: taskkill /PID <pid>.");
-  if (["stop-process", "spps", "kill"].includes(cmd) && rest.some((t) => /^-n(a(m(e)?)?)?$/i.test(t)))
+  if (["stop-process", "spps", ...(ctx.ps ? ["kill"] : [])].includes(cmd) && rest.some((t) => /^-n(a(m(e)?)?)?$/i.test(t)))
     return rule("deny", "Stop-Process -Name derruba todos os processos com esse nome. Mate processo só pelo PID: Stop-Process -Id <pid>.");
   if (["pkill", "killall"].includes(cmd) && rest.flatMap((t) => t.split(/\s+/)).some((t) => ["node", "chrome", "code"].includes(base(t))))
     return rule("deny", `${cmd} de node/chrome/code derruba processos de outras sessões. Mate processo só pelo PID: kill <pid>.`);
@@ -323,7 +366,7 @@ function scan(command, ctx, depth, out) {
         const a = gitAsk(rest);
         if (a) out.push(a);
         if (rest[0] === "add" || rest[0] === "commit") {
-          const owner = ctx.owner(gitDir(tokens, ctx.cwd));
+          const owner = ctx.owner(gitDir(tokens, ctx.cwd, ctx.deps.home ?? homedir()));
           if (ctx.listed(owner)) {
             const r = rest[0] === "add" ? addRule(rest) : commitRule(rest);
             if (r) out.push(r);
@@ -367,7 +410,7 @@ export function decide({ tool, command, cwd }, deps) {
 // ---------- real dependencies and entry point ----------
 
 function realDeps(cwd, config) {
-  const opts = (extra) => ({ encoding: "utf8", timeout: 20000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
+  const opts = (extra) => ({ encoding: "utf8", timeout: 8000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   return {
     config,
     env: process.env,
