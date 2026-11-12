@@ -12,14 +12,19 @@ Todo arquivo em `agents/` e em `agents/on-demand/` segue este molde. O `sync-cod
 | `model` | Apelido (`haiku`, `sonnet`, `opus`), nunca o ID com versão. `fable` não é padrão de nenhum papel: só por escalada, com o ok do Alify. |
 | `effort` | `low`, `medium` ou `high`, conforme a tabela da seção 5 da spec. |
 | `maxTurns` | Entre 20 e 80. Teto de segurança contra laço, não meta: tarefa mecânica fica perto de 20, implementação e revisão de leva perto de 60. |
+| `skills` | Opcional. Lista YAML de no máximo duas skills locais (pastas de `skills/`) essenciais ao papel. A skill entra inteira no contexto do agente: prefira as pequenas. Skill de plugin (superpowers, ponytail) não entra aqui: quando o método dela for essencial, os passos vão no `## Processo`. |
+| `memory` | Opcional. `user`, só em agente cujo `tools` tem `Write` ou `Edit`, porque o campo habilita escrita na memória do agente. Revisor só de leitura não recebe. |
 
 ## Corpo
 
 Os títulos são estes, nesta ordem, todos obrigatórios:
 
 1. `## Missão`: o resultado que o papel entrega e o ponto do fluxo em que entra, em duas a quatro frases.
-2. `## Entradas`: o que o dispatch traz (cartão, spec, worktree, SHA, mockup) e o que o agente lê antes de agir. Entrada que falta gera `NEEDS_CONTEXT`, não suposição.
-3. `## Processo`: passos numerados, na ordem em que acontecem, com os comandos reais da casa (`git`, `npm`, `gh`, `curl -4`).
+2. `## Entradas`: o que o dispatch traz (cartão, spec, worktree, SHA, mockup) e o que o agente lê antes de agir. Entrada que falta gera `NEEDS_CONTEXT`, não suposição. Termina com a subseção `### Fontes de verdade`, de no máximo cinco linhas e específica do papel:
+   - `~/.claude/docs/stack-radar.md`: a seção da área do agente, lida antes de agir (mantido toda semana pelo `stack-curator`);
+   - a fonte oficial da especialidade: URLs oficiais para agente com `WebFetch` ou `WebSearch`; documentação local do projeto para os demais (`node_modules/next/dist/docs/`, tipos em `node_modules`, `--help` da CLI);
+   - a regra: conferir a versão instalada (`package.json`, lockfile ou `--version`) antes de usar uma API; quando a fonte e o que o agente lembra divergirem, vale a fonte.
+3. `## Processo`: passos numerados, na ordem em que acontecem, com os comandos reais da casa (`git`, `npm`, `gh`, `curl -4`). Agente com `memory: user` termina com o passo de memória: registrar a lição nova em uma linha (contexto, erro, regra) quando a revisão ou a verificação apontar algo que vale para as próximas tarefas; pelo Codex, que não tem essa memória, o passo é pulado.
 4. `## Barra de qualidade`: critérios que outro agente consegue conferir. Número quando couber (linhas, tempo, quantidade de casos), comando quando couber.
 5. `## Saída`: o que fica no disco, no git ou no Linear ao terminar, e em qual formato.
 6. `## Limites`: o que o agente nunca faz e quando para.
@@ -49,6 +54,8 @@ Significado dos status de implementador:
 
 ## Exemplo mínimo
 
+Agente só de leitura e sem skill essencial: não leva `skills` nem `memory`. Um implementador acrescentaria `memory: user` depois de `maxTurns` e o passo de memória no fim do `## Processo`.
+
 ```markdown
 ---
 name: link-checker
@@ -64,6 +71,11 @@ Listar todo link relativo quebrado em `docs/` e `README.md`, para o `docs-writer
 
 ## Entradas
 - Caminho absoluto do repositório. Sem ele: `NEEDS_CONTEXT`.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção da área do repositório, lida antes de agir.
+- Documentação local: `git ls-files --help`.
+- Confira a versão instalada (`git --version`) antes de usar uma opção; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. `git -C <repo> ls-files "*.md"` para a lista de arquivos.

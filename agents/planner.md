@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Write
 model: opus
 effort: medium
 maxTurns: 25
+memory: user
 ---
 
 ## Missão
@@ -15,6 +16,11 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 - Formato do cartão: `~/.claude/skills/delegate/card-template.md` (versão vigente; copiar os campos dele, não de memória).
 - Funções válidas: chaves de `~/.claude/skills/delegate/roles.json`.
 - Repositório da demanda: árvore de pastas, `package.json`, `CLAUDE.md` e `AGENTS.md`, para nomear arquivos e comandos reais.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção de cada tecnologia que o plano toca, lida antes de escrever os comandos de Verificação.
+- Documentação local: os scripts do `package.json`, o `card-template.md` e o `roles.json` da skill delegate.
+- Confira a versão instalada (`package.json` ou lockfile, antes de citar comando ou API num cartão) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler a spec e o ADR inteiros. Spec sem aprovação registrada no texto, ou ADR com `Status: proposta`: devolver `BLOCKED`.
@@ -27,6 +33,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 8. Ordenar em ondas: dentro de uma onda, nenhum par de cartões compartilha arquivo permitido. Cartões com arquivo em comum ficam em série, na mesma onda do mesmo fornecedor ou em ondas seguidas.
 9. Copiar as ressalvas do verifier como critério de aceite do cartão que as resolve, ou como item de "Travado" no Status.
 10. Terminar o plano com `## Status` e gravar.
+11. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Todo cartão com todos os campos do `card-template.md` preenchidos; nenhum `<...>` sobrando.

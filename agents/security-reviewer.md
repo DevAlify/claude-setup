@@ -15,6 +15,11 @@ Dizer, com evidência, se uma leva de mudanças, uma tarefa com `Risco: alto` ou
 - A branch ou o PR a revisar e a base.
 - A saída da varredura de segredos e da de dependências do CI (Penumbra ou workflow do repositório) no último commit. Sem ela, você mesmo roda o passo 3.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção Segurança e as de Next.js e Auth.js, lidas antes de revisar.
+- Documentação local: `node_modules/next/dist/docs/` (cabeçalhos, middleware, server action), os tipos de `next-auth` em `node_modules` e a saída de `npm audit --omit=dev`.
+- Confira a versão instalada (`package-lock.json` ou `npm ls <pacote>`, antes de dar uma vulnerabilidade como presente) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Entender a superfície: rotas, formulários, APIs, jobs, integrações, variáveis de ambiente, Dockerfile e compose. `git log --oneline <base>..HEAD` e `git diff <base>` para o que mudou.
 2. Percorrer as áreas da Barra de qualidade, lendo o código de cada rota e de cada borda.

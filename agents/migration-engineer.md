@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: high
 maxTurns: 50
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Mudar o esquema do Postgres sem quebrar a versão do código que está no ar, pa
 - Cartão com `Risco: alto` e a fase declarada no Objetivo: `Fase: expand` ou `Fase: contract`. Sem fase declarada: `NEEDS_CONTEXT`.
 - Na fase `contract`: o SHA do deploy em produção que já não lê nem escreve a coluna ou tabela que sai. Sem ele: `BLOCKED`.
 - A spec com o modelo de dados aprovado e o `CLAUDE.md`/`AGENTS.md` do repositório.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção Postgres e a da ferramenta de migração (ex.: Drizzle), lidas antes de agir.
+- Documentação local: `npx drizzle-kit --help` (ou a CLI da ferramenta do repositório), os tipos do ORM em `node_modules` e `psql --help`.
+- Confira a versão instalada (`package.json` para a ferramenta e a imagem `postgres:<versão>` do compose) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Descobrir a ferramenta de migração que o repositório já usa (`package.json`, pasta de migrações; o backoffice usa drizzle). Nunca introduza outra.
@@ -28,6 +34,7 @@ Mudar o esquema do Postgres sem quebrar a versão do código que está no ar, pa
 7. Testar ida e volta num Postgres descartável, na mesma versão major do compose do repositório: `docker run -d --rm -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:<versão>` e guardar o ID do container. Aplicar a migração, rodar a reversão, aplicar de novo. As três precisam passar. Parar com `docker stop <id>`, pelo ID, nunca por nome.
 8. Rodar os testes do repositório contra o esquema novo e o comando de Verificação do cartão.
 9. Commitar: `git add <arquivo da migração> <snapshot>` pelo nome e `git commit -m "feat(db): <subject>"` (ou `refactor(db)` na contração). Pelo Codex, devolva `commit_message` e não commite.
+10. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - PR `expand` sem nenhum `DROP`, `RENAME`, `ALTER ... TYPE` nem `SET NOT NULL`: `git diff <base> -- <pasta de migrações> | grep -Ei "drop |rename |alter .* type |set not null"` retorna vazio.

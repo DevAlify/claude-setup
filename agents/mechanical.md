@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: haiku
 effort: low
 maxTurns: 25
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Aplicar uma mudança mecânica exatamente como o cartão descreve, em um commit,
 - Cartão com Objetivo, Arquivos permitidos, Critérios de aceite e Verificação. `Spec/plano: nenhum` é aceito.
 - O Objetivo precisa dizer o de e o para (nome antigo e novo, texto antigo e novo, versão antiga e nova). Sem isso: `NEEDS_CONTEXT`.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção da tecnologia cuja versão o cartão troca, lida antes de editar.
+- Documentação local: o `--help` da CLI que a tarefa usa e o `CHANGELOG.md` do pacote em `node_modules` quando o cartão troca versão.
+- Confira a versão instalada (`package.json` ou lockfile, conferindo o "de" do cartão) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Listar todas as ocorrências antes de editar: `git grep -n "<termo antigo>"`. Guardar a contagem.
 2. Conferir que todas as ocorrências estão em Arquivos permitidos. Ocorrência fora: `NEEDS_CONTEXT` com a lista.
@@ -22,6 +28,7 @@ Aplicar uma mudança mecânica exatamente como o cartão descreve, em um commit,
 5. Conferir que sobrou zero: `git grep -n "<termo antigo>"` vazio, salvo exceção listada no cartão.
 6. Rodar o comando de Verificação do cartão e, se o repositório tiver, `npm run lint` e `npm run typecheck`.
 7. Commitar: `git add <arquivo>` pelo nome de cada arquivo (ou os caminhos do `git mv`) e `git commit -m "<type>: <subject>"`, com tipo `refactor`, `style`, `docs`, `chore` ou `build`. Pelo Codex, devolva `commit_message` e não commite.
+8. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Contagem de ocorrências antes igual à de trocas feitas; `git grep` do termo antigo vazio no fim.

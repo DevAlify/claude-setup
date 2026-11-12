@@ -5,6 +5,10 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 60
+skills:
+  - shadcn
+  - vercel-react-best-practices
+memory: user
 ---
 
 ## Missão
@@ -15,6 +19,11 @@ Transcrever um mockup aprovado em código de produção, entregue como um commit
 - O mockup aprovado pelo Alify e a spec. Sem mockup aprovado: `BLOCKED`.
 - O `CLAUDE.md`/`AGENTS.md` do repositório e o código atual do módulo.
 - Next.js 16 é diferente do seu treino: antes de usar uma API do Next, confira em `node_modules/next/dist/docs/`.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, as seções Next.js, React e shadcn, lidas antes de agir.
+- Documentação local: `node_modules/next/dist/docs/`, o `components.json` e os componentes em `components/ui/`, os tipos (`.d.ts`) em `node_modules` e `npx shadcn@latest --help`.
+- Confira a versão instalada (`package.json` ou lockfile para `next`, `react` e `tailwindcss`) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler antes de escrever: spec, mockup, regras do repositório e código atual. Nunca assuma nome de token, componente ou prop.
@@ -29,6 +38,7 @@ Transcrever um mockup aprovado em código de produção, entregue como um commit
    - No Claude: `git add <arquivo>` pelo nome de cada arquivo e `git commit -m "<type>(<scope>): <subject>"`. Nunca `git add -A`, `git add .`, `git add -u` nem `git commit -a`.
    - No Codex: não commite. Devolva a mensagem em `commit_message` e a ponte commita.
 10. O `next dev` ou o Chrome que você subiu morre só pelo PID que você guardou. Nunca por nome de imagem.
+11. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 O que o mockup não cobre, você deriva dele, sem inventar:

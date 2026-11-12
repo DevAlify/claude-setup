@@ -11,7 +11,7 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 |---|---|---|---|
 | sessão de decisão (spec, plano) | Claude, chat | Opus medium | (brainstorming, writing-plans) |
 | sessão de execução (esta skill) | Claude, chat | Sonnet | (start, executing-plans) |
-| mockup | Codex | gpt-6-astra / high | nenhum; skills de design |
+| mockup | Codex | gpt-6-astra / high | mockup-designer; skills de design |
 | frontend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | frontend-implementer |
 | backend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | backend-engineer |
 | mechanical | Claude ou Codex, conforme roteamento | Claude: Haiku; Codex: gpt-6-luna / low | nenhum; ponytail |
@@ -20,7 +20,10 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 | final-review de `feat/*` | Argos (VPS) | Sol high | `syphraax/ops/pr-reviewer` |
 | security-review por leva | Claude | Sonnet | security-reviewer |
 
-Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
+Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. O `roles.json` descreve o time inteiro (modelo, esforço e agente de cada papel), em três tipos de função:
+- **Executor codex** (frontend, backend, migration, devops, test, docs, ai, integration, mobile, performance, mechanical, mockup): a ponte roda o Codex, com plano B no Claude (`fallback`) e teto semanal (`maxWeekly`). As que têm fallback Claude entram na contagem da proporção dos últimos 7 dias; mockup e review ficam fora.
+- **Executor claude com equivalente Codex** (campo `codex` com modelo e esforço: requirements, architect, plan, debug, security-review, seo-i18n-review, final-review): rodam no Claude. Para rodar no Codex, ponha `Executor: codex` no cartão: a ponte usa o modelo e o esforço do campo `codex` e o corpo do agente da função, com worktree, commit e verificação como em qualquer execução Codex. Essas execuções não entram na contagem da proporção.
+- **Executor claude só Claude** (campo `claudeOnly` com o motivo: internet, navegador, rede ou banco): pesquisa, verificação, pentest e afins. `Executor: codex` nelas é recusado, sem criar worktree. Qualquer valor de `Executor:` diferente de `codex` também é recusado; sem o campo, função de executor Claude segue recusada pela ponte ("runs on claude, not codex").
 
 ## Regras fixas
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro. Resultado de execução vem de `node ~/.claude/skills/delegate/delegate.mjs summary <id>` (até 12 linhas).
@@ -39,6 +42,9 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
   - **Limite zerado no meio da onda:** o Claude segue desenvolvendo e a revisão cruzada vira pendência no Linear ("revisão Codex pendente"). Nada entra em `main` sem a revisão cruzada aprovada.
 
 ## Fluxo
+
+Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz provada e a correção mínima sugerida; o cartão de correção cita o diagnóstico em `Spec/plano`. Demanda nova sem critérios de aceite verificáveis volta para o `requirements-analyst`.
+
 1. **Cartão.** Copie `~/.claude/skills/delegate/card-template.md` para o scratchpad e preencha todos os campos. `Repositório` é o caminho absoluto; `Risco: alto` para dinheiro, segurança, auth e migração. A `Verificação` roda fora da sandbox, depois do commit, na worktree, e precisa funcionar em cmd e em bash. O timeout é de 10 minutos; `DELEGATE_SKIP_VERIFY=1` pula essa etapa. Sem novo commit, a ponte não roda a Verificação. Antes do Codex, a ponte instala as dependências npm com `npm ci` na worktree, fora da sandbox e com rede, se houver `package-lock.json` e não houver `node_modules`. A saída fica em `<run>/install.txt`; `DELEGATE_SKIP_INSTALL=1` pula a instalação. Um cartão descreve uma mudança lógica e gera um commit; tarefas pequenas viram vários cartões no mesmo PR.
 2. **Linear.** Mova a issue para "In Progress".
 3. **Despachar em background:** `node ~/.claude/skills/delegate/delegate.mjs run <card.md>` com `run_in_background`. No máximo dois trabalhos pesados ao mesmo tempo. Você é avisado quando termina; não faça polling.
@@ -55,6 +61,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`.
    - `failed` com `commitError`: o trabalho já está na worktree. Corrija a causa ali e commite à mão com o `commit_message` do `final.json`. Não redespache.
    - `failed` com `verifyError`: a Verificação falhou; o commit está preservado na worktree. Leia as últimas 20 linhas em `verifyError` e corrija via `resume`. Uma linha `Verificação:` na mensagem substitui o comando do cartão.
 6. **Revisão cruzada (teto de 2 rodadas).** Para código do Codex, abra um subagente Claude Sonnet com `subagent_type: cross-reviewer`, apontando para o cartão, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`. `APPROVE` libera o passo 7; `CHANGES_REQUIRED` exige correção via `resume` e **uma** segunda revisão, incremental: passe ao revisor os achados da 1ª e o SHA revisado, e peça que confira só esses achados e o diff da correção. Se a 2ª rodada ainda pedir mudança, não abra 3ª: registre os achados abertos no PR e deixe a revisão final decidir.
+6a. **Gates com gatilho, antes do PR.** Cada um só roda quando a condição existe, em paralelo quando houver mais de um: tarefa com tela ou fluxo de usuário passa pelo `acceptance-tester` (cada critério de aceite conferido na aplicação rodando); mudança visível passa pelo `ux-reviewer`; diff que altera `package.json` ou o lockfile passa pelo `dependency-auditor`. `CHANGES_REQUIRED` ou critério com `FAIL` volta ao implementador via `resume`, dentro do mesmo teto de duas rodadas; o que ficar aberto vai no corpo do PR.
 7. **PR.** Use a conta do dono do repositório sem trocar a conta ativa do `gh`: prefixe os comandos com `GH_TOKEN=$(gh auth token --user DevAlify)` nos repositórios da casa. Dê push na branch `agent/<id>` e abra o PR com `gh pr create`, terminando o corpo com a linha de atribuição da sessão. Achados abertos da revisão cruzada vão no corpo.
 8. **Linear.** Mova a issue para "In Review" e comente com o link do PR e a linha `summary:` do resumo.
 9. **Revisão final, pelo fornecedor que não implementou.** Ela aprova; o merge é o passo 11 (o último PR da leva espera antes pela segurança, passo 10).

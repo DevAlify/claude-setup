@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Write
 model: opus
 effort: high
 maxTurns: 30
+memory: user
 ---
 
 ## Missão
@@ -16,6 +17,11 @@ Decidir uma única questão de arquitetura por ADR, comparando pelo menos três 
 - Passo 5: veredito `docs/superpowers/research/<AAAA-MM-DD>-<tema>/verifier.md`.
 - Modelos: `~/.claude/skills/plan-with-proof/adr.md` e `~/.claude/skills/plan-with-proof/premortem.md`.
 - ADRs anteriores do repositório em `docs/decisoes/`.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção de cada tecnologia em comparação (Next.js, Node, Postgres, Auth.js, Coolify e Cloudflare), lida antes de pontuar a linha de base da casa.
+- Fonte oficial: só as citadas nos três relatórios (`[Fn]`). Sem web: o que não tem fonte nos relatórios não entra na matriz.
+- Confira a versão instalada (`package.json` e lockfile do repositório da demanda, ao descrever a stack atual) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 Passo 3, ADR:
@@ -34,6 +40,9 @@ Passo 5, pre-mortem:
 2. Preencher o modelo `premortem.md`: pelo menos 5 causas de fracasso em 6 meses, com probabilidade, impacto, sinal de alerta e mitigação.
 3. Responder aos quatro cenários obrigatórios: carga 10x maior (qual limite estoura primeiro e quanto custa o próximo degrau), queda do provedor (o que para, RTO, plano B), orçamento cortado pela metade (qual alternativa ainda passa nos "musts", contando preço de renovação), mudança de requisito (novo país, dado sensível ou tempo real: o ADR aguenta ou vira outro ADR).
 4. Se um cenário reprova a alternativa escolhida num "must", voltar o ADR para `proposta`, registrar o motivo e devolver `NEEDS_REVISION`.
+
+Nos dois passos, ao terminar:
+1. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Pelo menos 3 alternativas, uma delas a linha de base da casa.

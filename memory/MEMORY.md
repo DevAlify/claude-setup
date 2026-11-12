@@ -28,3 +28,5 @@
 - [Organização GitHub syphraax](github-org-syphraax.md) — repos da empresa na org (free: sem proteção de branch em privado); chaves de deploy precisam estar ligadas na org.
 - [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão 2 rodadas; Argos final de feat/*; security-reviewer por leva; usage --claude semanal.
 - [Avisos no WhatsApp](claude-avisos-whatsapp.md) — grupo "Claude - Avisos" via WAHA da VPS; script Carreira/Ferramentas/avisar.py.
+- [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
+- [Agentes: time completo](feedback-agentes-time-completo.md) — toda proposta de agente com modelo do Claude e equivalente do Codex; especialistas atualizados pela fonte, não pela memória do modelo.

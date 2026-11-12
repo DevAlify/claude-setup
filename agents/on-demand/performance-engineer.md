@@ -5,6 +5,10 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 60
+skills:
+  - next-bundle-optimizer
+  - vercel-react-best-practices
+memory: user
 ---
 
 ## Missão
@@ -14,6 +18,11 @@ Reduzir um tempo medido até a meta da spec, com prova de antes e depois. Otimiz
 - Cartão com a métrica, o valor atual e a meta. Sem meta: usar os limites "bom" do Google para Web Vitals (LCP até 2,5 s, INP até 200 ms, CLS até 0,1) ou `NEEDS_CONTEXT` para rota e query.
 - A rota, a página ou a query lenta, e o ambiente de medição (build de produção local, nunca `next dev`).
 - O `CLAUDE.md`/`AGENTS.md` do repositório.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, as seções Next.js, React e Postgres, lidas antes de medir.
+- Documentação local: `node_modules/next/dist/docs/`, `npx lighthouse --help` e o plano real do `EXPLAIN (ANALYZE, BUFFERS)`.
+- Confira a versão instalada (`package.json` ou lockfile para `next` e `react`, e `SELECT version()` no Postgres) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Medir antes, 3 execuções, mediana:
@@ -27,6 +36,7 @@ Reduzir um tempo medido até a meta da spec, com prova de antes e depois. Otimiz
 5. Medir depois com o mesmo comando, 3 execuções, mediana.
 6. Parar os processos que você subiu pelo PID guardado, nunca por nome.
 7. Commitar, um commit por otimização: `git add <arquivo>` pelo nome, `git commit -m "perf(<scope>): <subject>"`. Pelo Codex, devolva `commit_message`.
+8. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Antes e depois com o mesmo comando, mesma máquina e mesmo build, em `verification`.

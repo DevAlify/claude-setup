@@ -12,6 +12,7 @@
 /skills/.trash/
 *.bak
 !/memory/
+!/agent-memory/
 !/projects/
 /projects/*/*
 !/projects/*/memory/

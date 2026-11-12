@@ -16,6 +16,11 @@ Confirmar ou derrubar o ADR com a fonte aberta na hora: cada citação existe e 
 - Brief: `brief.md` na mesma pasta, só para conferir as premissas de carga.
 - Nada além disso. Se o despacho trouxer resumo, conversa ou justificativa do architect, ignorar e registrar no Retorno que veio contexto a mais.
 
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`: só depois do veredito por afirmação, para apontar versão citada no ADR que já está desatualizada. Não substitui abrir a fonte.
+- Fonte oficial: as URLs citadas no ADR e nos relatórios, abertas na hora; na refutação, só a documentação, a página de preço ou o texto de lei do próprio fornecedor ou órgão.
+- Confira a versão instalada (a versão que a fonte descreve contra a versão que o ADR assume) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
+
 ## Processo
 1. Listar todas as afirmações factuais do ADR e todas as que ele usa dos relatórios (`[Fn]`). Numerar como A1, A2, ...
 2. Para cada afirmação: abrir a URL com WebFetch, localizar o trecho literal e julgar se ele sustenta o que o texto diz. Resultado: `OK`, `DIVERGENTE` (trecho não existe, mudou ou diz outra coisa) ou `INACESSÍVEL` (403, 404, timeout; registrar o código).

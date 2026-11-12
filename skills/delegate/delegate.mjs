@@ -107,12 +107,18 @@ const taskRoute = (role, usage) => route(role, roles(), process.env.DELEGATE_IGN
 const routingMeta = (original, destination) => ({ model: destination.model, effort: destination.effort,
   routedFrom: { executor: original.executor, model: original.model, effort: original.effort, agent: original.agent }, routedTo: destination });
 
-export function resolveRole(name) {
+/** `forced` is the card's "Executor:" value: "codex" runs a Claude role on its Codex equivalent. */
+export function resolveRole(name, forced = '') {
   const all = roles();
   const role = Object.hasOwn(all, name) && !name.startsWith('_') ? all[name] : null;
   if (!role) throw new Error(`unknown role "${name}"; known: ${roleEntries(all).map(([key]) => key).join(', ')}`);
-  if (role.executor !== 'codex') throw new Error(`role "${name}" runs on ${role.executor}, not codex`);
-  return { name, ...role };
+  if (role.executor === 'codex') return { name, ...role };
+  if (forced === 'codex') {
+    if (!role.codex) throw new Error(`role "${name}" has no Codex equivalent (claudeOnly: ${role.claudeOnly ?? 'no reason given'}); remove "Executor: codex" and run it on Claude`);
+    const { codex, ...claude } = role;
+    return { name, ...claude, executor: 'codex', model: codex.model, effort: codex.effort, forced: true };
+  }
+  throw new Error(`role "${name}" runs on ${role.executor}, not codex`);
 }
 
 export function cardField(card, field) {
@@ -148,6 +154,8 @@ export function validateCard(card) {
   if (requires && requires.split(',').some(value => !['mcp', 'internet', 'navegador'].includes(value.trim()))) {
     throw new Error('invalid Requer: use mcp, internet, navegador separated by commas');
   }
+  const executor = cardField(card, 'Executor');
+  if (executor && executor !== 'codex') throw new Error(`invalid Executor "${executor}": the only accepted value is codex`);
   return card;
 }
 
@@ -206,20 +214,29 @@ export function failureKind(eventsText, stderr = '') {
 
 const runsDir =() => process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs');
 const agentsDir = () => process.env.AGENTS_DIR ?? join(homedir(), '.claude', 'agents');
+/** Agent body (no frontmatter): agents/<name>.md, then agents/on-demand/<name>.md. */
+function readAgentBody(name) {
+  const paths = [join(agentsDir(), `${name}.md`), join(agentsDir(), 'on-demand', `${name}.md`)];
+  const found = paths.find(path => existsSync(path));
+  if (!found) throw new Error(`agent ${name} not found; looked in ${paths.join(' and ')}`);
+  return stripFrontmatter(readFileSync(found, 'utf8'));
+}
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
 /** Count dispatch decisions once per run, including legacy Codex implementation runs. */
-export function readRoutingDecisions(dir = runsDir(), { now = Date.now() } = {}) {
+export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles: all = roles() } = {}) {
   const counts = { codex: 0, claude: 0 };
+  // Counted roles: Codex executors that have a Claude fallback (mockup and review stay out).
+  const counted = new Set(roleEntries(all).filter(([, r]) => r.executor === 'codex' && r.fallback?.some(f => f.executor === 'claude')).map(([name]) => name));
   if (!existsSync(dir)) return counts;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     let meta;
     try { meta = JSON.parse(readFileSync(join(dir, entry.name, 'meta.json'), 'utf8')); }
     catch { continue; } // A parallel dispatch may leave metadata temporarily unreadable or incomplete.
-    if (!['frontend', 'backend', 'mechanical'].includes(meta?.role)) continue;
+    if (!counted.has(meta?.role) || meta.forced) continue;
     const at = Date.parse(meta.startedAt);
     if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;
     const executor = meta.executor ?? meta.routedTo?.executor ?? 'codex';
@@ -372,7 +389,7 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
 
 export async function runTask({ cardPath, usage = null, routing = roles()._routing, claudeUsage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
-  const original = resolveRole(cardField(card, 'Função'));
+  const original = resolveRole(cardField(card, 'Função'), cardField(card, 'Executor'));
   const destination = implementationRoute(original, card, usage, routing, claudeUsage);
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${original.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
@@ -389,14 +406,14 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
   const repo =resolve(cardField(card, 'Repositório'));
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
   if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
+  const agentBody = role.agent ? readAgentBody(role.agent) : '';
   const branch = `agent/${id}`;
   git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, cardField(card, 'Base') || 'main'));
   mkdirSync(runDir, { recursive: true });
-  const agentBody = role.agent ? stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8')) : '';
   const prompt = buildPrompt({ agentBody, role, card });
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
-  const meta = { id, role: role.name, ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
+  const meta = { id, role: role.name, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
@@ -415,7 +432,7 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
 export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
-  const original = resolveRole(meta.role);
+  const original = resolveRole(meta.role, meta.forced ? 'codex' : '');
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
   if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
@@ -454,7 +471,7 @@ export async function reviewTask({ worktree, base = 'main', risk, previous = nul
   mkdirSync(runDir, { recursive: true });
   const headSha = git(dir, 'rev-parse', 'HEAD');
   const meta = { id, role: role.name, model: role.model, effort: role.effort, risk, round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
-  const agentBody = stripFrontmatter(readFileSync(join(agentsDir(), `${role.agent}.md`), 'utf8'));
+  const agentBody = readAgentBody(role.agent);
   const scope = prior
     ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
     : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;

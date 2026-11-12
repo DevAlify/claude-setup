@@ -9,7 +9,7 @@
 Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no tempo certo, sem retrabalho e sem quebrar nada, fiel ou melhor do que o que foi aprovado.
 
 ## Processo e escopo
-- **Processo: superpowers.** Funcionalidade nova ou mudança em vários arquivos segue brainstorming → spec aprovada → writing-plans → subagent-driven-development → verification-before-completion. Bug passa por systematic-debugging antes de qualquer mudança. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto.
+- **Processo: superpowers.** Funcionalidade nova ou mudança em vários arquivos segue brainstorming → spec aprovada → writing-plans → subagent-driven-development → verification-before-completion. Bug passa pelo `debugger` (método systematic-debugging) antes de qualquer mudança: quem diagnostica não é quem corrige. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto.
 - **Planejamento com prova (skill `plan-with-proof`).** Obrigatório quando a demanda envolve escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro, ou qualquer decisão difícil de reverter. Três pesquisadores em paralelo (`stack-researcher`, `infra-researcher`, `risk-researcher`), decisão do `architect` em ADR, verificação independente do `verifier` e pre-mortem. A carga vira número e é conferida contra o limite publicado do provedor. Afirmação sem fonte lida na hora sai do texto ou vai para a seção "Não sei". A spec não avança com veredito `REFUTADO`.
 - **Escopo: ponytail.** Plano e código do tamanho mínimo que resolve. Se o conflito é sobre *quanto* construir, vale o ponytail; se é sobre *como* seguir, vale o superpowers.
 - **Testes:** TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug. No resto, um teste só por lógica não trivial.
@@ -25,12 +25,15 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 
 ## Time de agentes (V2, 12/11/2026)
 - Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido. Trabalho em cadeia dependente fica num agente só.
+- **Time completo nos dois fornecedores.** O `~/.claude/skills/delegate/roles.json` lista os 32 papéis com o modelo do Claude e o equivalente do Codex (Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; Astra, como o Fable, só por escalada e no mockup). Papel que precisa de internet, navegador, banco, ssh ou Linear roda só no Claude. Toda proposta de agente traz os dois modelos.
+- **Especialista atualizado.** Antes de agir, o agente lê as fontes de verdade da área dele: a seção dele em `~/.claude/docs/stack-radar.md`, a documentação oficial ou a documentação local do projeto, e a versão instalada no repositório. Quando a fonte e o que o modelo lembra divergirem, vale a fonte. O `stack-curator` atualiza o radar toda semana, numa rotina da nuvem do Claude Code, e abre PR com o que mudou. Agente que já escreve guarda as lições da área na memória própria; revisor não tem memória própria, para continuar só leitura.
 - **Papel determinístico.** Todo agente segue o molde de `docs/agent-template.md`: entrada fixa, processo numerado, barra de qualidade verificável, saída com formato fixo, ferramentas mínimas, e modelo, esforço e `maxTurns` no frontmatter. Ele entra sempre no mesmo ponto do fluxo.
-- **Núcleo (18 papéis, em `~/.claude/agents/`):**
-  - Planejamento: `stack-researcher`, `infra-researcher`, `risk-researcher`, `architect`, `verifier`, `planner`.
-  - Execução: `mockup-designer`, `backend-engineer`, `frontend-implementer`, `migration-engineer`, `test-engineer`, `devops-engineer`, `mechanical`.
-  - Revisão e entrega: `cross-reviewer`, `security-reviewer`, `tech-lead`, `release-verifier`, `docs-writer`.
-- **Sob demanda (em `~/.claude/agents/on-demand/`):** `pentester` (só com escopo assinado), `ai-engineer`, `integration-engineer`, `mobile-engineer`, `performance-engineer`, `data-analyst`. Entram só quando a demanda pede. Especialista de um único projeto fica em `<repositório>/.claude/agents/`.
+- **Núcleo (24 papéis, em `~/.claude/agents/`):**
+  - Produto e planejamento: `requirements-analyst`, `stack-researcher`, `infra-researcher`, `risk-researcher`, `architect`, `verifier`, `planner`.
+  - Execução: `mockup-designer`, `backend-engineer`, `frontend-implementer`, `migration-engineer`, `test-engineer`, `devops-engineer`, `debugger`, `mechanical`.
+  - Revisão e entrega: `cross-reviewer`, `acceptance-tester`, `ux-reviewer`, `security-reviewer`, `dependency-auditor`, `tech-lead`, `release-verifier`, `docs-writer`.
+  - Conhecimento: `stack-curator`.
+- **Sob demanda (em `~/.claude/agents/on-demand/`):** `pentester` (só com escopo assinado), `incident-responder`, `ai-engineer`, `integration-engineer`, `mobile-engineer`, `performance-engineer`, `data-analyst`, `seo-i18n-reviewer`. Entram só quando a demanda pede. Especialista de um único projeto fica em `<repositório>/.claude/agents/`.
 - O modelo segue o nível da tarefa, sempre pelo apelido, que acompanha a versão mais nova sozinho:
   - `haiku`: busca e tarefa mecânica;
   - `sonnet`: implementar tarefa bem especificada e revisar;
@@ -53,6 +56,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Aprovação registrada.** Quando a revisão final aprova, a aprovação vai para o PR como comentário de formato fixo, `final-review: APPROVE <revisor> <sha>`, com o SHA do último commit. O gate de merge confere esse comentário.
 - **Reserva de revisão (05/10/2026, A + C):** antes de cada onda, `delegate.mjs usage`. Teto semanal por função no Codex: mockup 40%, frontend/backend 70%, mechanical 85%. Ao atingir o teto, segue o plano B ordenado do `roles.json`, que **nunca cai em Opus**: mockup vai para Sol medium e depois `wait` (fila até o reinício semanal); `rate_limited` vai direto para o plano B, sem redespacho. Revisão sempre liberada. Se o limite zerar, a revisão fica pendente no Linear. Merge em `main` só com a revisão cruzada aprovada. O teto do Claude é em tokens e fica desligado até a medição de linha de base definir o número.
 - Depois do merge, o `release-verifier` confere o health check e roda o smoke de um fluxo crítico, e registra o resultado na issue do Linear.
+- **Gates com gatilho** (cada um só roda quando a condição existe): `requirements-analyst` antes da spec, em toda demanda que não seja ajuste pequeno (critério de aceite sem número ou verificação não passa); `debugger` em todo bug, antes do cartão de correção (sem causa raiz reproduzida não há correção); `acceptance-tester` depois da revisão cruzada, em tarefa com tela ou fluxo de usuário (cada critério conferido na aplicação rodando); `ux-reviewer` em todo PR com mudança visível; `dependency-auditor` quando o PR altera `package.json` ou o lockfile.
 - Se `~/.claude/skills/delegate/SKILL.md` não existir, rodar `git -C ~/.claude pull` antes. A VM roda `node ~/.claude/skills/delegate/sync-codex.mjs` depois de cada pull que mude agentes, skills, regras ou o índice da memória.
 
 ## Engenharia
@@ -85,5 +89,6 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - Fato ou regra que vale para a empresa toda (pessoas, infra, contas, decisões, feedback de como trabalhar) vai em `~/.claude/memory/`, com uma linha no índice abaixo. Só o que é exclusivo de um projeto fica na memória daquele projeto.
 - Pendência e tarefa vão para o Linear, nunca para a memória.
 - Mudou algo versionado no `~/.claude`: branch, PR, revisão cruzada e merge no `claude-setup`. Depois, avisar para dar pull na VM.
+- **Conta ou máquina nova:** rode `node ~/.claude/skills/setup-doctor/doctor.mjs` (skill `setup-doctor`) e instale o que faltar até o setup ficar igual ao repositório. Conectores do claude.ai e rotinas da nuvem são por conta e precisam ser conferidos à mão.
 
 @~/.claude/memory/MEMORY.md

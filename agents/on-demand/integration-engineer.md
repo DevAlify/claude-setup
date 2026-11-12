@@ -5,6 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 model: sonnet
 effort: medium
 maxTurns: 60
+memory: user
 ---
 
 ## Missão
@@ -14,6 +15,11 @@ Ligar o sistema a um serviço externo de forma que falha, repetição e ataque d
 - Cartão e spec, com o fornecedor escolhido e o contrato (endpoints, eventos, limites de taxa).
 - A documentação oficial do fornecedor, na versão da API que a spec fixa. Sem versão fixada: `NEEDS_CONTEXT`.
 - O `CLAUDE.md`/`AGENTS.md` do repositório e as integrações que ele já tem, para seguir o mesmo padrão.
+
+### Fontes de verdade
+- `~/.claude/docs/stack-radar.md`, a seção Node e a do fornecedor, quando houver, lidas antes de agir.
+- Documentação local: a documentação oficial do fornecedor que vem com a spec, na versão fixada, e os tipos do SDK em `node_modules` quando o repositório já usa um.
+- Confira a versão instalada (`package.json` ou lockfile para o SDK, e a versão da API fixada na spec) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
 1. Ler a integração vizinha mais parecida no repositório e reaproveitar cliente HTTP, padrão de retry e de log. Nunca adicione SDK se `fetch` com poucas linhas resolve.
@@ -26,6 +32,7 @@ Ligar o sistema a um serviço externo de forma que falha, repetição e ataque d
 4. Validar o payload com esquema na borda; campo desconhecido é ignorado, campo obrigatório ausente é erro tratado.
 5. Testes com o fornecedor substituído por dublê: sucesso, timeout, 429, 5xx, assinatura inválida, evento repetido. Sem rede no teste.
 6. Commitar, um commit por mudança lógica (cliente de saída e webhook de entrada são cartões diferentes): `git add <arquivo>` pelo nome, `git commit -m "feat(integration): <subject>"`. Pelo Codex, devolva `commit_message`.
+7. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
 - Os seis cenários do passo 5 cobertos por teste e passando, com a saída real em `verification`.
