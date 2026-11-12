@@ -218,10 +218,7 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now() } = {})
     if (!entry.isDirectory()) continue;
     let meta;
     try { meta = JSON.parse(readFileSync(join(dir, entry.name, 'meta.json'), 'utf8')); }
-    catch (error) {
-      if (error.code === 'ENOENT' || error instanceof SyntaxError) continue; // A dispatch may still be writing its metadata.
-      throw error;
-    }
+    catch { continue; } // A parallel dispatch may leave metadata temporarily unreadable or incomplete.
     if (!['frontend', 'backend', 'mechanical'].includes(meta?.role)) continue;
     const at = Date.parse(meta.startedAt);
     if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;

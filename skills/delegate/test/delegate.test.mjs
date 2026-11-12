@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import * as bridge from '../delegate.mjs';
 import {
   resolveRole, cardField, validateCard, stripFrontmatter, buildPrompt,
@@ -822,6 +824,28 @@ test('routing counts only implementation decisions within the last seven days', 
   writeFileSync(join(bad, 'meta.json'), '{');
   assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 3, claude: 3 });
 });
+
+for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+  test(`routing skips a meta.json read failure with ${code} and counts other folders`, t => {
+    sandbox();
+    routingRecord('a-unreadable');
+    routingRecord('b-codex');
+    routingRecord('c-claude', { executor: 'claude', status: 'reserved', reason: 'share' });
+    const unreadable = join(process.env.AGENT_RUNS_DIR, 'a-unreadable', 'meta.json');
+    const originalRead = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', (path, ...args) => {
+      if (path === unreadable) throw Object.assign(new Error('metadata temporarily unavailable'), { code });
+      return originalRead(path, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(bridge.readRoutingDecisions(), { codex: 1, claude: 1 });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+}
 
 for (const requires of ['mcp', 'internet', 'navegador', 'mcp, internet, navegador']) for (const ignore of [false, true]) {
   test(`Requer ${requires} precedes both ceilings and share with ignore=${ignore} without starting execution`, async () => {
