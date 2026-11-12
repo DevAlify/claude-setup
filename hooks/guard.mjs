@@ -441,10 +441,20 @@ function realDeps(cwd, config) {
 export function loadConfig(read = (p) => readFileSync(p, "utf8"), home = homedir()) {
   const base = JSON.parse(read(fileURLToPath(new URL("./guard.config.json", import.meta.url))));
   let local = {};
+  let raw = null;
   try {
-    local = JSON.parse(read(resolve(home, ".claude", "context", "config.json")));
+    raw = read(resolve(home, ".claude", "context", "config.json"));
   } catch {}
-  return { ...base, ...local };
+  if (raw !== null) {
+    try {
+      local = JSON.parse(raw) ?? {};
+    } catch (e) {
+      console.error(`[guard] ~/.claude/context/config.json inválido, ignorado: ${e.message}`);
+    }
+  }
+  const merged = { ...base, ...local };
+  if (!Array.isArray(merged.owners)) merged.owners = [];
+  return merged;
 }
 
 function main() {

@@ -12,4 +12,4 @@ Não usar o vault Obsidian (`GitHub/vault`) como fonte, contexto ou destino de e
 
 **Why:** Alify pediu em 16/09/2026: "esquece esse vault, não vou trabalhar com isso aqui agora. Apenas graphos próprios do graphify por projeto."
 
-**How to apply:** não ler nem citar notas do vault para decidir nada, salvo pedido explícito. Para entender um projeto, usar o graphify daquele projeto e o próprio código. Ligado a [[recolocacao-2026-09]].
+**How to apply:** não ler nem citar notas do vault para decidir nada, salvo pedido explícito. Para entender um projeto, usar o graphify daquele projeto e o próprio código.

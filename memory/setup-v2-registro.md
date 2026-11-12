@@ -9,7 +9,7 @@ O setup de agentes do Alify é o repositório `DevAlify/claude-setup`, que é a 
 
 **Fonte de verdade, nesta ordem:** `README.md` (visão geral e instalação), `CLAUDE.md` (regras), `skills/delegate/roles.json` (o time inteiro: função, executor, modelo do Claude, equivalente do Codex, teto e proporção), `docs/agent-template.md` (molde dos agentes) e `docs/superpowers/specs/2026-11-11-setup-v2-design.md` (desenho).
 
-**Contexto local:** empresa, infra, contas, projetos, radar da stack e configuração da máquina ficam em `~/.claude/context/` (repositório privado `DevAlify/claude-context`, fora do git do setup). O `CLAUDE.md` importa `~/.claude/context/CONTEXT.md` e o índice da memória de lá quando existem; o hook e o doctor leem `~/.claude/context/config.json`. Sem essa pasta, o setup funciona igual, só que sem contexto.
+**Contexto local:** empresa, infra, contas, projetos, radar da stack e configuração da máquina ficam em `~/.claude/context/` (repositório privado `DevAlify/claude-context`, fora do git do setup). O `CLAUDE.md` importa `~/.claude/context/CONTEXT.md` quando existe (e ele importa o índice da memória de lá); o hook e o doctor leem `~/.claude/context/config.json`. Sem essa pasta, o setup funciona igual, só que sem contexto.
 
 **O que compõe o setup:** 32 agentes (núcleo em `agents/`, sob demanda em `agents/on-demand/`); os três fluxos (planejamento com prova, execução dividida entre Claude e Codex, revisão e pós-deploy); o hook `hooks/guard.mjs` registrado no `settings.json`; a ponte `skills/delegate`; as skills `plan-with-proof`, `start` e `setup-doctor`; os plugins `superpowers` e `ponytail`.
 
