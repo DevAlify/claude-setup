@@ -40,9 +40,14 @@ export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
         const event = JSON.parse(line);
         const limits = event?.payload?.rate_limits;
         const at = Date.parse(event?.timestamp ?? '');
-        if (!limits || (limits.limit_id ?? 'codex') !== 'codex' || limits.secondary?.used_percent == null) continue;
+        if (!limits || (limits.limit_id ?? 'codex') !== 'codex') continue;
+        const { primary, secondary } = limits;
+        const legacy = primary?.window_minutes == null && secondary?.window_minutes == null;
+        const weekly = legacy ? secondary : [primary, secondary].find(window => window?.window_minutes === 10080);
+        if (weekly?.used_percent == null) continue;
+        const fiveHour = weekly === primary ? secondary : primary;
         if (Number.isNaN(at) || (best && at <= best.at)) continue;
-        best = { at, fiveHour: limits.primary?.used_percent ?? null, weekly: limits.secondary?.used_percent ?? null, weeklyResetsAt: limits.secondary?.resets_at ?? null };
+        best = { at, fiveHour: fiveHour?.used_percent ?? null, weekly: weekly.used_percent, weeklyResetsAt: weekly.resets_at ?? null };
       } catch { /* skip a partial line */ }
     }
   }

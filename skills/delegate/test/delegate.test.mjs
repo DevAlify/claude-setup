@@ -715,6 +715,35 @@ test('readUsage reads the newest session rate limits and routing applies the bac
   assert.equal(bridge.route(resolveRole('backend'), routingRoles, null).reason, null);
 });
 
+test('readUsage reads a weekly-only primary window and routing applies the backend ceiling', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  const event = { timestamp: '2026-11-16T00:00:00Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: {
+    limit_id: 'codex', primary: { used_percent: 72, window_minutes: 10080, resets_at: 1795114157 }, secondary: null,
+  } } };
+  writeFileSync(join(dir, 'session.jsonl'), JSON.stringify(event) + '\n');
+  const usage = bridge.readUsage(dir);
+  assert.deepEqual(usage, { weekly: 72, weeklyResetsAt: 1795114157, fiveHour: null });
+  const destination = bridge.route(resolveRole('backend'), routingRoles, usage, Date.parse('2026-11-16T01:00:00Z'));
+  assert.equal(destination.executor, 'claude');
+  assert.match(destination.reason, /72%/);
+});
+
+test('readUsage identifies weekly and five-hour windows in reversed positions', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
+  const event = { timestamp: '2026-11-16T00:00:00Z', type: 'event_msg', payload: { type: 'token_count', rate_limits: {
+    limit_id: 'codex', primary: { used_percent: 72, window_minutes: 10080, resets_at: 1795114157 },
+    secondary: { used_percent: 10, window_minutes: 300, resets_at: 1794800000 },
+  } } };
+  writeFileSync(join(dir, 'session.jsonl'), JSON.stringify(event) + '\n');
+  assert.deepEqual(bridge.readUsage(dir), { weekly: 72, weeklyResetsAt: 1795114157, fiveHour: 10 });
+});
+
 test('runTask refuses to implement while the review reserve is active', async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
