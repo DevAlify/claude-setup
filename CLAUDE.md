@@ -67,7 +67,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 - **Banco:** toda mudança de esquema vai em duas fases (expandir, depois contrair), em PRs separados, pelo `migration-engineer`. Rollback de imagem não desfaz migração.
 - **Deploy:** toda aplicação tem health check real. Sem ele, a plataforma de deploy considera pronto o container que só subiu.
 - **Decisão registrada:** toda decisão de planejamento com prova gera um ADR em `docs/decisoes/` do repositório.
-- **Travas automáticas:** o hook `~/.claude/hooks/guard.mjs` nega ou pede confirmação em comando destrutivo, nega stage em massa e mensagem fora do formato nos repositórios dos donos listados em `owners` (`~/.claude/context/config.json`), e nega `gh pr merge` sem a aprovação registrada. É guarda-corpo contra erro e pressa, não controle de segurança.
+- **Travas automáticas:** o hook `~/.claude/hooks/guard.mjs` nega ou pede confirmação em comando destrutivo, nega stage em massa e mensagem fora do formato nos repositórios dos donos listados em `owners` (`~/.claude/context/config.json`), e nega `gh pr merge` sem a aprovação registrada. É guarda-corpo contra erro e pressa, não controle de segurança. O hook `~/.claude/hooks/agent-return.mjs` registra início e fim de cada subagente (só metadados, em `agent-returns`) e segura uma vez o agente da casa que parar sem o bloco Retorno; falha aberto, nunca prende um agente.
 
 ## Front-end
 - Toda mudança visível começa com um mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify. Só depois se constrói.

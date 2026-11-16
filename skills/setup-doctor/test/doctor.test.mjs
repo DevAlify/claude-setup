@@ -12,15 +12,21 @@ const C = '/h/.claude';
 const X = '/h/.codex';
 const MARK = '# generated-by: sync-codex\nname = "x"\n';
 
+const RET = 'node "$HOME/.claude/hooks/agent-return.mjs"';
 const settings = over => JSON.stringify({
   model: 'opus',
-  hooks: { PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }] },
+  hooks: {
+    PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }],
+    SubagentStart: [{ hooks: [{ command: RET }] }],
+    SubagentStop: [{ hooks: [{ command: RET }] }],
+    PostToolUse: [{ matcher: 'Agent|SubagentHandback', hooks: [{ command: RET }] }],
+  },
   enabledPlugins: { 'superpowers@superpowers-marketplace': true, 'ponytail@ponytail': true },
   ...over,
 });
 
 const baseFiles = () => ({
-  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/docs/agent-template.md`]: '',
+  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/hooks/agent-return.mjs`]: '', [`${C}/docs/agent-template.md`]: '',
   [`${C}/settings.json`]: settings(),
   [`${C}/hooks/guard.config.json`]: JSON.stringify({ owners: [], accounts: {} }),
   [`${C}/context/config.json`]: JSON.stringify({ accounts: { a: 'DevAlify', b: 'DevAlify' }, ssh: ['prod'] }),
@@ -75,6 +81,8 @@ const cases = {
   'repo-branch': ['repo', mk({ runs: { 'git rev-parse --abbrev-ref HEAD': out('feat/x\n') } })],
   files: ['files', mk({ drop: [`${C}/docs/agent-template.md`] })],
   hook: ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: {} }) } })],
+  'hook-return': ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: { PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }] } }) } })],
+  'files-return': ['files', mk({ drop: [`${C}/hooks/agent-return.mjs`] })],
   plugins: ['plugins', mk({ files: { [`${C}/settings.json`]: settings({ enabledPlugins: { 'ponytail@ponytail': true } }) } })],
   agents: ['agents', mk({ drop: [`${C}/agents/on-demand/tech-lead.md`] })],
   'codex-agents-md': ['codex', mk({ drop: [`${X}/AGENTS.md`] })],

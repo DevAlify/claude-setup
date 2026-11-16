@@ -8,7 +8,7 @@ const join = (...a) => a.join('/'); // forward slashes work on Windows too and k
 import { fileURLToPath } from 'node:url';
 
 const MARKER = '# generated-by: sync-codex';
-const FILES = ['CLAUDE.md', 'settings.json', 'hooks/guard.mjs', 'hooks/guard.config.json', 'skills/delegate/roles.json', 'docs/agent-template.md'];
+const FILES = ['CLAUDE.md', 'settings.json', 'hooks/guard.mjs', 'hooks/agent-return.mjs', 'hooks/guard.config.json', 'skills/delegate/roles.json', 'docs/agent-template.md'];
 const PLUGINS = [
   { key: 'superpowers@superpowers-marketplace', market: 'superpowers-marketplace', repo: 'obra/superpowers-marketplace' },
   { key: 'ponytail@ponytail', market: 'ponytail', repo: 'DietrichGebert/ponytail' },
@@ -48,9 +48,11 @@ export function check(env) {
   const settings = json(p('settings.json'));
 
   // 3. hook
-  const pre = settings?.hooks?.PreToolUse;
-  const hooked = Array.isArray(pre) && pre.some(e => (e.hooks || []).some(h => String(h.command || '').includes('hooks/guard.mjs')));
-  add('hook', 'hook', hooked ? [] : ['PreToolUse sem hooks/guard.mjs em settings.json'], 'guard.mjs registrado', 'restaurar settings.json do repositório: git -C ~/.claude checkout -- settings.json');
+  const registered = (event, file) => Array.isArray(settings?.hooks?.[event]) && settings.hooks[event].some(e => (e.hooks || []).some(h => String(h.command || '').includes(file)));
+  const hookProblems = [];
+  if (!registered('PreToolUse', 'hooks/guard.mjs')) hookProblems.push('PreToolUse sem hooks/guard.mjs em settings.json');
+  for (const ev of ['SubagentStart', 'SubagentStop', 'PostToolUse']) if (!registered(ev, 'hooks/agent-return.mjs')) hookProblems.push(`${ev} sem hooks/agent-return.mjs em settings.json`);
+  add('hook', 'hook', hookProblems, 'guard.mjs e agent-return.mjs registrados', 'restaurar settings.json do repositório: git -C ~/.claude checkout -- settings.json');
 
   // 4. plugins
   const plug = [];
