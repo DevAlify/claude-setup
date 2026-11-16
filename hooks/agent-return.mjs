@@ -13,7 +13,7 @@ export const VALUES = [
   "PROVADO_COM_RESSALVAS", "PROVADO", "REFUTADO",
 ];
 // key, optional bold/backtick/quote noise, separator, noise, then a contract value
-const RETURN_RE = new RegExp(`(?:status|veredito|verdict)[*\`"']*\\s*[:=][\\s*\`"']*(${VALUES.join("|")})\\b`, "i");
+const RETURN_RE = new RegExp(`\\b(?:status|veredito|verdict)[*\`"']*\\s*[:=][\\s*\`"']*(${VALUES.join("|")})\\b`, "i");
 
 // Returns the status or verdict value when the text carries a Retorno block, else "".
 export function detect(text) {

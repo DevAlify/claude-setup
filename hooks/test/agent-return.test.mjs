@@ -213,5 +213,5 @@ test('every agent contract asks for a return form the detector recognises', () =
 
 test('detector accepts the plain, bold, backtick and JSON forms and rejects prose', () => {
   for (const ok of ['Status: DONE', '- Status: `BLOCKED`', '**Status:** NEEDS_SPLIT', '- `verdict`: `APPROVE`', '{"verdict": "CHANGES_REQUIRED"}', 'Veredito: PROVADO_COM_RESSALVAS', 'Status: OK']) assert.ok(detect(ok), ok);
-  for (const no of ['', 'all done, status is fine', 'Status: maybe', 'I am DONE']) assert.ok(!detect(no), no);
+  for (const no of ['', 'all done, status is fine', 'Status: maybe', 'I am DONE', 'previous_status: DONE', 'old_verdict: APPROVE', 'xveredito: PROVADO']) assert.ok(!detect(no), no);
 });
