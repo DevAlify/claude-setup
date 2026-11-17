@@ -93,6 +93,19 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
 });
 
+test('failureKind reports model_unavailable from turn.failed events and from stderr', () => {
+  const message = "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account";
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message } }), ''), 'model_unavailable');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'error', message: '{"error":{"code":"model_not_found"}}' }), ''), 'model_unavailable');
+  assert.equal(bridge.failureKind('', message), 'model_unavailable');
+  assert.equal(bridge.failureKind('', 'error code: model_not_found'), 'model_unavailable');
+});
+
+test('summarize adds the codex login hint for a model_unavailable failure', () => {
+  const lines = bridge.summarize({ id: 'x', status: 'failed', failReason: 'model_unavailable' }, null);
+  assert.ok(lines.some(line => line.startsWith('failReason: model_unavailable') && line.includes('codex login')));
+});
+
 test('failureKind reads the usage-limit message from turn.failed events, not only stderr', () => {
   const events = [
     JSON.stringify({ type: 'thread.started', thread_id: 't' }),
@@ -1121,6 +1134,27 @@ test('readClaudeUsage sums tokens per model, split between main sessions and sub
   assert.equal(usage.days, 7);
   assert.deepEqual(usage.byModel['main:opus-5-5'], { calls: 2, input: 2, cacheRead: 150, cacheWrite: 4, output: 10 });
   assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
+});
+
+test('readClaudeUsage groups subagent usage by agentType from the meta.json beside each transcript', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-agent-'));
+  const subs = join(base, 'c--proj', 'sess', 'subagents');
+  mkdirSync(subs, { recursive: true });
+  const ts = new Date().toISOString();
+  const line = out => JSON.stringify({ timestamp: ts, message: { model: 'claude-sonnet-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 10, cache_creation_input_tokens: 2, output_tokens: out } } });
+  writeFileSync(join(subs, 'agent-a.jsonl'), line(1));
+  writeFileSync(join(subs, 'agent-a.meta.json'), JSON.stringify({ agentType: 'backend-engineer' }));
+  writeFileSync(join(subs, 'agent-b.jsonl'), line(2));
+  writeFileSync(join(subs, 'agent-b.meta.json'), JSON.stringify({ agentType: 'backend-engineer' }));
+  writeFileSync(join(subs, 'agent-c.jsonl'), line(4));
+  writeFileSync(join(subs, 'agent-c.meta.json'), 'not json');
+  writeFileSync(join(subs, 'agent-d.jsonl'), line(8));
+  writeFileSync(join(base, 'c--proj', 'main.jsonl'), line(16));
+  const usage = bridge.readClaudeUsage(base);
+  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3 });
+  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+  assert.deepEqual(Object.keys(usage.byAgent).sort(), ['backend-engineer', 'unknown']);
+  assert.equal(usage.byModel['sub:sonnet-5-5'].calls, 4);
 });
 
 test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {

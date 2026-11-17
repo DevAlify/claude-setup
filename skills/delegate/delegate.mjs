@@ -60,6 +60,7 @@ export function readUsage(sessionsDir = join(homedir(), '.codex', 'sessions')) {
 export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projects'), { days = 7, now = Date.now() } = {}) {
   const since = now - days * 864e5;
   const byModel = {};
+  const byAgent = {};
   for (const file of jsonlNewestFirst(projectsDir)) {
     if (statSync(file).mtimeMs < since) continue;
     const kind = /subagents|[\\/]agent-[^\\/]*\.jsonl$/.test(file) ? 'sub' : 'main';
@@ -76,17 +77,24 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
       if (!Number.isNaN(at) && at < since) continue;
       rows.set(message.id ?? `anonymous-${anonymous++}`, { model: message.model, usage });
     }
-    for (const { model, usage } of rows.values()) {
-      const key = `${kind}:${model.replace(/^claude-/, '')}`;
-      const row = byModel[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+    let agentType = 'unknown';
+    if (kind === 'sub') {
+      try { agentType = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')).agentType || 'unknown'; } catch { /* no meta: unknown */ }
+    }
+    const tally = (bucket, key, usage) => {
+      const row = bucket[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
       row.calls += 1;
       row.input += usage.input_tokens ?? 0;
       row.cacheRead += usage.cache_read_input_tokens ?? 0;
       row.cacheWrite += usage.cache_creation_input_tokens ?? 0;
       row.output += usage.output_tokens ?? 0;
+    };
+    for (const { model, usage } of rows.values()) {
+      tally(byModel, `${kind}:${model.replace(/^claude-/, '')}`, usage);
+      if (kind === 'sub') tally(byAgent, agentType, usage);
     }
   }
-  return { days, byModel };
+  return { days, byModel, byAgent };
 }
 
 export function route(role, roles, usage, now = Date.now()) {
@@ -211,7 +219,9 @@ export function failureKind(eventsText, stderr = '') {
     let event;
     try { event = JSON.parse(line); } catch { continue; }
     if (event.type === 'turn.failed') message = `${event.error?.message ?? ''}\n${message}`;
+    if (event.type === 'error') message = `${event.message ?? ''}\n${message}`;
   }
+  if (/model_not_found|model is not supported/i.test(message)) return 'model_unavailable';
   if (/usage limit|rate limit/i.test(message)) return 'rate_limited';
   if (/at capacity/i.test(message)) return 'capacity';
   return null;
@@ -305,7 +315,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
   Object.assign(meta, { threadId: threadId ?? meta.threadId, usage, endedAt: now(), exitCode: code });
   const kind = ok ? null : failureKind(eventsText, stderr);
   meta.status = jsonParseFailed ? 'failed' : (ok ? (finalFile === 'review.json' ? result?.verdict ?? 'failed' : result?.status ?? 'DONE') : (kind === 'rate_limited' ? 'rate_limited' : 'failed'));
-  if (kind === 'capacity') meta.failReason = 'capacity';
+  if (kind === 'capacity' || kind === 'model_unavailable') meta.failReason = kind;
   // a verifyError from the previous attempt stays until verification passes, even if this attempt changes nothing
   const verifyPending = Boolean(meta.verifyError);
   delete meta.stashed;
@@ -491,7 +501,11 @@ const clip = (text, max = 200) => { const s = String(text ?? '').replace(/\s+/g,
 export function summarize(meta, result) {
   const lines = [`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`];
   if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
-  for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) if (meta[key]) lines.push(clip(`${key}: ${meta[key]}`));
+  for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) {
+    if (!meta[key]) continue;
+    const hint = key === 'failReason' && meta[key] === 'model_unavailable' ? ' (confira a conta logada no Codex (codex login); Sol e Astra exigem assinatura)' : '';
+    lines.push(clip(`${key}: ${meta[key]}${hint}`));
+  }
   if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
   if (meta.stashed && meta.outOfScope?.length) lines.push(clip(`stashed: ${meta.outOfScope.join(', ')}`));
   if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
