@@ -93,6 +93,19 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
   assert.deepEqual(parseEvents(text), { threadId: 'abc', usage: { input_tokens: 15, cached_input_tokens: 4, output_tokens: 3 } });
 });
 
+test('failureKind reports model_unavailable from turn.failed events and from stderr', () => {
+  const message = "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account";
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message } }), ''), 'model_unavailable');
+  assert.equal(bridge.failureKind(JSON.stringify({ type: 'error', message: '{"error":{"code":"model_not_found"}}' }), ''), 'model_unavailable');
+  assert.equal(bridge.failureKind('', message), 'model_unavailable');
+  assert.equal(bridge.failureKind('', 'error code: model_not_found'), 'model_unavailable');
+});
+
+test('summarize adds the codex login hint for a model_unavailable failure', () => {
+  const lines = bridge.summarize({ id: 'x', status: 'failed', failReason: 'model_unavailable' }, null);
+  assert.ok(lines.some(line => line.startsWith('failReason: model_unavailable') && line.includes('codex login')));
+});
+
 test('failureKind reads the usage-limit message from turn.failed events, not only stderr', () => {
   const events = [
     JSON.stringify({ type: 'thread.started', thread_id: 't' }),
