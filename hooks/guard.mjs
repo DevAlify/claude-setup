@@ -283,6 +283,33 @@ function addRule(rest) {
   return null;
 }
 
+// ---------- rule 4: no direct work on main ----------
+
+const MAIN = new Set(["main", "master"]);
+const NO_MAIN = "crie uma branch (git switch -c feat/...) e abra PR.";
+const PUSH_VAL = new Set(["-o", "--push-option", "--receive-pack", "--exec", "--repo"]);
+
+// the first commit of an empty repository is allowed
+function commitOnMain(dir, deps) {
+  const b = deps.branch?.(dir);
+  if (!MAIN.has(b) || !deps.hasCommits?.(dir)) return null;
+  return rule("deny", `commit direto na ${b} não é permitido; ${NO_MAIN}`);
+}
+
+function pushToMain(rest, dir, deps) {
+  const pos = [];
+  for (let i = 1; i < rest.length; i++) {
+    if (PUSH_VAL.has(rest[i])) i++;
+    else if (!rest[i].startsWith("-")) pos.push(rest[i]);
+  }
+  // no refspec, or HEAD, pushes the current branch
+  const dst = (r) => r.replace(/^\+/, "").split(":").pop().replace(/^refs\/heads\//, "");
+  const current = () => deps.branch?.(dir);
+  const targets = pos.length > 1 ? pos.slice(1).map((r) => (dst(r) === "HEAD" ? current() : dst(r))) : [current()];
+  const hit = targets.find((t) => MAIN.has(t));
+  return hit ? rule("deny", `push para a ${hit} não é permitido; ${NO_MAIN}`) : null;
+}
+
 // ---------- rule 3: merge gate ----------
 
 const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"]);
@@ -370,11 +397,11 @@ function scan(command, ctx, depth, out) {
         const rest = gitArgs(tokens);
         const a = gitAsk(rest);
         if (a) out.push(a);
-        if (rest[0] === "add" || rest[0] === "commit") {
-          const owner = ctx.owner(gitDir(tokens, ctx.cwd, ctx.deps.home ?? homedir()));
-          if (ctx.listed(owner)) {
-            const r = rest[0] === "add" ? addRule(rest) : commitRule(rest);
-            if (r) out.push(r);
+        if (["add", "commit", "push"].includes(rest[0])) {
+          const dir = gitDir(tokens, ctx.cwd, ctx.deps.home ?? homedir());
+          if (ctx.listed(ctx.owner(dir))) {
+            const rs = { add: () => [addRule(rest)], commit: () => [commitRule(rest), commitOnMain(dir, ctx.deps)], push: () => [pushToMain(rest, dir, ctx.deps)] };
+            out.push(...rs[rest[0]]().filter(Boolean));
           }
         }
       }
@@ -424,6 +451,21 @@ function realDeps(cwd, config) {
         return parseOwner(execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined })));
       } catch {
         return null;
+      }
+    },
+    branch: (dir) => {
+      try {
+        return execFileSync("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
+      } catch {
+        return null;
+      }
+    },
+    hasCommits: (dir) => {
+      try {
+        execFileSync("git", ["rev-parse", "-q", "--verify", "HEAD"], opts({ cwd: dir || undefined }));
+        return true;
+      } catch {
+        return false;
       }
     },
     prInfo: (args, owner) => {
