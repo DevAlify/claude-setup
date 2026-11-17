@@ -1,10 +1,10 @@
 # RTK config for the house setup. Copy to the RTK config path of the machine:
 #   Windows: %APPDATA%\rtk\config.toml
 #   Linux:   ~/.config/rtk/config.toml
-# Reviewers need the full diff: RTK reduces diff context and strips headers.
+# Reviewers need the exact diff and file text: RTK reduces diff context and strips headers.
 
 [hooks]
-exclude_commands = ["git diff", "git show"]
+exclude_commands = ["git diff", "git show", "cat", "head", "tail"]
 
 [telemetry]
 enabled = false
