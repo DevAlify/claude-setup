@@ -298,10 +298,17 @@ function commitOnMain(dir, deps) {
 
 function pushToMain(rest, dir, deps) {
   const pos = [];
+  let repoFlag = false;
   for (let i = 1; i < rest.length; i++) {
-    if (PUSH_VAL.has(rest[i])) i++;
-    else if (!rest[i].startsWith("-")) pos.push(rest[i]);
+    const t = rest[i];
+    // a bulk push always reaches main
+    if (["--all", "--branches", "--mirror"].includes(t)) return rule("deny", `push coletivo (${t}) inclui a main; ${NO_MAIN}`);
+    if (t === "--repo" || t.startsWith("--repo=")) repoFlag = true;
+    if (PUSH_VAL.has(t)) i++;
+    else if (!t.startsWith("-")) pos.push(t);
   }
+  // with --repo the remote is given, so every positional is a refspec
+  if (repoFlag) pos.unshift("");
   // no refspec, or HEAD, pushes the current branch
   const dst = (r) => r.replace(/^\+/, "").split(":").pop().replace(/^refs\/heads\//, "");
   const current = () => deps.branch?.(dir);

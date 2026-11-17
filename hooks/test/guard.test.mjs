@@ -350,3 +350,12 @@ test("rule 4 push to main or master", () => {
   assert.equal(kind("git push origin main", { ...other, ...on }), "pass");
   assert.equal(kind("git push", { ...other, ...onBranch("main") }), "pass");
 });
+
+test("rule 4 push to main through --repo, --all, --branches and --mirror", () => {
+  const on = onBranch("feat/x");
+  for (const c of ["git push --repo origin main", "git push --repo=origin main", "git push origin --all", "git push origin --branches", "git push --mirror origin", "git push --all"])
+    assert.equal(kind(c, on), "deny", c);
+  for (const c of ["git push --repo origin feat", "git push --repo=origin feat", "git push --repo origin"])
+    assert.equal(kind(c, on), "pass", c);
+  assert.equal(kind("git push origin --all", { ...other, ...on }), "pass");
+});
