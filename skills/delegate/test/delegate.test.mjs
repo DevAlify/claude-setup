@@ -1123,6 +1123,27 @@ test('readClaudeUsage sums tokens per model, split between main sessions and sub
   assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 1, input: 1, cacheRead: 10, cacheWrite: 2, output: 1 });
 });
 
+test('readClaudeUsage groups subagent usage by agentType from the meta.json beside each transcript', () => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-agent-'));
+  const subs = join(base, 'c--proj', 'sess', 'subagents');
+  mkdirSync(subs, { recursive: true });
+  const ts = new Date().toISOString();
+  const line = out => JSON.stringify({ timestamp: ts, message: { model: 'claude-sonnet-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 10, cache_creation_input_tokens: 2, output_tokens: out } } });
+  writeFileSync(join(subs, 'agent-a.jsonl'), line(1));
+  writeFileSync(join(subs, 'agent-a.meta.json'), JSON.stringify({ agentType: 'backend-engineer' }));
+  writeFileSync(join(subs, 'agent-b.jsonl'), line(2));
+  writeFileSync(join(subs, 'agent-b.meta.json'), JSON.stringify({ agentType: 'backend-engineer' }));
+  writeFileSync(join(subs, 'agent-c.jsonl'), line(4));
+  writeFileSync(join(subs, 'agent-c.meta.json'), 'not json');
+  writeFileSync(join(subs, 'agent-d.jsonl'), line(8));
+  writeFileSync(join(base, 'c--proj', 'main.jsonl'), line(16));
+  const usage = bridge.readClaudeUsage(base);
+  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3 });
+  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+  assert.deepEqual(Object.keys(usage.byAgent).sort(), ['backend-engineer', 'unknown']);
+  assert.equal(usage.byModel['sub:sonnet-5-5'].calls, 4);
+});
+
 test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {
   const base = mkdtempSync(join(tmpdir(), 'claude-usage-dup-'));
   const proj = join(base, 'c--proj');
