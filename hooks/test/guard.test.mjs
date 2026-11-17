@@ -15,6 +15,8 @@ const mk = (over = {}) => ({
   config,
   env: {},
   remoteOwner: () => "DevAlify",
+  branch: () => "feat/x",
+  hasCommits: () => true,
   prInfo: () => {
     throw new Error("prInfo not stubbed");
   },
@@ -299,4 +301,88 @@ test("loadConfig: local context overrides the empty base config", async () => {
   const read = (p) => (p.endsWith("guard.config.json") ? files.base : p.endsWith("context/config.json") ? files.local : (() => { throw new Error("ENOENT"); })());
   assert.deepEqual(loadConfig(read, "/h"), { owners: ["acme"], accounts: { acme: "me" } });
   assert.deepEqual(loadConfig((p) => (p.endsWith("guard.config.json") ? files.base : (() => { throw new Error("ENOENT"); })()), "/h"), { owners: [], accounts: {} });
+});
+
+// rtk prefix is transparent
+test("rtk prefix does not hide commands", () => {
+  assert.equal(kind("rtk git add -A"), "deny");
+  assert.equal(kind("rtk git push --force", other), "ask");
+  assert.equal(kind("rtk gh pr merge 3 --squash"), "deny");
+  assert.equal(kind("rtk proxy git add -A"), "deny");
+  assert.equal(kind("rtk bypass git push -f", other), "ask");
+  assert.equal(kind('rtk git commit -m "bad msg"'), "deny");
+  assert.equal(kind("rtk git add src/a.js"), "pass");
+  assert.equal(kind("rtk proxy ls -la", other), "pass");
+});
+
+// rule 4: no commits or pushes on main in owner repositories
+const onBranch = (branch, hasCommits = true, over = {}) => ({ branch: () => branch, hasCommits: () => hasCommits, ...over });
+test("rule 4 commit on main or master", () => {
+  assert.equal(kind('git commit -m "feat: x"', onBranch("main")), "deny");
+  assert.equal(kind('git commit -m "feat: x"', onBranch("master")), "deny");
+  assert.equal(kind('rtk git commit -m "feat: x"', onBranch("main")), "deny");
+  assert.match(run('git commit -m "feat: x"', onBranch("main")).reason, /git switch -c feat\/.*PR/);
+  assert.equal(kind('git commit -m "feat: x"', onBranch("feat/x")), "pass");
+  assert.equal(kind('git commit -m "feat: x"', onBranch("")), "pass");
+  // first commit of an empty repository
+  assert.equal(kind('git commit -m "chore: init"', onBranch("main", false)), "pass");
+  // outside owner repositories nothing changes
+  assert.equal(kind('git commit -m "feat: x"', { ...other, ...onBranch("main") }), "pass");
+});
+test("rule 4 commit uses the branch of the targeted repository", () => {
+  let dir;
+  run('git -C r commit -m "feat: x"', onBranch("main", true, { branch: (d) => ((dir = d), "main") }));
+  assert.equal(dir, resolve("/x", "r"));
+});
+test("rule 4 push to main or master", () => {
+  const on = onBranch("feat/x");
+  for (const c of [
+    "git push origin main", "git push origin master", "git push origin HEAD:main", "git push origin x:refs/heads/main",
+    "git push origin +feat:main", "git push -u origin main", "git push origin feat main", "git push origin :main", "rtk git push origin main",
+  ])
+    assert.equal(kind(c, on), "deny", c);
+  assert.match(run("git push origin main", on).reason, /git switch -c feat\/.*PR/);
+  for (const c of ["git push", "git push origin", "git push origin HEAD", "git push -u origin", "git push --force-with-lease origin"])
+    assert.equal(kind(c, onBranch("main")), "deny", c);
+  assert.equal(kind("git push origin HEAD", onBranch("master")), "deny");
+  for (const c of ["git push", "git push origin", "git push origin feat", "git push origin HEAD", "git push origin HEAD:feat", "git push origin main-fix", "git push origin feat:refs/heads/x"])
+    assert.equal(kind(c, on), "pass", c);
+  assert.equal(kind("git push origin main", { ...other, ...on }), "pass");
+  assert.equal(kind("git push", { ...other, ...onBranch("main") }), "pass");
+});
+
+test("rule 4 push to main through --repo, --all, --branches and --mirror", () => {
+  const on = onBranch("feat/x");
+  for (const c of ["git push --repo origin main", "git push --repo=origin main", "git push origin --all", "git push origin --branches", "git push --mirror origin", "git push --all"])
+    assert.equal(kind(c, on), "deny", c);
+  for (const c of ["git push --repo origin feat", "git push --repo=origin feat", "git push --repo origin"])
+    assert.equal(kind(c, on), "pass", c);
+  assert.equal(kind("git push origin --all", { ...other, ...on }), "pass");
+});
+
+// rule 4 follows cd between statements
+test("rule 4 reads the branch of the directory reached by cd", () => {
+  let dir;
+  const o = onBranch("feat/x", true, { branch: (d) => ((dir = d), "feat/x") });
+  assert.equal(kind('cd r && git commit -m "feat: x"', o), "pass");
+  assert.equal(dir, resolve("/x", "r"));
+  const byPath = (d) => (d === resolve("/x", "wt") ? "feat/x" : "main");
+  const w = onBranch("", true, { branch: byPath });
+  assert.equal(kind('cd wt && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind("cd wt && git push", w), "pass");
+  assert.equal(kind('Set-Location wt; git commit -m "feat: x"', w, "PowerShell"), "pass");
+  assert.equal(kind('pushd wt && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind('cd wt && cd .. && git commit -m "feat: x"', w), "deny");
+  assert.equal(kind('git commit -m "feat: x"', w), "deny");
+  // unresolvable target: the main rule stays out of the way
+  assert.equal(kind('cd $WT && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind('cd "$(pwd)/wt" && git push', w), "pass");
+  assert.equal(kind('bash -c "cd wt && git commit -m \'feat: x\'"', w), "pass");
+});
+
+test("rule 4 tag-only pushes pass from main", () => {
+  const m = onBranch("main");
+  for (const c of ["git push --tags", "git push origin --tags"]) assert.equal(kind(c, m), "pass", c);
+  assert.equal(kind("git push origin --tags main", m), "deny");
+  assert.equal(kind("git push origin HEAD --tags", m), "deny");
 });

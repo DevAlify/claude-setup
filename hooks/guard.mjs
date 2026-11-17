@@ -108,13 +108,18 @@ function tokenize(s) {
   return toks;
 }
 
-const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "builtin", "&"]);
+const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "builtin", "&", "rtk"]);
 const base = (t) => t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.exe$/, "");
 
 // tokens of one command, with env assignments and wrappers removed and the command name normalized
 function cmdTokens(seg) {
   let t = tokenize(seg);
-  while (t.length && (/^\w+=/.test(t[0]) || WRAPPERS.has(base(t[0])))) t = t.slice(1);
+  // `rtk proxy|bypass <cmd>` is transparent too
+  while (t.length && (/^\w+=/.test(t[0]) || WRAPPERS.has(base(t[0])))) {
+    const rtk = base(t[0]) === "rtk";
+    t = t.slice(1);
+    if (rtk && ["proxy", "bypass"].includes(t[0])) t = t.slice(1);
+  }
   if (t.length) t[0] = base(t[0]);
   return t;
 }
@@ -134,13 +139,15 @@ function gitArgs(tokens) {
   return tokens.slice(i);
 }
 
+// ~ and $HOME become the user directory; on Windows msys /c/x becomes C:/x
+const pathFix = (p, home) => {
+  if (process.platform === "win32") p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`);
+  return p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|\\|$)/, () => home);
+};
+
 // effective directory of a git command: -C is cumulative (each relative to the previous), --work-tree/--git-dir simple forms
 function gitDir(tokens, cwd, home) {
-  // ~ and $HOME become the user directory; on Windows msys /c/x becomes C:/x
-  const fix = (p) => {
-    if (process.platform === "win32") p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`);
-    return p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|\\|$)/, () => home);
-  };
+  const fix = (p) => pathFix(p, home);
   let dir = cwd ?? ".";
   let tree;
   let gdir;
@@ -278,6 +285,41 @@ function addRule(rest) {
   return null;
 }
 
+// ---------- rule 4: no direct work on main ----------
+
+const MAIN = new Set(["main", "master"]);
+const NO_MAIN = "crie uma branch (git switch -c feat/...) e abra PR.";
+const PUSH_VAL = new Set(["-o", "--push-option", "--receive-pack", "--exec", "--repo"]);
+
+// the first commit of an empty repository is allowed
+function commitOnMain(dir, deps) {
+  const b = deps.branch?.(dir);
+  if (!MAIN.has(b) || !deps.hasCommits?.(dir)) return null;
+  return rule("deny", `commit direto na ${b} não é permitido; ${NO_MAIN}`);
+}
+
+function pushToMain(rest, dir, deps) {
+  const pos = [];
+  let repoFlag = false;
+  for (let i = 1; i < rest.length; i++) {
+    const t = rest[i];
+    // a bulk push always reaches main
+    if (["--all", "--branches", "--mirror"].includes(t)) return rule("deny", `push coletivo (${t}) inclui a main; ${NO_MAIN}`);
+    if (t === "--repo" || t.startsWith("--repo=")) repoFlag = true;
+    if (PUSH_VAL.has(t)) i++;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  // with --repo the remote is given, so every positional is a refspec
+  if (repoFlag) pos.unshift("");
+  // no refspec, or HEAD, pushes the current branch
+  const dst = (r) => r.replace(/^\+/, "").split(":").pop().replace(/^refs\/heads\//, "");
+  if (pos.length <= 1 && rest.includes("--tags")) return null; // tags only
+  const current = () => deps.branch?.(dir);
+  const targets = pos.length > 1 ? pos.slice(1).map((r) => (dst(r) === "HEAD" ? current() : dst(r))) : [current()];
+  const hit = targets.find((t) => MAIN.has(t));
+  return hit ? rule("deny", `push para a ${hit} não é permitido; ${NO_MAIN}`) : null;
+}
+
 // ---------- rule 3: merge gate ----------
 
 const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"]);
@@ -345,7 +387,10 @@ function inner(cmd, tokens) {
   return null;
 }
 
-function scan(command, ctx, depth, out) {
+const CD = new Set(["cd", "chdir", "set-location", "sl", "pushd", "push-location"]);
+
+// st tracks the directory across statements: cd/pushd/Set-Location move it; an unresolvable target sets unknown
+function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
   if (depth > 3) return;
   for (const stmt of split(command, "stmt")) {
     const pipeline = split(stmt, "pipe").map(cmdTokens).filter((t) => t.length);
@@ -358,18 +403,25 @@ function scan(command, ctx, depth, out) {
     for (const tokens of pipeline) {
       const cmd = tokens[0];
       const nested = inner(cmd, tokens);
-      if (nested) scan(nested.script, { ...ctx, ps: nested.ps || ctx.ps }, depth + 1, out);
+      if (nested) scan(nested.script, { ...ctx, ps: nested.ps || ctx.ps }, depth + 1, out, { ...st });
+      if (CD.has(cmd)) {
+        const arg = tokens.slice(1).find((t) => !t.startsWith("-"));
+        const target = arg === undefined ? "" : pathFix(arg, ctx.deps.home ?? homedir());
+        if (!target || /[$`*?]/.test(target)) st.unknown = true;
+        else (st.cwd = resolve(st.cwd ?? ".", target)), (st.unknown = false);
+      }
+      if (["popd", "pop-location"].includes(cmd)) st.unknown = true;
       const d = destructive(cmd, tokens, ctx);
       if (d) out.push(d);
       if (cmd === "git") {
         const rest = gitArgs(tokens);
         const a = gitAsk(rest);
         if (a) out.push(a);
-        if (rest[0] === "add" || rest[0] === "commit") {
-          const owner = ctx.owner(gitDir(tokens, ctx.cwd, ctx.deps.home ?? homedir()));
-          if (ctx.listed(owner)) {
-            const r = rest[0] === "add" ? addRule(rest) : commitRule(rest);
-            if (r) out.push(r);
+        if (["add", "commit", "push"].includes(rest[0])) {
+          const dir = gitDir(tokens, st.cwd, ctx.deps.home ?? homedir());
+          if (ctx.listed(ctx.owner(dir))) {
+            const rs = { add: () => [addRule(rest)], commit: () => [commitRule(rest), st.unknown ? null : commitOnMain(dir, ctx.deps)], push: () => [st.unknown ? null : pushToMain(rest, dir, ctx.deps)] };
+            out.push(...rs[rest[0]]().filter(Boolean));
           }
         }
       }
@@ -419,6 +471,21 @@ function realDeps(cwd, config) {
         return parseOwner(execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined })));
       } catch {
         return null;
+      }
+    },
+    branch: (dir) => {
+      try {
+        return execFileSync("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
+      } catch {
+        return null;
+      }
+    },
+    hasCommits: (dir) => {
+      try {
+        execFileSync("git", ["rev-parse", "-q", "--verify", "HEAD"], opts({ cwd: dir || undefined }));
+        return true;
+      } catch {
+        return false;
       }
     },
     prInfo: (args, owner) => {
