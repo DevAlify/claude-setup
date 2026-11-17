@@ -92,12 +92,12 @@ export function check(env) {
 
   // 7. tools
   const tools = [];
-  for (const t of ['node', 'git', 'gh', 'codex']) {
+  for (const t of ['node', 'git', 'gh', 'codex', 'rtk', 'agent-browser']) {
     const r = safeRun(t, ['--version']);
     if (r.status !== 0) tools.push(`${t} não responde`);
     else if (t === 'node' && Number((/v?(\d+)/.exec(r.stdout) || [])[1]) < 24) tools.push(`node ${r.stdout.trim()} (precisa 24 ou maior)`);
   }
-  add('tools', 'ferramentas', tools, 'node, git, gh e codex ok', 'instalar o que falta (node 24+: https://nodejs.org; gh: https://cli.github.com; codex: npm i -g @openai/codex)');
+  add('tools', 'ferramentas', tools, 'node, git, gh, codex, rtk e agent-browser ok', 'instalar o que falta (node 24+: https://nodejs.org; gh: https://cli.github.com; codex: npm i -g @openai/codex; rtk: winget install rtk-ai.rtk ou brew install rtk; agent-browser: npm i -g agent-browser@0.41.2 && agent-browser install)');
 
   // 8. gh accounts
   const local = json(p('context', 'config.json'));

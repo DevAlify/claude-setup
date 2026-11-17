@@ -187,8 +187,11 @@ Limites: o hook analisa texto. Comando ofuscado, script em arquivo, merge por `g
 | `vercel-react-best-practices` | Regras de desempenho para React e Next.js, da Vercel. |
 | `next-dev-loop` | Verificar mudanças com o `next dev` rodando. Oficial do Next.js. |
 | `next-bundle-optimizer` | Analisar e reduzir o bundle. Oficial do Next.js. |
+| `agent-browser` | Navegador para agentes (snapshot da árvore de acessibilidade com refs, sem screenshot). Usado pelo `acceptance-tester` e pelo `ux-reviewer`. O conteúdo vem do próprio CLI (`agent-browser skills get core`); sempre com `--session` próprio, nunca `--cdp` nem `--auto-connect`. |
+| `supabase-postgres-best-practices` | Regras de Postgres (índice, lock, conexão, migração), da Supabase, para Postgres em qualquer lugar. Pré-carregada no `migration-engineer`. |
+| `security-review` | Revisão de segurança só com achado de alta confiança, com guias OWASP e de JavaScript, do Sentry. Pré-carregada no `security-reviewer`. |
 
-Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`).
+Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`), `agent-browser` (`vercel-labs/agent-browser`, tag da versão instalada), `supabase-postgres-best-practices` (`supabase/agent-skills`), `security-review` (`getsentry/skills`).
 
 ### Plugins
 
@@ -302,6 +305,9 @@ claude plugin install superpowers@superpowers-marketplace
 claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
+brew install rtk                  # RTK (no Windows: winget install rtk-ai.rtk); o settings.json chama o hook dele
+mkdir -p ~/.config/rtk && cp ~/.claude/hooks/rtk-config.toml ~/.config/rtk/config.toml   # git diff e git show fora da reescrita (no Windows: %APPDATA%\rtk\config.toml)
+npm i -g agent-browser@0.41.2 && agent-browser install   # navegador dos revisores de tela
 gh repo clone DevAlify/claude-context ~/.claude/context   # contexto local (opcional)
 # linear-cli (schpet/linear-cli): binário da release, conferido pelo checksum
 V=v3.1.0; F=linear-x86_64-unknown-linux-gnu.tar.xz; D=$(mktemp -d)
