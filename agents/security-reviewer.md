@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: sonnet
 effort: high
 maxTurns: 50
+skills:
+  - security-review
 ---
 
 ## Missão

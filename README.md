@@ -187,8 +187,11 @@ Limites: o hook analisa texto. Comando ofuscado, script em arquivo, merge por `g
 | `vercel-react-best-practices` | Regras de desempenho para React e Next.js, da Vercel. |
 | `next-dev-loop` | Verificar mudanças com o `next dev` rodando. Oficial do Next.js. |
 | `next-bundle-optimizer` | Analisar e reduzir o bundle. Oficial do Next.js. |
+| `agent-browser` | Navegador para agentes (snapshot da árvore de acessibilidade com refs, sem screenshot). Usado pelo `acceptance-tester` e pelo `ux-reviewer`. O conteúdo vem do próprio CLI (`agent-browser skills get core`); sempre com `--session` próprio, nunca `--cdp` nem `--auto-connect`. |
+| `supabase-postgres-best-practices` | Regras de Postgres (índice, lock, conexão, migração), da Supabase, para Postgres em qualquer lugar. Pré-carregada no `migration-engineer`. |
+| `security-review` | Revisão de segurança só com achado de alta confiança, com guias OWASP e de JavaScript, do Sentry. Pré-carregada no `security-reviewer`. |
 
-Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`).
+Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`), `agent-browser` (`vercel-labs/agent-browser`, tag da versão instalada), `supabase-postgres-best-practices` (`supabase/agent-skills`), `security-review` (`getsentry/skills`).
 
 ### Plugins
 

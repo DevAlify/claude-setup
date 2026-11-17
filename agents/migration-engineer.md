@@ -6,6 +6,8 @@ model: sonnet
 effort: high
 maxTurns: 50
 memory: user
+skills:
+  - supabase-postgres-best-practices
 ---
 
 ## Missão
