@@ -313,6 +313,7 @@ function pushToMain(rest, dir, deps) {
   if (repoFlag) pos.unshift("");
   // no refspec, or HEAD, pushes the current branch
   const dst = (r) => r.replace(/^\+/, "").split(":").pop().replace(/^refs\/heads\//, "");
+  if (pos.length <= 1 && rest.includes("--tags")) return null; // tags only
   const current = () => deps.branch?.(dir);
   const targets = pos.length > 1 ? pos.slice(1).map((r) => (dst(r) === "HEAD" ? current() : dst(r))) : [current()];
   const hit = targets.find((t) => MAIN.has(t));

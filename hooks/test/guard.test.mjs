@@ -379,3 +379,10 @@ test("rule 4 reads the branch of the directory reached by cd", () => {
   assert.equal(kind('cd "$(pwd)/wt" && git push', w), "pass");
   assert.equal(kind('bash -c "cd wt && git commit -m \'feat: x\'"', w), "pass");
 });
+
+test("rule 4 tag-only pushes pass from main", () => {
+  const m = onBranch("main");
+  for (const c of ["git push --tags", "git push origin --tags"]) assert.equal(kind(c, m), "pass", c);
+  assert.equal(kind("git push origin --tags main", m), "deny");
+  assert.equal(kind("git push origin HEAD --tags", m), "deny");
+});
