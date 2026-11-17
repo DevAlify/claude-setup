@@ -13,6 +13,7 @@ Fonte: transcripts locais dos últimos 7 dias (10 a 17/11), `delegate.mjs usage 
 | Chamadas ao modelo no Claude | 523 na sessão principal (470 em Fable, 53 em Opus) e 1.513 em subagentes (964 Sonnet, 537 Opus, 12 Haiku) |
 | Cache lido | cerca de 475 milhões de tokens; saída, cerca de 2,9 milhões |
 | Subagentes abertos | 61. Destes, 29 eram `general-purpose` (48%); dos 32 papéis, só 6 apareceram |
+| Gasto dos subagentes por papel (medido com o `byAgent` novo) | `general-purpose`: 924 chamadas e 207,5 milhões de tokens de cache lido, cerca de 79% de tudo o que os subagentes leram. Depois vêm `workflow-subagent` (24,2 milhões), `security-reviewer` (11,6), `backend-engineer` (5,7), `tech-lead` (5,1) e `release-verifier` (3,1). O `cross-reviewer` usou só 0,3 |
 | Saída de terminal | Bash: cerca de 1,7 milhão de tokens em 3.343 chamadas. PowerShell: 146 mil em 377 |
 | Origem dessa saída | `cat` (cerca de 538 mil tokens), `grep` (530 mil), `ls` (108 mil), `git log`, `git diff` e `gh api` |
 | `rtk discover` (estimativa do próprio RTK) | 6.796 comandos Bash, cerca de 1,2 milhão de tokens economizáveis por semana |
@@ -21,7 +22,7 @@ Fonte: transcripts locais dos últimos 7 dias (10 a 17/11), `delegate.mjs usage 
 
 ## 2. Por que os quatro itens propostos são bons
 
-1. **Medição por papel.** A regra da casa diz que um papel do núcleo sem ganho em quatro semanas sai, mas nada media o uso por papel. O número de 48% de `general-purpose` mostra o problema: metade do trabalho delegado não passa pelos papéis especializados, que têm contrato, ferramentas mínimas e modelo escolhido por custo. Sem a medida, a poda dos 32 papéis é palpite. Com ela, fica visível qual papel nunca é chamado, qual gasta mais e onde o orquestrador cai no genérico.
+1. **Medição por papel.** A regra da casa diz que um papel do núcleo sem ganho em quatro semanas sai, mas nada media o uso por papel. A primeira leitura já mostra o problema: o `general-purpose` ficou com 79% do gasto dos subagentes, e quase todo o trabalho delegado não passa pelos papéis especializados, que têm contrato, ferramentas mínimas e modelo escolhido por custo. Sem a medida, a poda dos 32 papéis é palpite. Com ela, fica visível qual papel nunca é chamado, qual gasta mais e onde o orquestrador cai no genérico.
 2. **Regras em código.** Princípio da própria V2: regra sem exceção vira código, porque texto no `CLAUDE.md` o modelo pode esquecer sob pressão, e um hook não esquece. Os três buracos desta semana eram de regra só em texto: commit e push na `main` (o README listava isso como limite do guard), a causa escondida do `model_not_found` e o Urgente parado sem aviso.
 3. **Avaliação dos agentes.** São 32 prompts sem teste de regressão. Hoje, modelo e esforço de cada papel são escolha, não medida. O Codex gasta 41% da cota em revisão: se o Sol em esforço baixo acha os mesmos bugs que o médio, a decisão economiza sem perder qualidade; se não acha, a casa sabe onde subir.
 4. **Dieta de contexto.** Tudo o que fica listado no começo da conversa é relido em toda chamada, pela sessão principal e pelos subagentes. Plugins de vendas e jurídico não servem ao trabalho da casa, ocupam janela de contexto e competem na escolha de skill: quanto mais skills parecidas, maior a chance de o modelo acionar a errada.
@@ -91,6 +92,8 @@ Estimativas por semana, com o uso desta semana:
 | Contexto fixo por chamada | cerca de 8 a 10 mil tokens de plugins e conectores sem uso | perto de zero | `/context` numa sessão nova |
 | Cache lido pela listagem fixa | cerca de 16 a 20 milhões de tokens (cerca de 2 mil chamadas) | cerca de 4% a menos do total lido | `usage --claude` na semana que vem |
 | QA de tela | screenshot e DOM, até cerca de 900 mil tokens numa rodada (27/10) | snapshot de acessibilidade, uma ordem de grandeza menor (estimativa, não medida) | `byAgent` do `acceptance-tester` e do `ux-reviewer` |
+
+**Próxima alavanca, pela medição:** o maior gasto não está nos papéis da casa, está no `general-purpose`, que as sessões usam para pesquisar, montar radar e executar blocos inteiros de plano. Recomendação para a próxima rodada: a skill `delegate` e o `start` passam a exigir o papel especializado quando ele existe e a justificar o `general-purpose` no prompt; em quatro semanas, comparar o `byAgent`. Força 7, porque o número é medido, não estimado.
 
 ## 6. O que depende do Alify
 
