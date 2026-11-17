@@ -139,13 +139,15 @@ function gitArgs(tokens) {
   return tokens.slice(i);
 }
 
+// ~ and $HOME become the user directory; on Windows msys /c/x becomes C:/x
+const pathFix = (p, home) => {
+  if (process.platform === "win32") p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`);
+  return p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|\\|$)/, () => home);
+};
+
 // effective directory of a git command: -C is cumulative (each relative to the previous), --work-tree/--git-dir simple forms
 function gitDir(tokens, cwd, home) {
-  // ~ and $HOME become the user directory; on Windows msys /c/x becomes C:/x
-  const fix = (p) => {
-    if (process.platform === "win32") p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`);
-    return p.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|\\|$)/, () => home);
-  };
+  const fix = (p) => pathFix(p, home);
   let dir = cwd ?? ".";
   let tree;
   let gdir;
@@ -384,7 +386,10 @@ function inner(cmd, tokens) {
   return null;
 }
 
-function scan(command, ctx, depth, out) {
+const CD = new Set(["cd", "chdir", "set-location", "sl", "pushd", "push-location"]);
+
+// st tracks the directory across statements: cd/pushd/Set-Location move it; an unresolvable target sets unknown
+function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
   if (depth > 3) return;
   for (const stmt of split(command, "stmt")) {
     const pipeline = split(stmt, "pipe").map(cmdTokens).filter((t) => t.length);
@@ -397,7 +402,14 @@ function scan(command, ctx, depth, out) {
     for (const tokens of pipeline) {
       const cmd = tokens[0];
       const nested = inner(cmd, tokens);
-      if (nested) scan(nested.script, { ...ctx, ps: nested.ps || ctx.ps }, depth + 1, out);
+      if (nested) scan(nested.script, { ...ctx, ps: nested.ps || ctx.ps }, depth + 1, out, { ...st });
+      if (CD.has(cmd)) {
+        const arg = tokens.slice(1).find((t) => !t.startsWith("-"));
+        const target = arg === undefined ? "" : pathFix(arg, ctx.deps.home ?? homedir());
+        if (!target || /[$`*?]/.test(target)) st.unknown = true;
+        else (st.cwd = resolve(st.cwd ?? ".", target)), (st.unknown = false);
+      }
+      if (["popd", "pop-location"].includes(cmd)) st.unknown = true;
       const d = destructive(cmd, tokens, ctx);
       if (d) out.push(d);
       if (cmd === "git") {
@@ -405,9 +417,9 @@ function scan(command, ctx, depth, out) {
         const a = gitAsk(rest);
         if (a) out.push(a);
         if (["add", "commit", "push"].includes(rest[0])) {
-          const dir = gitDir(tokens, ctx.cwd, ctx.deps.home ?? homedir());
+          const dir = gitDir(tokens, st.cwd, ctx.deps.home ?? homedir());
           if (ctx.listed(ctx.owner(dir))) {
-            const rs = { add: () => [addRule(rest)], commit: () => [commitRule(rest), commitOnMain(dir, ctx.deps)], push: () => [pushToMain(rest, dir, ctx.deps)] };
+            const rs = { add: () => [addRule(rest)], commit: () => [commitRule(rest), st.unknown ? null : commitOnMain(dir, ctx.deps)], push: () => [st.unknown ? null : pushToMain(rest, dir, ctx.deps)] };
             out.push(...rs[rest[0]]().filter(Boolean));
           }
         }

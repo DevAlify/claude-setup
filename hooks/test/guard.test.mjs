@@ -359,3 +359,23 @@ test("rule 4 push to main through --repo, --all, --branches and --mirror", () =>
     assert.equal(kind(c, on), "pass", c);
   assert.equal(kind("git push origin --all", { ...other, ...on }), "pass");
 });
+
+// rule 4 follows cd between statements
+test("rule 4 reads the branch of the directory reached by cd", () => {
+  let dir;
+  const o = onBranch("feat/x", true, { branch: (d) => ((dir = d), "feat/x") });
+  assert.equal(kind('cd r && git commit -m "feat: x"', o), "pass");
+  assert.equal(dir, resolve("/x", "r"));
+  const byPath = (d) => (d === resolve("/x", "wt") ? "feat/x" : "main");
+  const w = onBranch("", true, { branch: byPath });
+  assert.equal(kind('cd wt && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind("cd wt && git push", w), "pass");
+  assert.equal(kind('Set-Location wt; git commit -m "feat: x"', w, "PowerShell"), "pass");
+  assert.equal(kind('pushd wt && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind('cd wt && cd .. && git commit -m "feat: x"', w), "deny");
+  assert.equal(kind('git commit -m "feat: x"', w), "deny");
+  // unresolvable target: the main rule stays out of the way
+  assert.equal(kind('cd $WT && git commit -m "feat: x"', w), "pass");
+  assert.equal(kind('cd "$(pwd)/wt" && git push', w), "pass");
+  assert.equal(kind('bash -c "cd wt && git commit -m \'feat: x\'"', w), "pass");
+});
