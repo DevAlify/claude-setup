@@ -70,8 +70,25 @@
   },
   "enabledPlugins": {
     "ponytail@ponytail": true,
-    "superpowers@superpowers-marketplace": true
+    "superpowers@superpowers-marketplace": true,
+    "small-business@synced": false,
+    "sales@synced": false,
+    "legal@synced": false,
+    "human-resources@synced": false,
+    "marketing@synced": false,
+    "customer-support@synced": false,
+    "data@synced": false,
+    "product-management@synced": false,
+    "design@synced": false,
+    "cowork-plugin-management@synced": false,
+    "discord@synced": false
   },
+  "deniedMcpServers": [
+    { "serverName": "claude.ai Vercel" },
+    { "serverName": "claude.ai Supabase" },
+    { "serverName": "claude.ai Canva" },
+    { "serverName": "claude.ai Three.js 3D Viewer" }
+  ],
   "extraKnownMarketplaces": {
     "ponytail": {
       "source": {
