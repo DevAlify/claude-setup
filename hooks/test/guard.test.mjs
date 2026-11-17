@@ -300,3 +300,15 @@ test("loadConfig: local context overrides the empty base config", async () => {
   assert.deepEqual(loadConfig(read, "/h"), { owners: ["acme"], accounts: { acme: "me" } });
   assert.deepEqual(loadConfig((p) => (p.endsWith("guard.config.json") ? files.base : (() => { throw new Error("ENOENT"); })()), "/h"), { owners: [], accounts: {} });
 });
+
+// rtk prefix is transparent
+test("rtk prefix does not hide commands", () => {
+  assert.equal(kind("rtk git add -A"), "deny");
+  assert.equal(kind("rtk git push --force", other), "ask");
+  assert.equal(kind("rtk gh pr merge 3 --squash"), "deny");
+  assert.equal(kind("rtk proxy git add -A"), "deny");
+  assert.equal(kind("rtk bypass git push -f", other), "ask");
+  assert.equal(kind('rtk git commit -m "bad msg"'), "deny");
+  assert.equal(kind("rtk git add src/a.js"), "pass");
+  assert.equal(kind("rtk proxy ls -la", other), "pass");
+});

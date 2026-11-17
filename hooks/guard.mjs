@@ -108,13 +108,18 @@ function tokenize(s) {
   return toks;
 }
 
-const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "builtin", "&"]);
+const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "builtin", "&", "rtk"]);
 const base = (t) => t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.exe$/, "");
 
 // tokens of one command, with env assignments and wrappers removed and the command name normalized
 function cmdTokens(seg) {
   let t = tokenize(seg);
-  while (t.length && (/^\w+=/.test(t[0]) || WRAPPERS.has(base(t[0])))) t = t.slice(1);
+  // `rtk proxy|bypass <cmd>` is transparent too
+  while (t.length && (/^\w+=/.test(t[0]) || WRAPPERS.has(base(t[0])))) {
+    const rtk = base(t[0]) === "rtk";
+    t = t.slice(1);
+    if (rtk && ["proxy", "bypass"].includes(t[0])) t = t.slice(1);
+  }
   if (t.length) t[0] = base(t[0]);
   return t;
 }
