@@ -305,6 +305,9 @@ claude plugin install superpowers@superpowers-marketplace
 claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 uv tool install graphifyy         # CLI que a skill graphify usa
+brew install rtk                  # RTK (no Windows: winget install rtk-ai.rtk); o settings.json chama o hook dele
+mkdir -p ~/.config/rtk && cp ~/.claude/hooks/rtk-config.toml ~/.config/rtk/config.toml   # git diff e git show fora da reescrita (no Windows: %APPDATA%\rtk\config.toml)
+npm i -g agent-browser@0.41.2 && agent-browser install   # navegador dos revisores de tela
 gh repo clone DevAlify/claude-context ~/.claude/context   # contexto local (opcional)
 # linear-cli (schpet/linear-cli): binário da release, conferido pelo checksum
 V=v3.1.0; F=linear-x86_64-unknown-linux-gnu.tar.xz; D=$(mktemp -d)
