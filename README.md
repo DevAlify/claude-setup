@@ -30,7 +30,7 @@ As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega 
 | 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
 | 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou o revisor automático do contexto), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 
-Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1.
+Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1. Nos dois caminhos, o pacote do planejamento vai num PR só e recebe uma revisão geral do Codex (`delegate.mjs review --plan`), uma rodada, antes da execução. Onde o superpowers e a casa cobrem a mesma etapa, vale a casa (seção "Superpowers dentro da casa" do `CLAUDE.md`).
 
 O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cada etapa abre um chat novo.
 
