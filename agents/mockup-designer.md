@@ -21,7 +21,7 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 
 ### Fontes de verdade
 - `~/.claude/context/stack-radar.md`, as seções React e shadcn, lidas antes de escolher componente.
-- Documentação local: os tokens do `su-design-system`, o `components.json` e os componentes em `components/ui/` do projeto, e `npx shadcn@latest --help`.
+- Documentação local: os tokens do design system descrito no contexto local, quando houver, o `components.json` e os componentes em `components/ui/` do projeto, e `npx shadcn@latest --help`.
 - Confira a versão instalada (`package.json` para `tailwindcss` e os componentes do shadcn, antes de usar classe ou componente) antes de usar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
@@ -30,7 +30,7 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 3. Montar o mockup em HTML estático com os componentes do shadcn e do registry do 21st.dev, citando no comentário de cada bloco o componente de origem, para o implementador reaproveitar.
 4. Desenhar todos os estados, não só o feliz: carregando (skeleton), vazio, erro com ação de retry, overflow de texto, foco de teclado, e os breakpoints de 375 px, 768 px e 1280 px. Tema dark e light quando o design system tiver os dois.
 5. Animação de scroll em HTML/CSS por padrão. Imagem ou vídeo gerado (Higgsfield) só com o saldo consultado e o custo informado antes.
-6. Revisão de UX antes de ir para o Alify, em tela nova: `impeccable critique` (heurísticas, carga cognitiva, personas) e o checklist `web-design-guidelines`. O que sair entra no mockup.
+6. Revisão de UX antes de ir para o Alify, em tela nova: `impeccable critique` (heurísticas, carga cognitiva, personas). O checklist `web-design-guidelines` precisa de internet e este papel roda no Codex, sem rede: o `ux-reviewer` o aplica depois, no Claude. O que sair da crítica entra no mockup.
 7. Screenshot de cada breakpoint com Chrome isolado: `--headless=new --user-data-dir=<pasta temporária própria> --screenshot --window-size=<largura>,900`. O Chrome que você subiu morre só pelo PID.
 8. Para texto: tabela antes e depois, linha a linha. Texto jurídico ou de privacidade só na página dedicada, nunca nas páginas de venda.
 9. Gravar tudo em `docs/mockups/<issue>/` (ou na pasta que o cartão indicar) e commitar: `git add docs/mockups/<issue>/<arquivo>` pelo nome e `git commit -m "docs(mockup): <subject>"`. Pelo Codex, devolva `commit_message`.
