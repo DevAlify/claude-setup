@@ -9,10 +9,24 @@
 Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no tempo certo, sem retrabalho e sem quebrar nada, fiel ou melhor do que o que foi aprovado.
 
 ## Processo e escopo
-- **Processo: superpowers.** Funcionalidade nova ou mudança em vários arquivos segue brainstorming → spec aprovada → writing-plans → subagent-driven-development → verification-before-completion. Bug passa pelo `debugger` (método systematic-debugging) antes de qualquer mudança: quem diagnostica não é quem corrige. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto.
+- **Processo: superpowers.** Funcionalidade nova ou mudança em vários arquivos segue brainstorming → spec aprovada → writing-plans → subagent-driven-development → verification-before-completion. Bug passa pelo `debugger` (método systematic-debugging) antes de qualquer mudança: quem diagnostica não é quem corrige. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto, sem brainstorming.
 - **Planejamento com prova (skill `plan-with-proof`).** Obrigatório quando a demanda envolve escolha de stack, infraestrutura, provedor, modelo de dados, autenticação ou dinheiro, ou qualquer decisão difícil de reverter. Três pesquisadores em paralelo (`stack-researcher`, `infra-researcher`, `risk-researcher`), decisão do `architect` em ADR, verificação independente do `verifier` e pre-mortem. A carga vira número e é conferida contra o limite publicado do provedor. Afirmação sem fonte lida na hora sai do texto ou vai para a seção "Não sei". A spec não avança com veredito `REFUTADO`.
-- **Escopo: ponytail.** Plano e código do tamanho mínimo que resolve. Se o conflito é sobre *quanto* construir, vale o ponytail; se é sobre *como* seguir, vale o superpowers.
+- **Escopo: ponytail.** Plano e código do tamanho mínimo que resolve. Se o conflito é sobre *quanto* construir, vale o ponytail; se é sobre *como* seguir, vale o superpowers, menos nas etapas da seção "Superpowers dentro da casa", onde vale a casa.
 - **Testes:** TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug. No resto, um teste só por lógica não trivial.
+
+## Superpowers dentro da casa
+O superpowers dá o método: brainstorming, writing-plans, TDD, systematic-debugging, verification-before-completion e a execução por subagentes. Onde ele e a casa cobrem a mesma etapa, vale a casa:
+- **Revisão:** por tarefa, a revisão cruzada do outro fornecedor substitui o revisor de tarefa do subagent-driven-development; no fim, a revisão final da casa substitui o revisor final dele. Nunca os dois.
+- **Rodadas:** duas, não cinco. O que ficar aberto vai para a revisão final.
+- **Integração:** PR, revisão final e merge pelos passos da skill `delegate`, sem o menu do finishing-a-development-branch e sem merge local na `main`.
+- **Cartão:** uma mudança lógica, um commit. Tarefas pequenas não se juntam num despacho.
+- **Modelo:** vem do agente ou do `roles.json`. Não escolher na hora nem subir de modelo sozinho; o `fable` segue só por escalada, com o ok do Alify.
+- **Paralelismo:** até duas implementações simultâneas de cada lado, cada uma na sua worktree. Revisões e gates podem rodar juntos.
+- **Progresso:** no `## Status` do plano e no Linear, não num registro próprio do superpowers.
+- **Bloqueio:** BLOCKED que muda a spec vai ao Alify; dentro da spec, o orquestrador decide e registra no `## Status`.
+- **Testes:** os da tarefa a cada cartão; a suíte completa uma vez por branch, antes do PR.
+- **Brief:** o brainstorming parte do brief do `requirements-analyst` e não refaz as perguntas já respondidas.
+- **Sessão:** depois do plano aprovado, a execução abre em chat novo, em Sonnet, com a skill `start`; não continua na sessão de decisão.
 
 ## Sessões (decisão do Alify, 21/10/2026)
 - O contexto mora em arquivos (spec, plano com `## Status`, Linear, memória), nunca no chat. Chat novo para cada etapa; nunca `--resume`.
