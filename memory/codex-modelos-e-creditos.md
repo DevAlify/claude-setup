@@ -8,7 +8,7 @@ metadata:
   modified: 2026-10-01T17:38:52.484Z
 ---
 
-Codex (conta do Alify, créditos que renovam): CLI `codex` 0.159 instalado via npm (01/10/2026); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
+Codex (conta do Alify, créditos que renovam): CLI `codex` instalado via npm (0.159 em 01/10/2026; 0.169.0 desde 17/11/2026, testada com os modelos 6.2); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
 
 Modelos (17/11/2026): **gpt-6.2-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.2-sol** = carro-chefe. **gpt-6-luna** = rápido/barato. Os 6.2 entraram no `roles.json` em 17/11, no lugar do `gpt-6.1-sol` e do `gpt-6-astra`.
 
