@@ -14,6 +14,10 @@ if (process.env.FAKE_CODEX_FAIL === 'capacity') {
   console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'Selected model is at capacity. Please try a different model.' } }));
   process.exit(1);
 }
+if (process.env.FAKE_CODEX_FAIL === 'model') {
+  console.log(JSON.stringify({ type: 'turn.failed', error: { message: 'model_not_found' } }));
+  process.exit(1);
+}
 if (process.env.FAKE_CODEX_FAIL) {
   process.stderr.write('error: usage limit reached');
   process.exit(1);

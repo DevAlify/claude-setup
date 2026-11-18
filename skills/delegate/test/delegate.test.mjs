@@ -583,6 +583,14 @@ test('runTask marks a capacity failure as failed with failReason capacity', asyn
   assert.equal(meta.failReason, 'capacity');
 });
 
+test('runTask marks a model_not_found failure as failed with failReason model_unavailable', async () => {
+  const { card } = sandbox();
+  process.env.FAKE_CODEX_FAIL = 'model';
+  const meta = await runTask({ cardPath: card });
+  assert.equal(meta.status, 'failed');
+  assert.equal(meta.failReason, 'model_unavailable');
+});
+
 test('resumeTask counts rounds and stops at MAX_FIX_ROUNDS', async () => {
   const { base, card } = sandbox();
   const { id } = await runTask({ cardPath: card });
