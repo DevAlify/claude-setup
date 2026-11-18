@@ -103,7 +103,7 @@ test('failureKind reports model_unavailable from turn.failed events and from std
 
 test('summarize adds the codex login hint for a model_unavailable failure', () => {
   const lines = bridge.summarize({ id: 'x', status: 'failed', failReason: 'model_unavailable' }, null);
-  assert.ok(lines.some(line => line.startsWith('failReason: model_unavailable') && line.includes('codex login')));
+  assert.ok(lines.some(line => line.startsWith('failReason: model_unavailable') && line.includes('codex login') && line.includes('npm i -g @openai/codex') && !line.endsWith('…')));
 });
 
 test('failureKind reads the usage-limit message from turn.failed events, not only stderr', () => {
