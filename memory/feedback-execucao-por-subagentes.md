@@ -12,4 +12,4 @@ Ao terminar um plano, executar sempre por subagentes (superpowers:subagent-drive
 
 **Why:** o Alify disse que prefere sempre subagentes e depois um revisor (01/10/2026).
 
-**How to apply:** depois do writing-plans, ir direto para o subagent-driven-development. Revisor nunca abaixo de sonnet e, quando a ponte existir, de outro fornecedor ([[codex-modelos-e-creditos]]).
+**How to apply:** depois do plano aprovado e da revisão geral do Codex, a execução abre em chat novo, em Sonnet, com a skill `start`, e segue o subagent-driven-development com as regras da seção "Superpowers dentro da casa" do `CLAUDE.md`: a revisão cruzada do outro fornecedor é o revisor de cada tarefa, nunca abaixo de sonnet ([[codex-modelos-e-creditos]]).
