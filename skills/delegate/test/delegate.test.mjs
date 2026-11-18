@@ -499,7 +499,7 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   const subject = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
   const body = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%b'], { encoding: 'utf8' });
   assert.equal(subject, 'chore: fake change');
-  assert.match(body, /Co-Authored-By: Codex \(gpt-6.2-sol\)/);
+  assert.match(body, /Co-Authored-By: Codex \(gpt-6\.2-sol\)/);
 });
 
 test('runTask reads an on-demand agent from agents/on-demand', async () => {
@@ -1074,7 +1074,7 @@ test('summarize fits a run in at most 12 short lines with status, commit, summar
   const lines = bridge.summarize(meta, result);
   assert.ok(lines.length <= 12);
   assert.ok(lines.every(l => l.length <= 200));
-  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6.2-sol\/medium rounds=1 commit=abc1234/);
+  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6\.2-sol\/medium rounds=1 commit=abc1234/);
   assert.ok(lines.some(l => l.startsWith('files: a.ts, b.ts, c.ts, d.ts, e.ts (+1)')));
   assert.ok(lines.some(l => l === 'outOfScope: x.md'));
   const review = bridge.summarize({ id: 'review-x', status: 'CHANGES_REQUIRED', role: 'review', model: 'gpt-6.2-sol', effort: 'low' },
@@ -1097,7 +1097,7 @@ test('summary CLI prints a stored run as plain lines and exits zero', async () =
   const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'summary', meta.id], { encoding: 'utf8' });
   const lines = stdout.trim().split('\n');
   assert.ok(lines.length <= 12);
-  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6.2-sol/medium rounds=0 commit=`));
+  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6\\.2-sol/medium rounds=0 commit=`));
   assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
 });
 
