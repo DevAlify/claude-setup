@@ -19,7 +19,7 @@ Verificação: node -e "process.exit(0)"
 
 test('resolveRole returns the fixed model and effort for a codex role', () => {
   const role = resolveRole('backend');
-  assert.equal(role.model, 'gpt-6.1-sol');
+  assert.equal(role.model, 'gpt-6.2-sol');
   assert.equal(role.effort, 'medium');
   assert.equal(role.agent, 'backend-engineer');
 });
@@ -72,9 +72,9 @@ test('commitArgs builds a one-line conventional commit with a Codex co-author tr
 test('resume and review args reuse the role model and effort', () => {
   const role = resolveRole('review');
   assert.deepEqual(buildResumeArgs({ role, threadId: 'T', runDir: 'R' }).slice(0, 9),
-    ['exec', 'resume', 'T', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-c', 'sandbox_mode="workspace-write"']);
+    ['exec', 'resume', 'T', '-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=low', '-c', 'sandbox_mode="workspace-write"']);
   assert.deepEqual(buildReviewArgs({ role, worktree: 'W', runDir: 'R' }),
-    ['exec', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort=low', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
+    ['exec', '-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=low', '-s', 'read-only', '-C', 'W', '--json', '--output-schema', join(resolve(TEST_DIR, '..'), 'review.schema.json'), '-o', join('R', 'review.json'), '-']);
 });
 
 test('resume args pin the workspace-write sandbox right after the effort pin', () => {
@@ -94,7 +94,7 @@ test('parseEvents reads the thread id and sums usage across turns', () => {
 });
 
 test('failureKind reports model_unavailable from turn.failed events and from stderr', () => {
-  const message = "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account";
+  const message = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account";
   assert.equal(bridge.failureKind(JSON.stringify({ type: 'turn.failed', error: { message } }), ''), 'model_unavailable');
   assert.equal(bridge.failureKind(JSON.stringify({ type: 'error', message: '{"error":{"code":"model_not_found"}}' }), ''), 'model_unavailable');
   assert.equal(bridge.failureKind('', message), 'model_unavailable');
@@ -486,7 +486,7 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   const { repo, card, git } = sandbox();
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'DONE');
-  assert.equal(meta.model, 'gpt-6.1-sol');
+  assert.equal(meta.model, 'gpt-6.2-sol');
   assert.equal(meta.threadId, 'thread-123');
   assert.equal(meta.usage.input_tokens, 10);
   assert.ok(existsSync(meta.worktree));
@@ -499,7 +499,7 @@ test('runTask creates the worktree, runs codex and records a DONE run', async ()
   const subject = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim();
   const body = execFileSync('git', ['-C', meta.worktree, 'log', '-1', '--format=%b'], { encoding: 'utf8' });
   assert.equal(subject, 'chore: fake change');
-  assert.match(body, /Co-Authored-By: Codex \(gpt-6\.1-sol\)/);
+  assert.match(body, /Co-Authored-By: Codex \(gpt-6.2-sol\)/);
 });
 
 test('runTask reads an on-demand agent from agents/on-demand', async () => {
@@ -841,14 +841,14 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
 for (const [name, weekly, executor, model, effort, agent] of [
-  ['mockup', 39, 'codex', 'gpt-6-astra', 'high', 'mockup-designer'],
-  ['mockup', 50, 'codex', 'gpt-6.1-sol', 'medium', undefined],
+  ['mockup', 39, 'codex', 'gpt-6.2-astra', 'high', 'mockup-designer'],
+  ['mockup', 50, 'codex', 'gpt-6.2-sol', 'medium', undefined],
   ['mockup', 75, 'wait', null, null, null],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', 'mechanical'],
   ['mechanical', 85, 'claude', 'haiku', undefined, 'mechanical'],
-  ['review', 99, 'codex', 'gpt-6.1-sol', 'low', 'cross-reviewer'],
+  ['review', 99, 'codex', 'gpt-6.2-sol', 'low', 'cross-reviewer'],
 ]) test('route ' + name + ' at ' + weekly + '%', () => {
   assert.equal(typeof bridge.route, 'function');
   const result = bridge.route(resolveRole(name), routingRoles, { weekly });
@@ -1021,24 +1021,24 @@ test('runTask returns waiting without touching git when the route is wait', asyn
 
 test('route treats an expired reading as zero and is independent of the environment', () => {
   assert.equal(typeof bridge.route, 'function');
-  assert.equal(bridge.route(resolveRole('mockup'), routingRoles, { weekly: 99, weeklyResetsAt: 1 }, 1001).model, 'gpt-6-astra');
+  assert.equal(bridge.route(resolveRole('mockup'), routingRoles, { weekly: 99, weeklyResetsAt: 1 }, 1001).model, 'gpt-6.2-astra');
 });
 
 test('run and resume route mockup to Sol and persist both endpoints', async () => {
   const { card, base } = sandbox();
   writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
   const first = await runTask({ cardPath: card, usage: { weekly: 50 } });
-  assert.equal(first.model, 'gpt-6.1-sol');
+  assert.equal(first.model, 'gpt-6.2-sol');
   assert.equal(first.effort, 'medium');
-  assert.equal(first.routedFrom.model, 'gpt-6-astra');
-  assert.equal(first.routedTo.model, 'gpt-6.1-sol');
+  assert.equal(first.routedFrom.model, 'gpt-6.2-astra');
+  assert.equal(first.routedTo.model, 'gpt-6.2-sol');
   const messagePath = join(base, 'message.md');
   writeFileSync(messagePath, 'continue');
   const second = await resumeTask({ id: first.id, messagePath, usage: { weekly: 50 } });
-  assert.equal(second.model, 'gpt-6.1-sol');
+  assert.equal(second.model, 'gpt-6.2-sol');
   assert.equal(second.effort, 'medium');
   const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'meta.json'), 'utf8'));
-  assert.equal(saved.routedTo.model, 'gpt-6.1-sol');
+  assert.equal(saved.routedTo.model, 'gpt-6.2-sol');
 });
 
 test('DELEGATE_IGNORE_RESERVE forces the original role in run and resume', async () => {
@@ -1046,7 +1046,7 @@ test('DELEGATE_IGNORE_RESERVE forces the original role in run and resume', async
   process.env.DELEGATE_IGNORE_RESERVE = '1';
   try {
     const first = await runTask({ cardPath: card, usage: { weekly: 99 } });
-    assert.equal(first.model, 'gpt-6.1-sol');
+    assert.equal(first.model, 'gpt-6.2-sol');
     const messagePath = join(base, 'message.md');
     writeFileSync(messagePath, 'continue');
     assert.equal((await resumeTask({ id: first.id, messagePath, usage: { weekly: 99 } })).status, 'DONE');
@@ -1061,15 +1061,15 @@ test('usage CLI includes current routes for all roles', () => {
 });
 
 test('summarize fits a run in at most 12 short lines with status, commit, summary and review findings', () => {
-  const meta = { id: 'umb-1-backend-abc', status: 'DONE_WITH_CONCERNS', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium', rounds: 1, commit: 'abc1234', branch: 'agent/umb-1-backend-abc', worktree: 'W', outOfScope: ['x.md'] };
+  const meta = { id: 'umb-1-backend-abc', status: 'DONE_WITH_CONCERNS', role: 'backend', model: 'gpt-6.2-sol', effort: 'medium', rounds: 1, commit: 'abc1234', branch: 'agent/umb-1-backend-abc', worktree: 'W', outOfScope: ['x.md'] };
   const result = { status: 'DONE_WITH_CONCERNS', summary: 'S'.repeat(500), files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'], verification: { command: 'npm test', output: 'ok\nmore' }, risks: 'none', commit_message: 'feat: x' };
   const lines = bridge.summarize(meta, result);
   assert.ok(lines.length <= 12);
   assert.ok(lines.every(l => l.length <= 200));
-  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6\.1-sol\/medium rounds=1 commit=abc1234/);
+  assert.match(lines[0], /umb-1-backend-abc DONE_WITH_CONCERNS backend gpt-6.2-sol\/medium rounds=1 commit=abc1234/);
   assert.ok(lines.some(l => l.startsWith('files: a.ts, b.ts, c.ts, d.ts, e.ts (+1)')));
   assert.ok(lines.some(l => l === 'outOfScope: x.md'));
-  const review = bridge.summarize({ id: 'review-x', status: 'CHANGES_REQUIRED', role: 'review', model: 'gpt-6.1-sol', effort: 'low' },
+  const review = bridge.summarize({ id: 'review-x', status: 'CHANGES_REQUIRED', role: 'review', model: 'gpt-6.2-sol', effort: 'low' },
     { verdict: 'CHANGES_REQUIRED', summary: 'r', findings: [
       { severity: 'Critical', file: 'a.ts', line: 3, problem: 'p1', fix: 'f' },
       { severity: 'Minor', file: 'b.ts', line: 9, problem: 'p2', fix: 'f' }] });
@@ -1078,7 +1078,7 @@ test('summarize fits a run in at most 12 short lines with status, commit, summar
 });
 
 test('summarize reads files as {path, reason} objects, the shape result.schema.json defines', () => {
-  const meta = { id: 'umb-2-backend-abc', status: 'DONE', role: 'backend', model: 'gpt-6.1-sol', effort: 'medium' };
+  const meta = { id: 'umb-2-backend-abc', status: 'DONE', role: 'backend', model: 'gpt-6.2-sol', effort: 'medium' };
   const lines = bridge.summarize(meta, { status: 'DONE', summary: 's', files: [{ path: 'src/a.ts', reason: 'x' }, { path: 'src/b.ts', reason: 'y' }], verification: { command: 'npm test', output: 'ok' }, risks: 'none', commit_message: 'feat: x' });
   assert.ok(lines.includes('files: src/a.ts, src/b.ts'));
 });
@@ -1089,7 +1089,7 @@ test('summary CLI prints a stored run as plain lines and exits zero', async () =
   const stdout = execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'summary', meta.id], { encoding: 'utf8' });
   const lines = stdout.trim().split('\n');
   assert.ok(lines.length <= 12);
-  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6\.1-sol/medium rounds=0 commit=`));
+  assert.match(lines[0], new RegExp(`^${meta.id} DONE backend gpt-6.2-sol/medium rounds=0 commit=`));
   assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
 });
 
@@ -1234,8 +1234,8 @@ test('roles.json describes the whole team in the three function kinds', () => {
     assert.equal(routingRoles[name].fallback[0].executor, 'claude', name);
     assert.equal(routingRoles[name].fallback[0].agent, routingRoles[name].agent, name);
   }
-  assert.deepEqual(routingRoles.debug.codex, { model: 'gpt-6.1-sol', effort: 'high' });
-  assert.deepEqual(routingRoles['final-review'].codex, { model: 'gpt-6.1-sol', effort: 'high' });
+  assert.deepEqual(routingRoles.debug.codex, { model: 'gpt-6.2-sol', effort: 'high' });
+  assert.deepEqual(routingRoles['final-review'].codex, { model: 'gpt-6.2-sol', effort: 'high' });
   assert.equal(routingRoles['final-review'].effort, 'medium');
   assert.equal(routingRoles.pentest.claudeOnly, 'rede');
   assert.equal(routingRoles.mechanical.fallback[0].agent, 'mechanical');
@@ -1265,7 +1265,7 @@ test('Executor: codex runs a Claude role on its Codex equivalent with the agent 
   forcedCard(card, 'debug');
   const meta = await runTask({ cardPath: card });
   assert.equal(meta.status, 'DONE');
-  assert.equal(meta.model, 'gpt-6.1-sol');
+  assert.equal(meta.model, 'gpt-6.2-sol');
   assert.equal(meta.effort, 'high');
   assert.equal(meta.forced, true);
   assert.ok(meta.commit);

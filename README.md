@@ -141,11 +141,11 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
 |---|---|---|---|---|---|
 | `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
-| `mockup` | Codex | gpt-6-astra, high | nenhum; skills de design | 40% | Sol medium, depois fila |
-| `frontend` | Codex ou Claude | gpt-6.1-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
-| `backend` | Codex ou Claude | gpt-6.1-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
+| `mockup` | Codex | gpt-6.2-astra, high | nenhum; skills de design | 40% | Sol medium, depois fila |
+| `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
+| `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | nenhum; ponytail | 85% | o outro fornecedor |
-| `review` | o fornecedor que não implementou | gpt-6.1-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
+| `review` | o fornecedor que não implementou | gpt-6.2-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude | Opus | tech-lead | | |
 
 O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude (entram na proporção), executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
