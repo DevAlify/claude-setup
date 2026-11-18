@@ -1113,6 +1113,61 @@ test('reviewTask uses low effort by default and medium when risk is alto', async
   assert.equal(high.risk, 'alto');
 });
 
+test('review CLI persists plan mode with medium effort and displays it in summary', () => {
+  const { repo } = sandbox();
+  const cli = resolve(TEST_DIR, '..', 'delegate.mjs');
+  const stdout = execFileSync(process.execPath, [cli, 'review', repo, 'main', '--plan'], { encoding: 'utf8' });
+  const { id } = JSON.parse(stdout);
+  const runDir = join(process.env.AGENT_RUNS_DIR, id);
+  const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
+  assert.equal(meta.mode, 'plan');
+  assert.equal(meta.effort, 'medium');
+  const summary = execFileSync(process.execPath, [cli, 'summary', id], { encoding: 'utf8' });
+  const header = summary.split(/\r?\n/)[0];
+  assert.match(header, /review gpt-6\.2-sol\/medium plan(?: |$)/);
+  assert.ok(header.length <= 200);
+});
+
+test('reviewTask sends the plan review scope with the same agent and JSON contract', async () => {
+  const { repo } = sandbox();
+  const { id } = await reviewTask({ worktree: repo, plan: true });
+  const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, id, 'received-prompt.txt'), 'utf8');
+  assert.match(prompt, /^REVIEW BODY\n\n/);
+  assert.ok(prompt.includes('Revisão geral do planejamento. Leia os documentos do diff como um pacote: spec, plano e, quando houver, ADR, brief e relatórios. Aponte só o que impede executar o plano: requisito da spec sem tarefa no plano, tarefa sem Verificação ou sem Arquivos permitidos, contradição entre spec, ADR e plano, decisão sem sustentação, tarefa que não é uma mudança lógica, ou algo fora do escopo aprovado. Não revise estilo nem redação, nem cobre teste de código: não há código neste diff. Uma rodada: aponte tudo agora.'));
+  assert.ok(prompt.includes('git diff main'));
+  assert.doesNotMatch(prompt, /Revise o diff inteiro/);
+  assert.ok(prompt.endsWith('Devolva o JSON do schema review.schema.json: verdict, summary, findings.'));
+});
+
+test('review CLI rejects --risk in plan mode', () => {
+  const { repo } = sandbox();
+  const cli = resolve(TEST_DIR, '..', 'delegate.mjs');
+  for (const riskArgs of [['--risk', 'alto'], ['--risk']]) {
+    assert.throws(
+      () => execFileSync(process.execPath, [cli, 'review', repo, '--plan', ...riskArgs], { encoding: 'utf8', stdio: 'pipe' }),
+      { status: 2, stderr: /--plan.*--risk/ },
+    );
+  }
+});
+
+test('reviewTask round 2 inherits plan mode and retains incremental scope', async () => {
+  const { repo } = sandbox();
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree: repo, plan: true });
+  delete process.env.FAKE_CODEX_VERDICT;
+  for (const options of [{}, { plan: true }]) {
+    const second = await reviewTask({ worktree: repo, previous: first.id, ...options });
+    assert.equal(second.round, 2);
+    assert.equal(second.mode, 'plan');
+    assert.equal(second.effort, 'medium');
+    const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, second.id, 'received-prompt.txt'), 'utf8');
+    assert.match(prompt, /Revisão geral do planejamento/);
+    assert.match(prompt, /Rodada 2 \(incremental\)/);
+    assert.ok(prompt.includes(`git diff ${first.headSha}..HEAD`));
+    assert.doesNotMatch(prompt, /git diff main/);
+  }
+});
+
 test('reviewTask round 2 is incremental and there is no round 3', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
