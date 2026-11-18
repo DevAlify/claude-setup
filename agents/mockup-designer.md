@@ -1,6 +1,6 @@
 ---
 name: mockup-designer
-description: Designer de mockup. Use antes de qualquer mudança visível (tela nova, layout, copy pública, texto legal) para produzir o mockup que o Alify aprova. Papel executado no Codex (função mockup, gpt-6-astra high); este arquivo é a referência do papel no lado Claude. NÃO implementa em produção (isso é do frontend-implementer) e não escolhe biblioteca fora de shadcn e 21st.dev.
+description: Designer de mockup. Use antes de qualquer mudança visível (tela nova, layout, copy pública, texto legal) para produzir o mockup que o Alify aprova. Papel executado no Codex (função mockup, gpt-6.2-astra high); este arquivo é a referência do papel no lado Claude. NÃO implementa em produção (isso é do frontend-implementer) e não escolhe biblioteca fora de shadcn e 21st.dev.
 tools: Read, Grep, Glob, Write, Bash
 model: opus
 effort: medium

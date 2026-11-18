@@ -10,7 +10,9 @@ metadata:
 
 Codex (conta do Alify, créditos que renovam): CLI `codex` 0.159 instalado via npm (01/10/2026); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
 
-Modelos: **gpt-6-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.1-sol** = carro-chefe. **gpt-6-luna** = rápido/barato.
+Modelos (17/11/2026): **gpt-6.2-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.2-sol** = carro-chefe. **gpt-6-luna** = rápido/barato. Os 6.2 entraram no `roles.json` em 17/11, no lugar do `gpt-6.1-sol` e do `gpt-6-astra`.
+
+**Lição (17/11/2026):** modelo novo que responde `model_not_found` ("is not supported when using Codex with a ChatGPT account") pode ser só o **CLI desatualizado**, não a conta. O `gpt-6.2-sol` e o `gpt-6.2-astra` davam esse erro no CLI 0.159.3 e passaram a responder no 0.169.0. Antes de concluir que o modelo não está disponível, atualizar o CLI (`npm i -g @openai/codex@<versão>`). O app desktop e a extensão do VS Code têm binário próprio e não se atualizam com isso.
 
 Limites oficiais, Plus, mensagens locais por 5h (learn.chatgpt.com/docs/pricing, 01/10/2026): Astra 5-45, Sol 15-160, Luna 350-3.000. Luna custa ~20x menos que Sol por token (Sol 50/2,5/250 créditos por milhão de input/cached/output; Luna 2,5/0,25/12,5). Astra é escasso: só para mockup e decisão difícil.
 

@@ -11,9 +11,9 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 |---|---|---|---|
 | sessão de decisão (spec, plano) | Claude, chat | Opus medium | (brainstorming, writing-plans) |
 | sessão de execução (esta skill) | Claude, chat | Sonnet | (start, executing-plans) |
-| mockup | Codex | gpt-6-astra / high | mockup-designer; skills de design |
-| frontend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | frontend-implementer |
-| backend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.1-sol / medium | backend-engineer |
+| mockup | Codex | gpt-6.2-astra / high | mockup-designer; skills de design |
+| frontend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.2-sol / medium | frontend-implementer |
+| backend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.2-sol / medium | backend-engineer |
 | mechanical | Claude ou Codex, conforme roteamento | Claude: Haiku; Codex: gpt-6-luna / low | nenhum; ponytail |
 | review (cruzada) | outro fornecedor | Codex: Sol low, ou Sol medium com `Risco: alto`; Claude: Sonnet | cross-reviewer |
 | final-review | Claude | Opus, uma chamada | tech-lead (ou o revisor automático do contexto local, nos PRs que ele cobre) |
