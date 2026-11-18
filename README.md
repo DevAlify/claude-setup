@@ -339,6 +339,8 @@ Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo
 
 | Data | Mudança | Documento |
 |---|---|---|
+| 18/11/2026 | Codex nos modelos `gpt-6.2-sol` e `gpt-6.2-astra` (o Codex CLI precisa ser 0.169.0 ou mais novo) | PR 52 |
+| 17/11/2026 | V2.2: uso por papel, travas da `main` e do RTK, RTK e agent-browser, dieta de plugins e conectores, skills de Postgres e de segurança | [relatório](docs/superpowers/research/2026-11-17-setup-v2-2/relatorio.md) |
 | 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
 | 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
 | 12/11/2026 | Setup genérico: contexto de empresa, infra, contas e projetos sai para `DevAlify/claude-context` (`~/.claude/context/`) | PR "setup genérico" |
