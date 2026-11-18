@@ -26,7 +26,7 @@ As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega 
 
 | Fluxo | Quando | Quem | Saída |
 |---|---|---|---|
-| 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: três pesquisadores, `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
+| 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: pesquisadores só dos eixos da demanda (stack, infraestrutura, risco), `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
 | 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
 | 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou o revisor automático do contexto), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 

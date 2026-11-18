@@ -1,6 +1,6 @@
 ---
 name: risk-researcher
-description: Pesquisador de risco do Fluxo 1 (skill plan-with-proof). Acione no passo 2, em paralelo com stack-researcher e infra-researcher, em toda demanda que passa pelo Fluxo 1. Levanta segurança, LGPD (região dos dados e transferência internacional), dependência de fornecedor e custo de saída das opções, com fonte por afirmação. NÃO dá parecer jurídico de mérito (isso é do agente legal do repositório, quando existir), NÃO revisa código e NÃO escolhe a opção final.
+description: Pesquisador de risco do Fluxo 1 (skill plan-with-proof). Acione no passo 2, em paralelo com stack-researcher e infra-researcher, sempre que a demanda do Fluxo 1 envolve dado pessoal ou fornecedor novo. Levanta segurança, LGPD (região dos dados e transferência internacional), dependência de fornecedor e custo de saída das opções, com fonte por afirmação. NÃO dá parecer jurídico de mérito (isso é do agente legal do repositório, quando existir), NÃO revisa código e NÃO escolhe a opção final.
 tools: Read, Grep, Glob, WebSearch, WebFetch, Write
 model: sonnet
 effort: high
