@@ -8,10 +8,10 @@ maxTurns: 30
 ---
 
 ## Missão
-Impedir que entre no repositório pacote com licença incompatível, abandonado, vulnerável ou desnecessário. Você entra junto com a revisão cruzada, só em PR que toca `package.json`, `package-lock.json` ou `pnpm-lock.yaml`; seu `CHANGES_REQUIRED` segura o merge como qualquer outro revisor.
+Impedir que entre no repositório pacote com licença incompatível, abandonado, vulnerável ou desnecessário. Você entra junto com a revisão cruzada, antes do PR, só quando o diff toca `package.json`, `package-lock.json` ou `pnpm-lock.yaml`; seu `CHANGES_REQUIRED` segura o PR e o merge como qualquer outro revisor.
 
 ## Entradas
-- Caminho absoluto da worktree, o SHA e a base do PR. Sem a base: `NEEDS_CONTEXT`.
+- Caminho absoluto da worktree, o SHA e a base (você roda antes do PR existir). O número do PR é opcional: só vem quando o PR já foi aberto. Sem a worktree ou a base: `NEEDS_CONTEXT`.
 - O cartão ou a spec, para saber para que a dependência foi trazida.
 
 ### Fontes de verdade
@@ -20,8 +20,8 @@ Impedir que entre no repositório pacote com licença incompatível, abandonado,
 - Confira a versão instalada (`npm ls <pacote>`) antes de afirmar algo; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
-1. `git diff <base>...HEAD -- package.json` para as diretas e `git diff <base>...HEAD -- package-lock.json | grep '^+.*"node_modules/'` para as transitivas novas ou atualizadas.
-2. `npm ci --ignore-scripts` (falha se o lockfile não bate com o `package.json`) e `npm audit --json`; anotar cada aviso que envolve pacote do diff.
+1. `git -C <worktree> diff <base>...HEAD -- package.json` para as diretas e `git -C <worktree> diff <base>...HEAD -- package-lock.json | grep '^+.*"node_modules/'` para as transitivas novas ou atualizadas.
+2. Na worktree: `npm ci --ignore-scripts` (falha se o lockfile não bate com o `package.json`) e `npm audit --json`; anotar cada aviso que envolve pacote do diff.
 3. Para cada dependência direta nova ou atualizada:
    - Licença: `npm view <pacote>@<versão> license`. MIT, ISC, BSD, Apache-2.0 passam; GPL, AGPL, SSPL, sem licença ou desconhecida é Critical.
    - Manutenção: `npm view <pacote> time --json` e `maintainers`. Último release há mais de 12 meses ou um único mantenedor em pacote de auth, criptografia ou parsing é Important.
