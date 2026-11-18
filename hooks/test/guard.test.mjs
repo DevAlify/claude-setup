@@ -298,7 +298,7 @@ test("rule 3 PR URL and --repo forms decide the repository", () => {
 test("loadConfig: local context overrides the empty base config", async () => {
   const { loadConfig } = await import("../guard.mjs");
   const files = { base: JSON.stringify({ owners: [], accounts: {} }), local: JSON.stringify({ owners: ["acme"], accounts: { acme: "me" } }) };
-  const read = (p) => (p.endsWith("guard.config.json") ? files.base : p.endsWith("context/config.json") ? files.local : (() => { throw new Error("ENOENT"); })());
+  const read = (p) => (p.endsWith("guard.config.json") ? files.base : p.replaceAll("\\", "/").endsWith("context/config.json") ? files.local : (() => { throw new Error("ENOENT"); })());
   assert.deepEqual(loadConfig(read, "/h"), { owners: ["acme"], accounts: { acme: "me" } });
   assert.deepEqual(loadConfig((p) => (p.endsWith("guard.config.json") ? files.base : (() => { throw new Error("ENOENT"); })()), "/h"), { owners: [], accounts: {} });
 });

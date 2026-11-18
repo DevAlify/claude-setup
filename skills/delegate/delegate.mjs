@@ -503,7 +503,7 @@ export function summarize(meta, result) {
   if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
   for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) {
     if (!meta[key]) continue;
-    const hint = key === 'failReason' && meta[key] === 'model_unavailable' ? ' (confira a conta logada no Codex (codex login); Sol e Astra exigem assinatura)' : '';
+    const hint = key === 'failReason' && meta[key] === 'model_unavailable' ? ' (confira o login (codex login) ou atualize o Codex CLI (npm i -g @openai/codex); Sol e Astra exigem assinatura)' : '';
     lines.push(clip(`${key}: ${meta[key]}${hint}`));
   }
   if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
