@@ -167,7 +167,7 @@ O hook [guard.mjs](hooks/guard.mjs) roda antes de todo comando de terminal do Cl
 
 A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`, com o SHA do último commit. `GUARD_MERGE_GATE=off` desliga só o gate.
 
-Limites: o hook analisa texto. Comando ofuscado, script em arquivo, e merge por `gh api` não são vistos. Ele segura erro e pressa; não é controle de segurança.
+Limites: o hook analisa texto. Comando ofuscado, script em arquivo e merge por `gh api` não são vistos. Ele segura erro e pressa; não é controle de segurança.
 
 ## Skills
 
