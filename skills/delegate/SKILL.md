@@ -25,6 +25,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. O `roles.json` 
 - **Executor claude só Claude** (campo `claudeOnly` com o motivo: internet, navegador, rede ou banco): pesquisa, verificação, pentest e afins. `Executor: codex` nelas é recusado, sem criar worktree. Qualquer valor de `Executor:` diferente de `codex` também é recusado; sem o campo, função de executor Claude segue recusada pela ponte ("runs on claude, not codex").
 
 ## Regras fixas
+- Subagente Claude sempre com o agente da casa do cartão (`agent` no `roles.json`), nunca `general-purpose` no lugar dele.
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro. Resultado de execução vem de `node ~/.claude/skills/delegate/delegate.mjs summary <id>` (até 12 linhas).
 - O Astra só roda em `mockup` (no Plus: de 5 a 45 mensagens por 5 horas).
 - Revisão cruzada sempre do outro fornecedor, com **duas rodadas no máximo**: a 1ª completa, a 2ª incremental. Não há 3ª: vai para a revisão final decidir.
