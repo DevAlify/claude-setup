@@ -43,7 +43,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. O `roles.json` 
 
 ## Fluxo
 
-Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz provada e a correção mínima sugerida; o cartão de correção cita o diagnóstico em `Spec/plano`. Demanda nova sem critérios de aceite verificáveis volta para o `requirements-analyst`.
+Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz provada e a correção mínima sugerida; o cartão de correção leva a causa raiz e a correção sugerida no `Objetivo` e inclui o teste que falha que o `debugger` devolveu no Retorno (caminho e conteúdo, ou os passos exatos). A worktree do cartão nasce da base e não herda nada da branch de depuração, que você descarta (`git worktree remove`) depois de copiar o diagnóstico e o teste para o cartão. Demanda nova sem critérios de aceite verificáveis volta para o `requirements-analyst`.
 
 1. **Cartão.** Copie `~/.claude/skills/delegate/card-template.md` para o scratchpad e preencha todos os campos. `Repositório` é o caminho absoluto; `Risco: alto` para dinheiro, segurança, auth e migração. A `Verificação` roda fora da sandbox, depois do commit, na worktree, e precisa funcionar em cmd e em bash. O timeout é de 10 minutos; `DELEGATE_SKIP_VERIFY=1` pula essa etapa. Sem novo commit, a ponte não roda a Verificação. Antes do Codex, a ponte instala as dependências npm com `npm ci` na worktree, fora da sandbox e com rede, se houver `package-lock.json` e não houver `node_modules`. A saída fica em `<run>/install.txt`; `DELEGATE_SKIP_INSTALL=1` pula a instalação. Um cartão descreve uma mudança lógica e gera um commit; tarefas pequenas viram vários cartões no mesmo PR.
 2. **Linear.** Mova a issue para "In Progress".
