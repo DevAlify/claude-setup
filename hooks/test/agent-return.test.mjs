@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOOK = join(ROOT, 'hooks', 'agent-return.mjs');
@@ -171,7 +171,7 @@ test('session id is sanitised into the file name', () => {
 
 // ---- real contracts ----
 
-const { detect, VALUES } = await import(HOOK);
+const { detect, VALUES } = await import(pathToFileURL(HOOK).href);
 
 function retornoSections() {
   const out = [];
