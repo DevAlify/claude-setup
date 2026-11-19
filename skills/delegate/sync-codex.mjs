@@ -123,7 +123,8 @@ export function sync({
   const memoryPath = join(memoryHome, 'MEMORY.md').replaceAll('\\', '/');
   const memory = readFileSync(memoryPath, 'utf8').replace(/\]\(([^)]+)\)/g, (link, target) =>
     /^(?:[a-z]+:|#)/i.test(target) || isAbsolute(target) ? link : `](${resolve(memoryHome, target).replaceAll('\\', '/')})`);
-  const memorySection = `## Memória da empresa\n\nPreferências de trabalho do setup. No início de cada tarefa, ler \`${memoryPath}\` e abrir os arquivos relevantes. Memória nova vai para \`${memoryHome.replaceAll('\\', '/')}\`, no mesmo formato: frontmatter com \`name\`, \`description\` e \`metadata.type\`, e uma linha no índice.\n\n### Índice de reserva\n\n${memory}`;
+  const contextMemoryHome = join(claudeHome, 'context', 'memory').replaceAll('\\', '/');
+  const memorySection = `## Memória\n\nPreferência de como trabalhar (vale em qualquer empresa ou projeto) fica no setup, em \`${memoryHome.replaceAll('\\', '/')}\`. Fato de empresa, infra, contas ou projeto fica no contexto local, em \`${contextMemoryHome}\` (a pasta pode não existir). No início de cada tarefa, ler \`${memoryPath}\`, abrir os arquivos relevantes e, quando existir, ler também o índice do contexto local. Memória nova segue a mesma divisão, no mesmo formato: frontmatter com \`name\`, \`description\` e \`metadata.type\`, e uma linha no índice da pasta dela.\n\n### Índice de reserva (preferências)\n\n${memory}`;
   const instructions = readFileSync(join(claudeHome, 'CLAUDE.md'), 'utf8')
     .replace(/^@~\/\.claude\/memory\/MEMORY\.md\r?$/gm, () => memorySection.trimEnd())
     .replace(/^@([^\r\n]+)\r?$/gm, (_, path) => `Ler \`${path}\`, quando existir.`)
