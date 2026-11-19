@@ -1150,6 +1150,18 @@ test('review CLI rejects --risk in plan mode', () => {
   }
 });
 
+test('review CLI requires an ID after --previous', () => {
+  const { repo } = sandbox();
+  const cli = resolve(TEST_DIR, '..', 'delegate.mjs');
+  for (const flags of [['--previous'], ['--previous', ''], ['--previous', '--plan']]) {
+    assert.throws(
+      () => execFileSync(process.execPath, [cli, 'review', repo, ...flags], { encoding: 'utf8', stdio: 'pipe' }),
+      { status: 2, stderr: /--previous requires a review ID/ },
+    );
+  }
+  assert.equal(existsSync(process.env.AGENT_RUNS_DIR), false);
+});
+
 test('reviewTask round 2 inherits plan mode and retains incremental scope', async () => {
   const { repo } = sandbox();
   process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';

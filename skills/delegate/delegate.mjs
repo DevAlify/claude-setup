@@ -532,10 +532,12 @@ export function summarize(meta, result) {
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
-  review: (args) => {
+  review: async (args) => {
     const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1] ?? ''; };
+    const previous = flag('--previous');
+    if (previous !== undefined && (!previous.trim() || previous.startsWith('--'))) throw new Error('--previous requires a review ID');
     const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
-    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: flag('--previous') || null });
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: previous ?? null });
   },
   summary: async ([id]) => {
     const runDir = join(runsDir(), id);
