@@ -163,7 +163,7 @@ O hook [guard.mjs](hooks/guard.mjs) roda antes de todo comando de terminal do Cl
 | Comando destrutivo | Em qualquer repositório | Nega apagar raiz, home ou drive, `taskkill /IM`, `Stop-Process -Name`, reset de banco do Prisma, script da internet direto no shell e `DROP` ou `TRUNCATE` por linha de comando. Pede confirmação em `push --force`, `reset --hard`, `clean -f`, `checkout -- .` e afins. |
 | Commit atômico | Repositórios dos donos listados em `owners` | Nega `git add -A`, `git add .`, `git commit -a` e mensagem fora do formato Conventional Commits. |
 | Nada direto na main | Repositórios dos donos listados em `owners` | Nega `git commit` estando na `main` ou `master` (o primeiro commit de repositório vazio passa) e `git push` com destino `main` ou `master`. |
-| Gate de merge | Repositórios dos donos listados em `owners` | Nega `gh pr merge` com squash, com a label `no-automerge` ou sem a aprovação registrada no PR. |
+| Gate de merge | Repositórios dos donos listados em `owners` | Nega `gh pr merge` com squash ou rebase, com a label `no-automerge` ou sem a aprovação registrada no PR. |
 
 A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`, com o SHA do último commit. `GUARD_MERGE_GATE=off` desliga só o gate.
 

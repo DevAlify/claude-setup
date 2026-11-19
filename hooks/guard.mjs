@@ -346,7 +346,9 @@ function mergeRule(tokens, ctx) {
   const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[1] : ctx.owner();
   if (!ctx.listed(owner)) return null;
   if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
-    return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge ou --rebase.");
+    return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge.");
+  if (flags.some((f) => f === "--rebase" || cluster(f, /r/)))
+    return rule("deny", "rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
   const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
   let pr;
   try {
