@@ -35,7 +35,7 @@ O superpowers dá o método: brainstorming, writing-plans, TDD, systematic-debug
 - Todo plano termina com a seção `## Status` (feito, em andamento, travado, próximo passo).
 - O orquestrador não lê código, diff nem log: `Explore`/`haiku` e `graphify` devolvem a conclusão; resultado do Codex vem de `delegate.mjs summary <id>`; parecer de revisão entra como veredito, resumo e achados Critical/Important.
 - `fable` só por escalada (ver "Time de agentes"), com o ok do Alify antes, porque gasta crédito pago. Se o `fable` estiver indisponível, o papel roda em `opus`.
-- Medição: `delegate.mjs usage --claude` no início de cada onda e um resumo semanal no Linear com quatro números: tokens por fornecedor, rodadas de revisão por tarefa, tempo da issue aberta até o merge e fração de merges que precisaram de correção depois.
+- Medição: `delegate.mjs usage --claude` no início de cada onda e um resumo semanal no Linear com quatro números: tempo da issue aberta até o merge (com a espera por revisão separada); consumo por entrega (tokens da semana, por fornecedor, divididos pelos PRs mergeados); fração de deploys que pediram hotfix ou rollback; e achados que só a revisão final pegou (os que a cruzada não tinha apontado). Por enquanto é só medição: dispensar a revisão final em algum caso pede limiar e decisão própria.
 
 ## Time de agentes (V2, 12/11/2026)
 - Desenvolver como um time: subagentes em paralelo sempre que as tarefas forem independentes (subagent-driven-development, dispatching-parallel-agents). Nesse fluxo, abrir subagentes não precisa de pedido. Trabalho em cadeia dependente fica num agente só.
