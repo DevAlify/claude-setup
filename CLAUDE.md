@@ -24,7 +24,7 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 
 ## Sessões
 - O contexto mora em arquivos (spec, plano com `## Status`, Linear, memória), nunca no chat. Chat novo para cada etapa; nunca `--resume`.
-- **Sessão de decisão** (brainstorm, spec, plano, BLOCKED que muda spec): Opus medium. Termina com spec e plano em disco e `## Status` preenchido (feito, em andamento, travado, próximo passo). Os documentos (brief, relatórios, ADR, spec, plano) vão juntos num PR só, sem revisão um a um: a revisão geral do Codex (`delegate.mjs review <worktree> origin/main --plan`) vale como cruzada e final desse PR, com no máximo duas rodadas (a 2ª com `--previous <id>`).
+- **Sessão de decisão** (brainstorm, spec, plano, BLOCKED que muda spec): Opus medium. Termina com spec e plano em disco e `## Status` preenchido (feito, em andamento, travado, próximo passo). Os documentos (brief, relatórios, ADR, spec, plano) vão juntos num PR só, sem revisão um a um: a revisão geral do Codex (`delegate.mjs review <worktree> origin/main --plan`) vale como cruzada e final desse PR, com no máximo duas rodadas (a 2ª com `--previous <id>`); nos repositórios do revisor automático do contexto local, a revisão dele é essa.
 - **Sessão de execução** (cartões, despachos, PR, Linear): chat novo em Sonnet, com a skill `start` e "executa o plano <arquivo>". Uma onda por sessão; ao fim, `## Status` e Linear em dia.
 - O orquestrador não lê código, diff nem log: `Explore`/`haiku` e `graphify` devolvem a conclusão, o Codex via `delegate.mjs summary <id>`, e revisão entra como veredito e achados Critical/Important.
 
