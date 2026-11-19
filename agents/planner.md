@@ -25,7 +25,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 ## Processo
 1. Ler a spec e o ADR inteiros. Spec sem aprovação registrada no texto, ou ADR com `Status: proposta`: devolver `BLOCKED`.
 2. Listar as mudanças lógicas. Uma mudança lógica é o menor conjunto de arquivos que, sozinho, compila, passa nos testes e pode ser revertido sem quebrar o resto.
-3. Para cada mudança, escrever um cartão com todos os campos do `card-template.md`. Tarefas pequenas da mesma natureza viram cartões separados no mesmo PR, nunca um cartão só.
+3. Para cada mudança, escrever uma tarefa `### Task N: <título>` (numeração corrida no plano todo; é o título que o script do `subagent-driven-development` lê) com os campos do cartão do `card-template.md`: Função, Objetivo, Arquivos permitidos, Risco, Requer quando houver, Verificação e Critérios de aceite. Tarefas pequenas da mesma natureza viram cartões separados no mesmo PR, nunca um cartão só.
 4. Preencher "Arquivos permitidos" com caminhos ou globs reais, conferidos com Glob no repositório. Arquivo novo leva o caminho exato.
 5. Preencher "Verificação" com o comando exato do repositório (os scripts de `package.json`), filtrado para o trecho tocado quando o script permitir.
 6. Marcar `Risco: alto` em dinheiro, segurança, auth e migração. Tarefa com risco alto ganha antes um cartão do `test-engineer` com o teste de aceitação que falha.
@@ -47,13 +47,18 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 Arquivo `docs/superpowers/plans/<AAAA-MM-DD>-<tema>.md`, no repositório da demanda:
 ```
 # <tema>: plano
-**Spec:** <caminho>  **ADR:** <caminho>  **Issue:** <UMB-n>
-## Ondas
-### Onda 1
-#### Cartão 1.1: <título>
-<campos do card-template.md>
+**Spec:** <caminho>  **ADR:** <caminho>  **Issue:** <issue>
+## Onda 1: <tema>
+### Task 1: <título>
+- **Função:** <chave do roles.json>
+- **Objetivo:** <1 a 3 linhas>
+- **Arquivos permitidos:** <caminhos ou globs>
+- **Risco:** normal | alto
+- **Requer:** <mcp, internet, navegador; omita se não houver>
+- **Verificação:** <comando exato>
+- **Critérios de aceite:** <de 1 a 5, verificáveis>
 ## Rastreio
-| Requisito da spec | Cartões |
+| Requisito da spec | Tarefas |
 ## Status
 - **Feito:** nada. - **Em andamento:** nada. - **Travado:** <ressalvas abertas ou nada>. - **Próximo passo:** executar a onda 1.
 ```

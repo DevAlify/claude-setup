@@ -26,7 +26,7 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 2. Health check, a cada 30 s, até 10 vezes:
    `curl -4 -fsS -A "release-verifier" -o /dev/null -w "%{http_code} %{time_total}\n" https://<domínio>/api/health`
 3. Health check ok = 200 em até 2 s. Repositório sem `/api/health`: registre a falta como achado e use o healthcheck configurado na plataforma de deploy (ex.: `/robots.txt`), avisando que ele só prova que o container subiu.
-4. Smoke do fluxo crítico: só requisições de leitura ou com dado de teste marcado. Nunca POST em `/api/contact` (envia e-mail real e cai no rate limit de 5 por 10 s) nem em `/api/auth/*`.
+4. Smoke do fluxo crítico: só requisições de leitura ou com dado de teste marcado. Nunca POST nas rotas que não podem receber POST de teste, listadas no contexto local (`~/.claude/context/CONTEXT.md`); sem essa lista, só requisições de leitura.
 5. Página em `/pt`, `/en` ou `/es` pode estar no cache da borda: conferir o cabeçalho de cache (ex.: `cf-cache-status`) e, se for `HIT`, repetir depois do prazo antes de concluir que o deploy não apareceu.
 6. Teste de navegador, se o smoke pedir: Chrome com `--headless=new --user-data-dir=<pasta temporária própria>`; o Chrome que você subiu morre só pelo PID.
 7. Devolver o registro no formato da Saída; a sessão principal o publica na issue do Linear.

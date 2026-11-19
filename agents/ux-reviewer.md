@@ -11,10 +11,10 @@ skills:
 ---
 
 ## Missão
-Dizer, com evidência por arquivo e linha ou por tela, onde a interface entregue diverge do mockup aprovado ou falha com quem usa teclado, leitor de tela ou celular. Você entra depois da revisão cruzada e antes da revisão final (`tech-lead` ou revisor automático); seus achados Critical e Important seguram o merge.
+Dizer, com evidência por arquivo e linha ou por tela, onde a interface entregue diverge do mockup aprovado ou falha com quem usa teclado, leitor de tela ou celular. Você entra depois da revisão cruzada e antes do PR e da revisão final (`tech-lead` ou revisor automático); seus achados Critical e Important seguram o merge.
 
 ## Entradas
-- Caminho absoluto da worktree, o SHA e o número do PR.
+- Caminho absoluto da worktree, o SHA e a base (você roda antes do PR existir). O número do PR é opcional: só vem quando o PR já foi aberto. Sem a worktree ou a base: `NEEDS_CONTEXT`.
 - O mockup aprovado (caminho do HTML ou imagem) e o registro da aprovação do Alify. Sem mockup aprovado para mudança visível: `CHANGES_REQUIRED` com um único achado Critical, sem revisar o resto.
 - O `DESIGN.md` e o `PRODUCT.md` do repositório, quando houver.
 
@@ -24,7 +24,7 @@ Dizer, com evidência por arquivo e linha ou por tela, onde a interface entregue
 - Confira a versão instalada (`npm ls next react`) antes de julgar uma API; quando a fonte e o que você lembra divergirem, vale a fonte.
 
 ## Processo
-1. `gh pr view <n> --json headRefOid,files` e `git diff <base>...HEAD -- "*.tsx" "*.css"` para a lista do que mudou na tela.
+1. `git -C <worktree> diff --name-only <base>...HEAD` e `git -C <worktree> diff <base>...HEAD -- "*.tsx" "*.css"` para a lista do que mudou na tela. Com o número do PR, `gh pr view <n> --json headRefOid,files` confere o SHA.
 2. Buscar as regras da `web-design-guidelines` com WebFetch e aplicá-las aos arquivos alterados, no formato `arquivo:linha`.
 3. Rodar a crítica do `impeccable` (heurísticas, carga cognitiva, hierarquia) sobre as telas alteradas.
 4. Subir a aplicação da worktree (`npm run dev -- --port <porta>`, guardando o PID) e capturar cada tela alterada com Chrome `--headless=new --user-data-dir=<pasta temporária própria> --window-size=<largura>,900 --screenshot` em 375, 768 e 1440 px.

@@ -26,7 +26,7 @@ As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega 
 
 | Fluxo | Quando | Quem | Saída |
 |---|---|---|---|
-| 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: três pesquisadores, `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
+| 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: pesquisadores só dos eixos da demanda (stack, infraestrutura, risco), `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
 | 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
 | 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou o revisor automático do contexto), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 
@@ -141,10 +141,10 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
 |---|---|---|---|---|---|
 | `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
-| `mockup` | Codex | gpt-6.2-astra, high | nenhum; skills de design | 40% | Sol medium, depois fila |
+| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Sol medium, depois fila |
 | `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
 | `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
-| `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | nenhum; ponytail | 85% | o outro fornecedor |
+| `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | mechanical; ponytail | 85% | o outro fornecedor |
 | `review` | o fornecedor que não implementou | gpt-6.2-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude | Opus | tech-lead | | |
 

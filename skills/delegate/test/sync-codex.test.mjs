@@ -256,8 +256,10 @@ test('sync writes agents, skills and company instructions with live memory and a
   const memoryHome = join(claudeHome, 'memory').replaceAll('\\', '/');
   assert.match(agents, /gerado.*sync-codex/);
   assert.match(agents, /editar à mão.*perde/);
-  assert.match(agents, /## Memória da empresa/);
+  assert.match(agents, /## Memória\n/);
   assert.ok(agents.includes(`${memoryHome}/MEMORY.md`));
+  assert.ok(agents.includes(`${join(claudeHome, 'context', 'memory').replaceAll('\\', '/')}`));
+  assert.match(agents, /Fato de empresa.*contexto local/);
   assert.match(agents, /início de cada tarefa/);
   assert.match(agents, /frontmatter.*name.*description.*metadata\.type/);
   assert.match(agents, /linha no índice/);
