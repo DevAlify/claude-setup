@@ -22,7 +22,7 @@ O setup é genérico: não guarda empresa, infra, contas nem projetos. Esse cont
 
 ## Como o setup funciona
 
-As regras completas estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega em toda sessão. O desenho da V2 está na [spec](docs/superpowers/specs/2026-11-11-setup-v2-design.md). Em resumo, são três fluxos:
+Os princípios da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carrega em toda sessão; o passo a passo de cada etapa fica na skill ou no agente que a executa (a execução, na skill `delegate`). O desenho da V2 está na [spec](docs/superpowers/specs/2026-11-11-setup-v2-design.md). Em resumo, são três fluxos:
 
 | Fluxo | Quando | Quem | Saída |
 |---|---|---|---|
