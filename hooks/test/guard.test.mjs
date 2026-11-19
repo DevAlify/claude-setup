@@ -156,8 +156,15 @@ const merge = (cmd, o, env) => run(cmd, { prInfo: () => info(o), ...(env ? { env
 test("rule 3 squash", () => {
   assert.equal(kind("gh pr merge 5 --squash"), "deny");
   assert.equal(kind("gh pr merge 5 -s"), "deny");
-  assert.match(run("gh pr merge 5 --squash").reason, /squash/i);
+  assert.equal(run("gh pr merge 5 --squash").reason, "[guard] squash merge não é permitido (perde o histórico atômico). Use --merge.");
 });
+for (const flag of ["--rebase", "-r"]) {
+  test(`rule 3 denies ${flag} even with native approval`, () => {
+    const result = merge(`gh pr merge 12 ${flag}`, { reviewDecision: "APPROVED" });
+    assert.equal(result?.decision, "deny");
+    assert.equal(result.reason, "[guard] rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
+  });
+}
 test("rule 3 label", () => {
   assert.equal(merge("gh pr merge 5 --merge", { labels: ["no-automerge"], reviewDecision: "APPROVED" })?.decision, "deny");
 });
@@ -172,8 +179,8 @@ test("rule 3 approval comment", () => {
   assert.equal(merge("gh pr merge 5", { comments: [] }).decision, "deny");
 });
 test("rule 3 native approval", () => {
-  assert.equal(merge("gh pr merge 5 --rebase", { reviewDecision: "APPROVED" }), null);
-  assert.equal(merge("gh pr merge 5 --rebase", { reviewDecision: "REVIEW_REQUIRED" }).decision, "deny");
+  assert.equal(merge("gh pr merge 5 --merge", { reviewDecision: "APPROVED" }), null);
+  assert.equal(merge("gh pr merge 5 --merge", { reviewDecision: "REVIEW_REQUIRED" }).decision, "deny");
 });
 test("rule 3 gh error denies", () => {
   const r = run("gh pr merge 5", {
@@ -188,6 +195,7 @@ test("rule 3 gate off and unlisted owner", () => {
   assert.equal(merge("gh pr merge 5", {}, { GUARD_MERGE_GATE: "off" }), null);
   assert.equal(run("gh pr merge 5 --squash", { env: { GUARD_MERGE_GATE: "off" } }), null);
   assert.equal(run("gh pr merge 5 --squash", other), null);
+  assert.equal(run("gh pr merge 12 --rebase", other), null);
   assert.equal(run("gh pr merge 5", { remoteOwner: () => null }), null);
 });
 test("rule 3 owner from -R and selectors passed to prInfo", () => {
