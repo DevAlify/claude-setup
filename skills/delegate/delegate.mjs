@@ -464,11 +464,7 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
-export async function reviewTask({ worktree, base = 'main', risk, previous = null }) {
-  if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
-  const fixed = resolveRole('review');
-  const dir = resolve(worktree);
-  const resolvedBase = reviewBaseRef(dir, base);
+export async function reviewTask({ worktree, base = 'main', risk, plan = false, previous = null }) {
   let prior = null;
   if (previous) {
     const priorDir = join(runsDir(), previous);
@@ -476,21 +472,29 @@ export async function reviewTask({ worktree, base = 'main', risk, previous = nul
     if ((priorMeta.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
     if (priorMeta.status !== 'CHANGES_REQUIRED') throw new Error(`round 1 (${previous}) has no CHANGES_REQUIRED verdict (status ${priorMeta.status}): run a full review`);
     const findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8'));
-    prior = { id: previous, headSha: priorMeta.headSha, findings };
-    risk ??= priorMeta.risk;
+    prior = { headSha: priorMeta.headSha, findings, risk: priorMeta.risk };
+    plan ||= priorMeta.mode === 'plan';
   }
-  risk ??= 'normal';
-  const role = { ...fixed, effort: risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
+  if (plan && risk !== undefined) throw new Error('--plan cannot be combined with --risk: plan mode sets the review effort');
+  if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
+  risk ??= prior?.risk ?? 'normal';
+  const fixed = resolveRole('review');
+  const dir = resolve(worktree);
+  const resolvedBase = reviewBaseRef(dir, base);
+  const role = { ...fixed, effort: plan || risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   mkdirSync(runDir, { recursive: true });
   const headSha = git(dir, 'rev-parse', 'HEAD');
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, risk, round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, ...(plan ? { mode: 'plan' } : { risk }), round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
   const agentBody = readAgentBody(role.agent);
+  const planScope = 'Revisão geral do planejamento. Leia os documentos do diff como um pacote: spec, plano e, quando houver, ADR, brief e relatórios. Aponte só o que impede executar o plano: requisito da spec sem tarefa no plano, tarefa sem Verificação ou sem Arquivos permitidos, contradição entre spec, ADR e plano, decisão sem sustentação, tarefa que não é uma mudança lógica, ou algo fora do escopo aprovado. Não revise estilo nem redação, nem cobre teste de código: não há código neste diff. Uma rodada: aponte tudo agora.';
   const scope = prior
     ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
-    : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
-  const prompt = `${agentBody.trim()}\n\n${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
+    : plan
+      ? `Base resolvida: ${resolvedBase}. Diff do planejamento: git diff ${resolvedBase} (inclui mudanças não commitadas).`
+      : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
+  const prompt = `${agentBody.trim()}\n\n${plan ? `${planScope}\n\n` : ''}${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
 }
@@ -499,7 +503,7 @@ const clip = (text, max = 200) => { const s = String(text ?? '').replace(/\s+/g,
 
 /** The orchestrator reads this instead of meta.json + final.json: at most 12 lines of 200 chars. */
 export function summarize(meta, result) {
-  const lines = [`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`];
+  const lines = [clip(`${meta.id} ${meta.status} ${meta.role} ${meta.model}/${meta.effort}${meta.mode === 'plan' ? ' plan' : ''} rounds=${meta.rounds ?? 0}${meta.commit ? ` commit=${meta.commit}` : ''}`)];
   if (meta.worktree) lines.push(clip(`worktree: ${meta.worktree}${meta.branch ? ` branch: ${meta.branch}` : ''}`));
   for (const key of ['message', 'failReason', 'commitError', 'verifyError', 'installError', 'error']) {
     if (!meta[key]) continue;
@@ -528,10 +532,12 @@ export function summarize(meta, result) {
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
-  review: (args) => {
-    const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1]; };
+  review: async (args) => {
+    const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1] ?? ''; };
+    const previous = flag('--previous');
+    if (previous !== undefined && (!previous.trim() || previous.startsWith('--'))) throw new Error('--previous requires a review ID');
     const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
-    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), previous: flag('--previous') ?? null });
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: previous ?? null });
   },
   summary: async ([id]) => {
     const runDir = join(runsDir(), id);
@@ -554,7 +560,7 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto] [--previous <id>] | summary <id> | usage [--claude]');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto | --plan] [--previous <id>] | summary <id> | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)

@@ -77,6 +77,11 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 ## Código feito pelo Claude
 Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base] [--risk alto]` em background. Use `--risk alto` quando o cartão ou o plano marcar `Risco: alto`; outro valor que não `normal` ou `alto` é recusado. A 2ª rodada herda o risco da 1ª e só é aceita depois de uma 1ª com `CHANGES_REQUIRED`. A 2ª rodada é `review <worktree> [base] --previous <id-da-1ª>`: o Codex recebe os achados anteriores e só confere a correção. A 3ª é recusada pela ponte (`max review rounds`). O parecer sai em `<run>/review.json`, com `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`; leia pelo `summary <id>`. Ambos os vereditos retornam código de saída 0; confira o veredito antes de prosseguir.
 
+## Revisão geral do planejamento
+No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan` para revisar em uma rodada o pacote de planejamento reunido em um único PR e registre a aprovação como revisão final desse PR com `final-review: APPROVE codex <sha>`.
+
+`CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`. Nos repositórios do revisor automático descrito no contexto local, a revisão dele é a revisão geral.
+
 ## Mudou um agente, uma skill de design ou o CLAUDE.md?
 Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele gera também o `~/.codex/AGENTS.md`, com instrução para ler a memória da empresa ao vivo em `~/.claude/memory/` e uma cópia do índice como reserva.
 
