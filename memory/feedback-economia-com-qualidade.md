@@ -10,7 +10,7 @@ Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explíci
 **O que fica (são as proteções que pegam erro real):**
 - TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug; no resto, um teste por lógica não trivial (regra do `CLAUDE.md`).
 - Revisão cruzada de cada entrega pelo outro fornecedor.
-- Revisão final do branch inteiro (`tech-lead`, ou o revisor automático descrito no contexto local, quando houver) antes do merge.
+- Revisão final do branch inteiro (`tech-lead`, ou o revisor automático descrito no contexto local, quando houver) antes do merge. Exceção (decisão do Alify, 19/11/2026): PR só de texto pequeno (até 20 linhas alteradas, só arquivos `.md`, nenhum código) usa o `APPROVE` do Codex na cruzada como revisão final, como o PR de planejamento, nas condições da skill `delegate`.
 - Suíte completa e build antes do merge.
 
 **O que muda (era repetição):**
