@@ -41,7 +41,7 @@ Fora disso (decisão fácil de reverter e dentro da stack da casa), seguir o cam
    - Despachar `planner` com os caminhos da spec e do ADR. O plano sai com uma tarefa (`### Task N`, no formato do cartão) por mudança lógica e termina em `## Status`.
    - ADR, relatórios e spec entram em commit próprio (`docs: ...`), separado do plano.
    - **Pacote num PR só.** Brief, relatórios, verifier, pre-mortem, ADR, spec e plano vão juntos num PR; nenhum documento vai a revisão sozinho.
-   - **Revisão geral, uma rodada.** `node ~/.claude/skills/delegate/delegate.mjs review <worktree> origin/main --plan` em background. Ela vale como revisão final desse PR: com `APPROVE`, comente no PR `final-review: APPROVE codex <sha>`, com o SHA do último commit. Nos repositórios do revisor automático descrito no contexto local, a revisão dele é essa e o Codex não é chamado. Segunda rodada só se o plano mudar de forma relevante depois.
+   - **Revisão geral, uma rodada.** `node ~/.claude/skills/delegate/delegate.mjs review <worktree> origin/main --plan` em background. Ela vale como revisão final desse PR: com `APPROVE`, comente no PR `final-review: APPROVE codex <sha>`, com o SHA do último commit. Nos repositórios do revisor automático descrito no contexto local, a revisão dele é essa e o Codex não é chamado. `CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`.
 
 ## Com REFUTADO
 A spec não avança. Duas rodadas de verificação no máximo:
