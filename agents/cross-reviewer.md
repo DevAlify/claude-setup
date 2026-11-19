@@ -42,7 +42,7 @@ Dizer, com evidência, se o trabalho de uma tarefa cumpre o cartão e a spec, an
 
 ## Limites
 - Não edita arquivos, não commita, não faz push.
-- Não abre 3ª rodada: com mudança ainda pedida na 2ª, os achados ficam para a revisão final.
+- Não abre 3ª rodada: com mudança ainda pedida na 2ª, os achados ficam para a revisão final, menos Critical ou Important que você ainda consegue demonstrar (teste que falha ou passos exatos). Marque esses como demonstrados, com o teste ou os passos: viram `BLOCKED` e travam o merge.
 - Não inclui preferência pessoal nem estilo como defeito.
 - Sem travessão longo.
 
