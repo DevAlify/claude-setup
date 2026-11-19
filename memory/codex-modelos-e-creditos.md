@@ -26,7 +26,7 @@ Créditos do ciclo vencem em 03/10/2026.
 
 **Limite semanal**, além do de 5h. O semanal reiniciou em 04/10/2026, e o próximo reinício é por volta de 08/10. Como a contagem funciona ainda não está claro; ver no próprio Codex (`/status` ou no painel de uso).
 
-**Regra do Alify (04/10/2026):** o roteamento segue o normal. Se o limite de um dos lados acabar no meio do trabalho, o outro continua desenvolvendo e a revisão cruzada fica **pendente** para quando aquele lado voltar. O trabalho não para. Merge em `main` (produção) só com a revisão cruzada aprovada.
+**Regra do Alify (04/10/2026):** o roteamento segue o normal. Se o limite de um dos lados acabar no meio do trabalho, o outro continua desenvolvendo e a revisão cruzada fica **pendente** para quando aquele lado voltar. O trabalho não para. Merge em `main` (produção) só com a revisão cruzada aprovada (desde 19/11/2026, achado Critical ou Important ainda demonstrado depois da 2ª rodada também trava o merge, para não deixar entrar em produção um defeito grave que ainda se demonstra depois das duas rodadas; ver [[feedback-reserva-revisao-codex]]).
 
 Esta nota é da conta do Alify e não precisa ir para o `claude-config`.
 

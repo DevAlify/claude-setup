@@ -118,13 +118,132 @@ test('failureKind reads the usage-limit message from turn.failed events, not onl
 });
 
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTask, resumeTask, reviewTask } from '../delegate.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+
+function integrationRepo(t, { conflict = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-integrate-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let repo = join(root, 'repo');
+  const feature = join(root, 'feature worktree');
+  const remote = join(root, 'remote.git');
+  const temp = join(root, 'temp');
+  mkdirSync(repo);
+  mkdirSync(temp);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+  const commit = (file, content) => {
+    writeFileSync(join(repo, file), content);
+    git('add', file);
+    git('commit', '-m', file);
+  };
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Delegate Test');
+  git('config', 'user.email', 'delegate@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'core.hooksPath', join(root, 'no-hooks'));
+  git('config', 'core.autocrlf', 'false');
+  commit('shared.txt', 'initial\n');
+  const originalBase = git('rev-parse', 'HEAD');
+  git('clone', '--bare', '.', remote);
+  git('remote', 'add', 'origin', remote);
+  git('fetch', 'origin');
+  if (conflict) commit('shared.txt', 'base\n');
+  else {
+    commit('base.txt', 'from base\n');
+    commit('package.json', JSON.stringify({ scripts: { test: 'node verify.cjs' } }));
+  }
+  const base = git('rev-parse', 'HEAD');
+  git('push', remote, 'main');
+  git('worktree', 'add', '-b', 'feature', feature, originalBase);
+  repo = feature;
+  if (conflict) commit('shared.txt', 'feature\n');
+  else {
+    commit('feature.txt', 'from feature\n');
+    commit('verify.cjs', `const assert = require('node:assert/strict');
+const fs = require('node:fs');
+assert.equal(fs.readFileSync('base.txt', 'utf8'), 'from base\\n');
+assert.equal(fs.readFileSync('feature.txt', 'utf8'), 'from feature\\n');
+assert.equal(fs.readFileSync('shared.txt', 'utf8'), 'initial\\n');
+const git = ref => require('node:child_process').execFileSync('git', ['rev-parse', ref], { encoding: 'utf8' }).trim();
+assert.equal(git('HEAD'), git('refs/heads/feature'));
+`);
+  }
+  const head = git('rev-parse', 'HEAD');
+  const run = (...args) => {
+    const runHead = git('rev-parse', 'HEAD');
+    const worktrees = git('worktree', 'list', '--porcelain');
+    const indexPath = git('rev-parse', '--path-format=absolute', '--git-path', 'index');
+    const index = readFileSync(indexPath);
+    const result = spawnSync(process.execPath, [join(TEST_DIR, '../delegate.mjs'), 'integrate', repo, ...args], {
+      encoding: 'utf8', env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp, NODE_DISABLE_COMPILE_CACHE: '1' },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(git('worktree', 'list', '--porcelain'), worktrees);
+    assert.deepEqual(readdirSync(temp), []);
+    assert.deepEqual(readFileSync(indexPath), index);
+    assert.equal(git('symbolic-ref', 'HEAD'), 'refs/heads/feature');
+    assert.equal(git('rev-parse', 'HEAD'), runHead);
+    assert.equal(git('ls-remote', 'origin', 'refs/heads/main'), `${base}\trefs/heads/main`);
+    return result;
+  };
+  return { repo, git, commit, run, head, base, originalBase };
+}
+
+test('integrate fetches the default base and verifies its merge with the committed feature', t => {
+  const { repo, git, run, head, base, originalBase } = integrationRepo(t);
+  writeFileSync(join(repo, 'shared.txt'), 'staged\n');
+  git('add', 'shared.txt');
+  writeFileSync(join(repo, 'shared.txt'), 'unstaged\n');
+  assert.equal(git('rev-parse', 'origin/main'), originalBase);
+  const result = run('--cmd', 'node verify.cjs');
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+  assert.equal(readFileSync(join(repo, 'shared.txt'), 'utf8'), 'unstaged\n');
+});
+
+test('integrate falls back to npm test from the merged package.json', t => {
+  const { run, head, base } = integrationRepo(t);
+  const result = run('main');
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+});
+
+test('integrate prints only the last 20 command lines on failure and cleans up generated files', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('fail.cjs', `require('node:fs').writeFileSync('generated.txt', 'generated');
+for (let i = 1; i <= 25; i++) require('node:fs').writeSync(i % 2 ? 1 : 2, 'line ' + i + '\\n');
+process.exitCode = 7;
+`);
+  const head = git('rev-parse', 'HEAD');
+  const result = run('main', '--cmd', 'node fail.cjs');
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trimEnd().split(/\r?\n/), [
+    `integrate: FAIL head=${head} base=${base}`,
+    ...Array.from({ length: 20 }, (_, i) => `line ${i + 6}`),
+  ]);
+});
+
+test('integrate lists merge conflicts without running the verification command', t => {
+  const { run, head, base } = integrationRepo(t, { conflict: true });
+  const result = run('main', '--cmd', 'echo verification-ran');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${base}\r?\n`));
+  assert.match(result.stdout, /^shared\.txt\r?$/m);
+  assert.doesNotMatch(result.stdout, /verification-ran/);
+});
+
+test('integrate requests --cmd when the merged tree has no test script', t => {
+  const { run, head, originalBase } = integrationRepo(t);
+  const result = run(originalBase);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${originalBase}\r?\n`));
+  assert.match(result.stdout, /informe --cmd/);
+});
 
 test('outOfScope matches globs and returns only disallowed paths', () => {
   assert.deepEqual(bridge.outOfScope(['skills/delegate/a.mjs', 'agents/cross-reviewer.md', 'other.txt'], ['skills/delegate/**', 'agents/cross-reviewer.md']), ['other.txt']);
@@ -1226,10 +1345,54 @@ test('readClaudeUsage groups subagent usage by agentType from the meta.json besi
   writeFileSync(join(subs, 'agent-d.jsonl'), line(8));
   writeFileSync(join(base, 'c--proj', 'main.jsonl'), line(16));
   const usage = bridge.readClaudeUsage(base);
-  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3 });
-  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3, agents: 2, medianCacheRead: 10 });
+  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12, agents: 2, medianCacheRead: 10 });
   assert.deepEqual(Object.keys(usage.byAgent).sort(), ['backend-engineer', 'unknown']);
   assert.equal(usage.byModel['sub:sonnet-5-5'].calls, 4);
+});
+
+test('readClaudeUsage reports per-transcript cache medians and the five largest subagents in the window', t => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-ranking-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const proj = join(base, 'c--proj');
+  const subs = join(proj, 'sess', 'subagents');
+  mkdirSync(subs, { recursive: true });
+  const now = Date.now();
+  const recent = new Date(now).toISOString();
+  const old = new Date(now - 10 * 864e5).toISOString();
+  const line = (id, cacheRead, timestamp = recent) => JSON.stringify({
+    timestamp,
+    message: { id, model: 'claude-sonnet-5-5', usage: { cache_read_input_tokens: cacheRead } },
+  });
+  const writeAgent = (name, lines, meta) => {
+    writeFileSync(join(subs, `agent-${name}.jsonl`), lines.join('\n'));
+    if (meta) writeFileSync(join(subs, `agent-${name}.meta.json`), JSON.stringify(meta));
+  };
+  writeAgent('a', [line('a', 5)], { agentType: 'backend-engineer' });
+  writeAgent('b', [line('b1', 2), line('b1', 30), line('b2', 20), line('old', 500, old)], {
+    agentType: 'backend-engineer', description: 'Implement usage reporting',
+  });
+  writeAgent('c', [line('c', 11)], { agentType: 'cross-reviewer', description: 'Review tests' });
+  writeAgent('d', [line('d', 40)], { agentType: 'cross-reviewer' });
+  writeAgent('e', [line('e', 20)], { agentType: 'cross-reviewer' });
+  writeAgent('f', [line('f', 35)]);
+  writeAgent('old', [line('old', 600, old)], { agentType: 'backend-engineer' });
+  writeFileSync(join(proj, 'main.jsonl'), line('main', 900));
+
+  const usage = bridge.readClaudeUsage(base, { now });
+  assert.deepEqual(usage.byAgent, {
+    'backend-engineer': { calls: 3, input: 0, cacheRead: 55, cacheWrite: 0, output: 0, agents: 2, medianCacheRead: 27.5 },
+    'cross-reviewer': { calls: 3, input: 0, cacheRead: 71, cacheWrite: 0, output: 0, agents: 3, medianCacheRead: 20 },
+    unknown: { calls: 1, input: 0, cacheRead: 35, cacheWrite: 0, output: 0, agents: 1, medianCacheRead: 35 },
+  });
+  assert.deepEqual(usage.topAgents, [
+    { agentType: 'backend-engineer', description: 'Implement usage reporting', calls: 2, cacheRead: 50 },
+    { agentType: 'cross-reviewer', description: '', calls: 1, cacheRead: 40 },
+    { agentType: 'unknown', description: '', calls: 1, cacheRead: 35 },
+    { agentType: 'cross-reviewer', description: '', calls: 1, cacheRead: 20 },
+    { agentType: 'cross-reviewer', description: 'Review tests', calls: 1, cacheRead: 11 },
+  ]);
+  assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 7, input: 0, cacheRead: 161, cacheWrite: 0, output: 0 });
 });
 
 test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {

@@ -57,6 +57,7 @@ Nenhum arquivo alterado. O parecer, na ordem:
 5. **Linha de aprovação**, só quando o veredito for aprovar ou aprovar com ressalvas.
 
 ## Limites
+- Achado Critical ou Important que a 2ª rodada da cruzada marcou como demonstrado (teste que falha ou passos exatos) e que ainda reproduz: não aprove. No veredito, use `CHANGES_REQUIRED`, com o achado marcado como "bloqueante demonstrado" e o teste ou os passos; o orquestrador registra o `BLOCKED` no fluxo, e a correção reabre o ciclo.
 - **Não edita arquivos, não commita, não faz push nem merge.** Não posta o comentário: o orquestrador posta.
 - Não refaz os achados do revisor automático e da cruzada; confere se foram tratados.
 
