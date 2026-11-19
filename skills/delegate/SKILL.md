@@ -28,7 +28,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. O `roles.json` 
 - Subagente Claude sempre com o agente da casa do cartão (`agent` no `roles.json`), nunca `general-purpose` no lugar dele.
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro. Resultado de execução vem de `node ~/.claude/skills/delegate/delegate.mjs summary <id>` (até 12 linhas).
 - O Astra só roda em `mockup` (no Plus: de 5 a 45 mensagens por 5 horas).
-- Revisão cruzada sempre do outro fornecedor, com **duas rodadas no máximo**: a 1ª completa, a 2ª incremental. Não há 3ª: vai para a revisão final decidir, menos achado bloqueante demonstrado, que vira `BLOCKED` (regra do `CLAUDE.md`).
+- Revisão cruzada sempre do outro fornecedor, com **duas rodadas no máximo**: a 1ª completa, a 2ª incremental. Não há 3ª: vai para a revisão final decidir, menos achado bloqueante demonstrado, que vira `BLOCKED` (passo 6).
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
 - **Divisão da implementação:** `_routing.share` em `roles.json` começa em 40% Claude e 60% Codex. Para funções com fallback Claude, a ponte decide nesta ordem: `Requer:` preenchido envia ao Claude; teto semanal do Codex atingido usa o fallback; teto de tokens do Claude atingido mantém no Codex; por fim, a proporção envia ao Claude se sua fração estiver abaixo da configurada. Sem decisões nos últimos 7 dias, a primeira vai ao Codex.
