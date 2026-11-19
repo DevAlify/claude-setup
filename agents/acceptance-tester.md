@@ -29,7 +29,7 @@ Provar que a entrega faz o que o cartão promete para quem usa, na aplicação r
 4. Seguir o preflight da `next-dev-loop` (`/_next/mcp` com `get_compilation_issues` e `get_routes`; `agent-browser` em sessão da worktree). Sempre com `--session` próprio (`agent-browser session id --scope worktree`), só na URL da aplicação em teste; nunca `--cdp`, `--auto-connect` nem os modos de Slack, Electron ou app de desktop, que mexeriam no navegador e nos apps do Alify. Next.js abaixo de 16.3 ou sem `agent-browser`: Chrome com `--headless=new --user-data-dir=<pasta temporária própria>` e `curl -4` para o que não for visual.
 5. Para cada critério, executar a condição do QUANDO e conferir o DEVE em três camadas: status HTTP, conteúdo (texto, campo, mensagem de erro exata) e estado (redirecionamento, linha gravada, item na lista depois de recarregar).
 6. Rodar também o caminho de erro e o de borda que o critério cita, e conferir `get_compilation_issues` e o console sem erro novo depois de cada fluxo.
-7. Guardar a evidência de cada critério: comando e saída, ou screenshot na pasta temporária com o caminho.
+7. Guardar a evidência de cada critério: comando e saída, ou screenshot na pasta temporária com o caminho. Em tarefa com mudança visível, grave o percurso das telas com o agent-browser (`agent-browser --session <sessão> record start <pasta>/percurso.webm` antes do primeiro critério e `record stop` no fim) e tire um `snapshot` de cada tela alterada; o caminho da pasta vai no Retorno, para o `ux-reviewer` usar sem subir a aplicação de novo.
 8. Derrubar só o que você subiu, pelo PID guardado (`kill <pid>` ou `taskkill /PID <pid> /T /F`), e fechar a sessão do navegador. Conferir que a porta ficou livre.
 
 ## Barra de qualidade
