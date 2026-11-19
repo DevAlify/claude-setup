@@ -118,13 +118,132 @@ test('failureKind reads the usage-limit message from turn.failed events, not onl
 });
 
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTask, resumeTask, reviewTask } from '../delegate.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+
+function integrationRepo(t, { conflict = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-integrate-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  let repo = join(root, 'repo');
+  const feature = join(root, 'feature worktree');
+  const remote = join(root, 'remote.git');
+  const temp = join(root, 'temp');
+  mkdirSync(repo);
+  mkdirSync(temp);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+  const commit = (file, content) => {
+    writeFileSync(join(repo, file), content);
+    git('add', file);
+    git('commit', '-m', file);
+  };
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Delegate Test');
+  git('config', 'user.email', 'delegate@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'core.hooksPath', join(root, 'no-hooks'));
+  git('config', 'core.autocrlf', 'false');
+  commit('shared.txt', 'initial\n');
+  const originalBase = git('rev-parse', 'HEAD');
+  git('clone', '--bare', '.', remote);
+  git('remote', 'add', 'origin', remote);
+  git('fetch', 'origin');
+  if (conflict) commit('shared.txt', 'base\n');
+  else {
+    commit('base.txt', 'from base\n');
+    commit('package.json', JSON.stringify({ scripts: { test: 'node verify.cjs' } }));
+  }
+  const base = git('rev-parse', 'HEAD');
+  git('push', remote, 'main');
+  git('worktree', 'add', '-b', 'feature', feature, originalBase);
+  repo = feature;
+  if (conflict) commit('shared.txt', 'feature\n');
+  else {
+    commit('feature.txt', 'from feature\n');
+    commit('verify.cjs', `const assert = require('node:assert/strict');
+const fs = require('node:fs');
+assert.equal(fs.readFileSync('base.txt', 'utf8'), 'from base\\n');
+assert.equal(fs.readFileSync('feature.txt', 'utf8'), 'from feature\\n');
+assert.equal(fs.readFileSync('shared.txt', 'utf8'), 'initial\\n');
+const git = ref => require('node:child_process').execFileSync('git', ['rev-parse', ref], { encoding: 'utf8' }).trim();
+assert.equal(git('HEAD'), git('refs/heads/feature'));
+`);
+  }
+  const head = git('rev-parse', 'HEAD');
+  const run = (...args) => {
+    const runHead = git('rev-parse', 'HEAD');
+    const worktrees = git('worktree', 'list', '--porcelain');
+    const indexPath = git('rev-parse', '--path-format=absolute', '--git-path', 'index');
+    const index = readFileSync(indexPath);
+    const result = spawnSync(process.execPath, [join(TEST_DIR, '../delegate.mjs'), 'integrate', repo, ...args], {
+      encoding: 'utf8', env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp, NODE_DISABLE_COMPILE_CACHE: '1' },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(git('worktree', 'list', '--porcelain'), worktrees);
+    assert.deepEqual(readdirSync(temp), []);
+    assert.deepEqual(readFileSync(indexPath), index);
+    assert.equal(git('symbolic-ref', 'HEAD'), 'refs/heads/feature');
+    assert.equal(git('rev-parse', 'HEAD'), runHead);
+    assert.equal(git('ls-remote', 'origin', 'refs/heads/main'), `${base}\trefs/heads/main`);
+    return result;
+  };
+  return { repo, git, commit, run, head, base, originalBase };
+}
+
+test('integrate fetches the default base and verifies its merge with the committed feature', t => {
+  const { repo, git, run, head, base, originalBase } = integrationRepo(t);
+  writeFileSync(join(repo, 'shared.txt'), 'staged\n');
+  git('add', 'shared.txt');
+  writeFileSync(join(repo, 'shared.txt'), 'unstaged\n');
+  assert.equal(git('rev-parse', 'origin/main'), originalBase);
+  const result = run('--cmd', 'node verify.cjs');
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+  assert.equal(readFileSync(join(repo, 'shared.txt'), 'utf8'), 'unstaged\n');
+});
+
+test('integrate falls back to npm test from the merged package.json', t => {
+  const { run, head, base } = integrationRepo(t);
+  const result = run('main');
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+});
+
+test('integrate prints only the last 20 command lines on failure and cleans up generated files', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('fail.cjs', `require('node:fs').writeFileSync('generated.txt', 'generated');
+for (let i = 1; i <= 25; i++) require('node:fs').writeSync(i % 2 ? 1 : 2, 'line ' + i + '\\n');
+process.exitCode = 7;
+`);
+  const head = git('rev-parse', 'HEAD');
+  const result = run('main', '--cmd', 'node fail.cjs');
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trimEnd().split(/\r?\n/), [
+    `integrate: FAIL head=${head} base=${base}`,
+    ...Array.from({ length: 20 }, (_, i) => `line ${i + 6}`),
+  ]);
+});
+
+test('integrate lists merge conflicts without running the verification command', t => {
+  const { run, head, base } = integrationRepo(t, { conflict: true });
+  const result = run('main', '--cmd', 'echo verification-ran');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${base}\r?\n`));
+  assert.match(result.stdout, /^shared\.txt\r?$/m);
+  assert.doesNotMatch(result.stdout, /verification-ran/);
+});
+
+test('integrate requests --cmd when the merged tree has no test script', t => {
+  const { run, head, originalBase } = integrationRepo(t);
+  const result = run(originalBase);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${originalBase}\r?\n`));
+  assert.match(result.stdout, /informe --cmd/);
+});
 
 test('outOfScope matches globs and returns only disallowed paths', () => {
   assert.deepEqual(bridge.outOfScope(['skills/delegate/a.mjs', 'agents/cross-reviewer.md', 'other.txt'], ['skills/delegate/**', 'agents/cross-reviewer.md']), ['other.txt']);
