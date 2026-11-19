@@ -38,7 +38,7 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 - Plano aprovado é executado pela skill `delegate`, que divide o trabalho entre os dois fornecedores (roteamento, teto, reserva de revisão, worktree por tarefa, cruzada, `integrate`, gates, PR, revisão final, merge, `release-verifier` e Linear). `roles.json` é a fonte única de função, modelo, esforço, teto e proporção.
 - Revisão cruzada sempre do outro fornecedor, duas rodadas no máximo. Achado Critical ou Important ainda demonstrado depois da 2ª vira `BLOCKED` e trava o merge.
 - **`Risco: alto`** no cartão em dinheiro, segurança, auth e migração: teste de aceitação do `test-engineer` antes da implementação, revisão mais forte e `security-reviewer`.
-- Revisão final pelo `tech-lead` (ou pelo revisor automático do contexto local), registrada no PR como `final-review: APPROVE <revisor> <sha>`. Sem ela, não há merge.
+- Revisão final pelo `tech-lead` (ou pelo revisor automático do contexto local), registrada no PR como `final-review: APPROVE <revisor> <sha>`. Sem ela, não há merge. PR só de texto pequeno (até 20 linhas alteradas, só arquivos `.md`, nenhum código): o `APPROVE` do Codex na cruzada vale como revisão final, como no PR de planejamento, nas condições da skill `delegate`.
 - No Windows, o Codex edita texto com acento por apply_patch, nunca por script inline no PowerShell 5.1 (corrompe acentos).
 - Depois de cada pull que mude agentes, skills, regras ou o índice da memória: `node ~/.claude/skills/delegate/sync-codex.mjs`.
 
