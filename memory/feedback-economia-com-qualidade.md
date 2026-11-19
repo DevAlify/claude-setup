@@ -8,16 +8,16 @@ metadata:
 Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explícita de que a qualidade não caia.
 
 **O que fica (são as proteções que pegam erro real):**
-- TDD em toda lógica nova.
+- TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug; no resto, um teste por lógica não trivial (regra do `CLAUDE.md`).
 - Revisão cruzada de cada entrega pelo outro fornecedor.
-- Revisão final do branch inteiro pelo fornecedor que não implementou (`tech-lead`, ou o revisor automático descrito no contexto local, quando houver) antes do merge.
+- Revisão final do branch inteiro (`tech-lead`, ou o revisor automático descrito no contexto local, quando houver) antes do merge.
 - Suíte completa e build antes do merge.
 
 **O que muda (era repetição):**
-1. **Plano:** uma revisão forte do plano pelo Opus antes de construir. Não ficar em rodadas sucessivas de revisão de plano no Codex; o Codex revisa código.
+1. **Plano:** uma revisão geral do Codex sobre o pacote do planejamento, uma rodada, no fim da sessão de decisão (`delegate.mjs review --plan`; decisão do Alify, 18/11/2026). Nada de revisão documento por documento nem de rodadas sucessivas.
 2. **Pasta de trabalho:** sempre a partir da versão mais nova do branch (`git fetch` e partir do remoto). Uma pasta criada sobre plano velho já custou uma rodada inteira de correção.
-3. **Paralelismo:** no máximo dois trabalhos pesados ao mesmo tempo. Suíte completa uma vez por branch, antes do merge; nas tarefas, só os testes da tarefa.
-4. **Modelo por tarefa:** pesquisa e sessão de execução com Sonnet; Opus medium na sessão de decisão (spec, plano, decisões difíceis) e na revisão final de `agent/*`.
+3. **Paralelismo:** no máximo duas implementações simultâneas de cada lado (V2, 12/11/2026). Suíte completa uma vez por branch, antes do merge; nas tarefas, só os testes da tarefa.
+4. **Modelo por tarefa:** o agente ou o `roles.json` decide (pesquisadores de stack e infra em Opus, de risco em Sonnet); sessão de execução com Sonnet; Opus medium na sessão de decisão e na revisão final.
 5. **Tarefas pequenas da mesma natureza:** vários cartões no mesmo PR, um commit por cartão. Até 12/11/2026 a regra era juntar num cartão só; o Alify revogou porque misturava alterações num commit e dificultava rastrear e reverter.
 
 **Desempate:** se um corte ameaçar a qualidade, a qualidade vence.

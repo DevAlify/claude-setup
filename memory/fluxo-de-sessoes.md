@@ -11,7 +11,7 @@ Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de o
 - **Sessão de execução** (cartões, despachos, PR, Linear): Sonnet, chat novo, aberto com a skill `start`. Uma onda por sessão. Nunca `--resume`.
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro: subagentes e `delegate.mjs summary` devolvem a conclusão.
 - Revisão cruzada: 2 rodadas no máximo, a 2ª incremental. Esforço por risco no Codex (`Risco: alto` → Sol medium; resto Sol low).
-- Revisão final pelo fornecedor que não implementou: `tech-lead`, ou o revisor automático descrito no contexto local (`~/.claude/context/CONTEXT.md`) nos repositórios que ele cobre.
+- Revisão final: `tech-lead` (também em código do Claude; o outro fornecedor já revisou na cruzada), ou o revisor automático descrito no contexto local (`~/.claude/context/CONTEXT.md`) nos repositórios que ele cobre.
 - `security-reviewer` (Sonnet) uma vez por leva grande e sob demanda.
 - Plano B nunca em Opus; mockup espera o reinício semanal.
 - `delegate.mjs usage --claude` no início de cada onda e resumo semanal no Linear. Linha de base (08 a 22/10/2026): `main:opus` 75% do consumo, 2,14 bi de cache lido em 14 dias.
