@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync, readdirSync, statSync, mkdtempSync, createReadStream } from 'node:fs';
 import { spawn, execFileSync, execSync } from 'node:child_process';
 import { join, dirname, basename, resolve, matchesGlob } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = join(HERE, 'result.schema.json');
@@ -236,7 +238,10 @@ function readAgentBody(name) {
   if (!found) throw new Error(`agent ${name} not found; looked in ${paths.join(' and ')}`);
   return stripFrontmatter(readFileSync(found, 'utf8'));
 }
-const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
+const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env,
+}).trimEnd();
+const git = (cwd, ...args) => runGit(cwd, args);
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -295,6 +300,76 @@ function baseRef(repo, base) {
 
 function reviewBaseRef(worktree, base) {
   try { git(worktree, 'rev-parse', '--verify', `origin/${base}`); return `origin/${base}`; } catch { return base; }
+}
+
+async function integrationCommand(cwd, command, logPath, env) {
+  if (command === undefined) {
+    const manifest = join(cwd, 'package.json');
+    const testScript = existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).scripts?.test;
+    if (typeof testScript !== 'string' || !testScript.trim()) {
+      return ['Nenhum script test no package.json. Por favor, informe --cmd.'];
+    }
+    command = 'npm test';
+  }
+  const log = openSync(logPath, 'w');
+  let failure;
+  try {
+    execSync(command, { cwd, env, stdio: ['ignore', log, log] });
+    return null;
+  } catch (error) {
+    failure = error.code ?? error.signal ?? error.status;
+  } finally {
+    closeSync(log);
+  }
+  const tail = [];
+  for await (const line of createInterface({ input: createReadStream(logPath), crlfDelay: Infinity })) {
+    tail.push(line);
+    if (tail.length > 20) tail.shift();
+  }
+  return tail.length ? tail : [`Comando de verificação falhou (${failure}).`];
+}
+
+async function integrate(worktree, base, command) {
+  const dir = resolve(worktree);
+  // When invoked from a Git hook, inherited repository variables can redirect Git to the original index.
+  const env = { ...process.env };
+  for (const key of git(dir, 'rev-parse', '--local-env-vars').split(/\r?\n/)) delete env[key];
+  const localGit = (cwd, ...args) => runGit(cwd, args, env);
+  const commitSha = ref => localGit(dir, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`);
+  const headSha = commitSha('HEAD');
+  if (base === 'origin/main') {
+    base = 'refs/remotes/origin/main';
+    localGit(dir, 'fetch', '--no-tags', 'origin', `+refs/heads/main:${base}`);
+  }
+  const baseSha = commitSha(base);
+  let details;
+  try {
+    const temp = mkdtempSync(join(tmpdir(), 'delegate-integrate-'));
+    const checkout = join(temp, 'worktree');
+    try {
+      localGit(dir, '-c', `core.hooksPath=${temp}`, 'worktree', 'add', '--detach', checkout, headSha);
+      try {
+        localGit(checkout, '-c', 'rerere.enabled=false', 'merge', '--no-ff', '--no-commit', '--no-autostash', baseSha);
+      } catch (error) {
+        const conflicts = localGit(checkout, 'diff', '--name-only', '--diff-filter=U', '-z');
+        if (!conflicts) throw error;
+        details = ['Arquivos em conflito:', ...conflicts.split('\0').filter(Boolean)];
+      }
+      details ??= await integrationCommand(checkout, command, join(temp, 'output.log'), env);
+    } finally {
+      try {
+        if (existsSync(join(checkout, '.git'))) localGit(dir, 'worktree', 'remove', '--force', checkout);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    }
+  } catch (error) {
+    details = [...(details ?? []), error.message];
+  }
+  return {
+    status: details ? 'failed' : 'passed',
+    lines: [`integrate: ${details ? 'FAIL' : 'PASS'} head=${headSha} base=${baseSha}`, ...(details ?? [])],
+  };
 }
 
 function finish({ code, runDir, meta, stderr, finalFile }) {
@@ -539,6 +614,14 @@ const commands = {
     const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
     return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: previous ?? null });
   },
+  integrate: async (args) => {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cmd: { type: 'string' } } });
+    const [worktree, base = 'origin/main'] = positionals;
+    if (!worktree || !base || positionals.length > 2 || values.cmd?.trim() === '') {
+      throw new Error('Uso: delegate.mjs integrate <worktree> [base] [--cmd "<comando>"]');
+    }
+    return integrate(worktree, base, values.cmd);
+  },
   summary: async ([id]) => {
     const runDir = join(runsDir(), id);
     const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
@@ -560,10 +643,10 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto | --plan] [--previous <id>] | summary <id> | usage [--claude]');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto | --plan] [--previous <id>] | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)
-    .then(meta => { console.log(meta.lines ? meta.lines.join('\n') : JSON.stringify(meta, null, 2)); process.exit(['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0); })
+    .then(meta => { console.log(meta.lines ? meta.lines.join('\n') : JSON.stringify(meta, null, 2)); process.exitCode = ['failed', 'rate_limited', 'reserved', 'waiting'].includes(meta.status) ? 1 : 0; })
     .catch(error => { console.error(error.message); process.exit(2); });
 }

@@ -89,5 +89,8 @@ Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a muda
 ## Medição
 `delegate.mjs usage` mostra os limites do Codex, a proporção configurada e a contagem de decisões de implementação dos últimos 7 dias por fornecedor (`codex`, `claude`). Com `--claude`, mostra também os tokens do Claude por modelo e por tipo (`main:` é a sessão de orquestração; `sub:` são subagentes) e, em `byAgent`, os tokens dos subagentes por tipo de agente (`backend-engineer`, `cross-reviewer`; sem meta, `unknown`). Toda segunda-feira, a primeira sessão de execução posta um resumo de 5 linhas na issue "Uso semanal" do Linear. Linha de base (08 a 22/10/2026, 14 dias, cada mensagem contada uma vez): `main:opus` 75% do consumo do Claude (2,14 bi de cache lido), subagentes 25% (0,67 bi); Codex 41% em revisão.
 
+## Comandos
+`delegate.mjs integrate <worktree> [base] [--cmd "<comando>"]` junta o HEAD da branch com a base em uma worktree temporária, atualiza `origin/main` quando usada como base, roda a verificação indicada ou `npm test` e informa `PASS` ou `FAIL` com os dois SHAs.
+
 ## Logs
 Cada execução fica em `%LOCALAPPDATA%/agent-runs/<id>/` no Windows e `~/.local/state/agent-runs/<id>/` no Linux (ou `AGENT_RUNS_DIR`): `card.md`, `prompt.md`, `install.txt` (quando há instalação), `events.jsonl`, `stderr.txt`, `final.json` ou `review.json`, `meta.json` (inclui `usage` com os tokens, `failReason`, `headSha` e `round` nas revisões).
