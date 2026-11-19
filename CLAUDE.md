@@ -26,7 +26,7 @@ O superpowers dá o método: brainstorming, writing-plans, TDD, systematic-debug
 - **Bloqueio:** BLOCKED que muda a spec vai ao Alify; dentro da spec, o orquestrador decide e registra no `## Status`.
 - **Testes:** os da tarefa a cada cartão; a suíte completa uma vez por branch, antes do PR.
 - **Brief:** o brainstorming parte do brief do `requirements-analyst` e não refaz as perguntas já respondidas.
-- **Revisão do plano (superpowers 7):** o builder check do brainstorming e o pre-flight scan do subagent-driven-development não rodam. A revisão geral do Codex (`review --plan`) já confere o pacote e os conflitos entre tarefas. Plano alterado depois do `APPROVE` passa por uma nova revisão `--plan`.
+- **Revisão do plano (superpowers 7):** o builder check do brainstorming e o pre-flight scan do subagent-driven-development não rodam. A revisão geral do Codex (`review --plan`) já confere o pacote e os conflitos entre tarefas. Plano que muda de forma relevante depois do `APPROVE` passa por uma nova revisão `--plan` completa.
 - **Sessão:** depois do plano aprovado, a execução abre em chat novo, em Sonnet, com a skill `start`; não continua na sessão de decisão.
 
 ## Sessões (decisão do Alify, 21/10/2026)
