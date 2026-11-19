@@ -63,6 +63,7 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
   const since = now - days * 864e5;
   const byModel = {};
   const byAgent = {};
+  const subagents = [];
   for (const file of jsonlNewestFirst(projectsDir)) {
     if (statSync(file).mtimeMs < since) continue;
     const kind = /subagents|[\\/]agent-[^\\/]*\.jsonl$/.test(file) ? 'sub' : 'main';
@@ -79,10 +80,13 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
       if (!Number.isNaN(at) && at < since) continue;
       rows.set(message.id ?? `anonymous-${anonymous++}`, { model: message.model, usage });
     }
-    let agentType = 'unknown';
+    if (!rows.size) continue;
+    let meta;
     if (kind === 'sub') {
-      try { agentType = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')).agentType || 'unknown'; } catch { /* no meta: unknown */ }
+      try { meta = JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')); } catch { /* missing or invalid meta: use defaults */ }
     }
+    const agentType = meta?.agentType || 'unknown';
+    let cacheRead = 0;
     const tally = (bucket, key, usage) => {
       const row = bucket[key] ??= { calls: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
       row.calls += 1;
@@ -93,10 +97,23 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
     };
     for (const { model, usage } of rows.values()) {
       tally(byModel, `${kind}:${model.replace(/^claude-/, '')}`, usage);
-      if (kind === 'sub') tally(byAgent, agentType, usage);
+      if (kind === 'sub') {
+        tally(byAgent, agentType, usage);
+        cacheRead += usage.cache_read_input_tokens ?? 0;
+      }
+    }
+    if (kind === 'sub') {
+      const description = typeof meta?.description === 'string' ? meta.description : '';
+      subagents.push({ agentType, description, calls: rows.size, cacheRead });
     }
   }
-  return { days, byModel, byAgent };
+  subagents.sort((a, b) => b.cacheRead - a.cacheRead);
+  for (const [agentType, agents] of Map.groupBy(subagents, agent => agent.agentType)) {
+    const middle = (agents.length - 1) / 2;
+    byAgent[agentType].agents = agents.length;
+    byAgent[agentType].medianCacheRead = (agents[Math.floor(middle)].cacheRead + agents[Math.ceil(middle)].cacheRead) / 2;
+  }
+  return { days, byModel, byAgent, topAgents: subagents.slice(0, 5) };
 }
 
 export function route(role, roles, usage, now = Date.now()) {

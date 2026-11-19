@@ -1345,10 +1345,54 @@ test('readClaudeUsage groups subagent usage by agentType from the meta.json besi
   writeFileSync(join(subs, 'agent-d.jsonl'), line(8));
   writeFileSync(join(base, 'c--proj', 'main.jsonl'), line(16));
   const usage = bridge.readClaudeUsage(base);
-  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3 });
-  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12 });
+  assert.deepEqual(usage.byAgent['backend-engineer'], { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 3, agents: 2, medianCacheRead: 10 });
+  assert.deepEqual(usage.byAgent.unknown, { calls: 2, input: 2, cacheRead: 20, cacheWrite: 4, output: 12, agents: 2, medianCacheRead: 10 });
   assert.deepEqual(Object.keys(usage.byAgent).sort(), ['backend-engineer', 'unknown']);
   assert.equal(usage.byModel['sub:sonnet-5-5'].calls, 4);
+});
+
+test('readClaudeUsage reports per-transcript cache medians and the five largest subagents in the window', t => {
+  const base = mkdtempSync(join(tmpdir(), 'claude-usage-ranking-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const proj = join(base, 'c--proj');
+  const subs = join(proj, 'sess', 'subagents');
+  mkdirSync(subs, { recursive: true });
+  const now = Date.now();
+  const recent = new Date(now).toISOString();
+  const old = new Date(now - 10 * 864e5).toISOString();
+  const line = (id, cacheRead, timestamp = recent) => JSON.stringify({
+    timestamp,
+    message: { id, model: 'claude-sonnet-5-5', usage: { cache_read_input_tokens: cacheRead } },
+  });
+  const writeAgent = (name, lines, meta) => {
+    writeFileSync(join(subs, `agent-${name}.jsonl`), lines.join('\n'));
+    if (meta) writeFileSync(join(subs, `agent-${name}.meta.json`), JSON.stringify(meta));
+  };
+  writeAgent('a', [line('a', 5)], { agentType: 'backend-engineer' });
+  writeAgent('b', [line('b1', 2), line('b1', 30), line('b2', 20), line('old', 500, old)], {
+    agentType: 'backend-engineer', description: 'Implement usage reporting',
+  });
+  writeAgent('c', [line('c', 11)], { agentType: 'cross-reviewer', description: 'Review tests' });
+  writeAgent('d', [line('d', 40)], { agentType: 'cross-reviewer' });
+  writeAgent('e', [line('e', 20)], { agentType: 'cross-reviewer' });
+  writeAgent('f', [line('f', 35)]);
+  writeAgent('old', [line('old', 600, old)], { agentType: 'backend-engineer' });
+  writeFileSync(join(proj, 'main.jsonl'), line('main', 900));
+
+  const usage = bridge.readClaudeUsage(base, { now });
+  assert.deepEqual(usage.byAgent, {
+    'backend-engineer': { calls: 3, input: 0, cacheRead: 55, cacheWrite: 0, output: 0, agents: 2, medianCacheRead: 27.5 },
+    'cross-reviewer': { calls: 3, input: 0, cacheRead: 71, cacheWrite: 0, output: 0, agents: 3, medianCacheRead: 20 },
+    unknown: { calls: 1, input: 0, cacheRead: 35, cacheWrite: 0, output: 0, agents: 1, medianCacheRead: 35 },
+  });
+  assert.deepEqual(usage.topAgents, [
+    { agentType: 'backend-engineer', description: 'Implement usage reporting', calls: 2, cacheRead: 50 },
+    { agentType: 'cross-reviewer', description: '', calls: 1, cacheRead: 40 },
+    { agentType: 'unknown', description: '', calls: 1, cacheRead: 35 },
+    { agentType: 'cross-reviewer', description: '', calls: 1, cacheRead: 20 },
+    { agentType: 'cross-reviewer', description: 'Review tests', calls: 1, cacheRead: 11 },
+  ]);
+  assert.deepEqual(usage.byModel['sub:sonnet-5-5'], { calls: 7, input: 0, cacheRead: 161, cacheWrite: 0, output: 0 });
 });
 
 test('readClaudeUsage counts a message repeated across transcript lines once, keeping its last usage', () => {
