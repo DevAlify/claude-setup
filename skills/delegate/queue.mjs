@@ -1,0 +1,480 @@
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { effectiveLevel, floorLevel, loadPolicy, normalizeLevel, requiredGates } from './gravity.mjs';
+import { evaluateMerge } from './merge-policy.mjs';
+
+const MAIN_REF = 'refs/remotes/origin/main';
+const MAIN_FETCH = `+refs/heads/main:${MAIN_REF}`;
+const PR_FIELDS = 'number,state,author,baseRefName,headRefOid,body,comments,reviews,labels,reviewDecision,isDraft,statusCheckRollup,mergeStateStatus,mergedAt,mergeCommit';
+const DECISION_FIELDS = ['state', 'author', 'baseRefName', 'headRefOid', 'body', 'comments', 'reviews', 'labels',
+  'reviewDecision', 'isDraft', 'statusCheckRollup', 'mergeStateStatus'];
+const SHA = /^[a-f0-9]{40}$/i;
+const CROSS_REVIEW = /^cross-review:[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+\S+[ \t]+([a-fA-F0-9]{40})$/;
+const INTEGRATE = /^integrate:[ \t]+(PASS parcial|PASS|FAIL)[ \t]+head=([a-f0-9]{40})[ \t]+base=([a-f0-9]{40})(?:[ \t]+sem:[ \t]+\S.*)?$/i;
+const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+([a-f0-9]{40})$/;
+const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
+const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
+const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
+// Allow up to 30 minutes for the previous deployment to report its smoke result.
+const SMOKE_TIMEOUT_MS = 30 * 60_000;
+
+function repository(git) {
+  const origin = git(['remote', 'get-url', 'origin']).trim();
+  const repo = /^(?:[a-z][\w+.-]*:\/\/[^/\s]+\/|[^:/\s]+:\/?)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin)?.[1];
+  if (!repo) throw new Error('Não foi possível identificar o repositório pelo origin.');
+  return repo;
+}
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
+function refreshMain(git) {
+  git(['fetch', '--no-tags', 'origin', MAIN_FETCH]);
+  return git(['rev-parse', '--verify', MAIN_REF]).trim();
+}
+
+function remoteMain(git) {
+  return git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main']).trim().split(/\s+/)[0];
+}
+
+function brokenMain(gh, repo, base) {
+  const output = JSON.parse(gh(['api', `repos/${repo}/commits/${base}/check-runs?per_page=100`, '--paginate', '--slurp']));
+  const pages = Array.isArray(output) ? output : [output];
+  return pages.some(({ check_runs }) => check_runs.some(({ conclusion }) => FAILED_CONCLUSIONS.has(conclusion?.toUpperCase())));
+}
+
+function failedPrCheck({ __typename, conclusion, state }) {
+  if (__typename === 'CheckRun') return conclusion === 'ERROR' || FAILED_CONCLUSIONS.has(conclusion);
+  return __typename === 'StatusContext' && (state === 'FAILURE' || state === 'ERROR');
+}
+
+function paths(git, range) {
+  return git(['diff', '--name-only', '-z', '--no-renames', range]).split('\0').filter(Boolean);
+}
+
+function commentLines(body) {
+  let fence;
+  const lines = [];
+  const text = String(body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
+    comment.split(/\r\n?|\n/).map(() => '\uFFFC').join('\n'));
+  for (const raw of text.split(/\r\n?|\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+    } else if (marker) {
+      fence = marker[1];
+    } else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(raw)) {
+      lines.push(raw.trim());
+    }
+  }
+  return lines;
+}
+
+function signals(comments, authors, pattern) {
+  return comments.filter((comment) => authors.has(comment.author?.login?.toLowerCase()))
+    .flatMap((comment) => commentLines(comment.body).map((line) => pattern.exec(line)).filter(Boolean));
+}
+
+function orderedComments(comments = []) {
+  return [...comments].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+function needsRecheck(git, pr, base, changed, comments, authors) {
+  const head = pr.headRefOid;
+  const merges = git(['rev-list', '--first-parent', '--merges', '--parents', `${base}..${head}`]);
+  for (const line of merges.trim().split(/\r?\n/)) {
+    const [commit, first, second] = line.split(/\s+/);
+    if (!second || git(['merge-base', second, base]).trim() !== second) continue;
+    try {
+      const tree = git(['merge-tree', '--write-tree', first, second]).trim();
+      if (tree !== git(['rev-parse', `${commit}^{tree}`]).trim()) return 'cruzada';
+    } catch (error) {
+      if (error.status === 1) return 'cruzada';
+      throw error;
+    }
+  }
+
+  const common = git(['merge-base', base, head]).trim();
+  const reviewed = comments.filter(({ author, body }) => authors.has(author?.login?.toLowerCase()) &&
+    commentLines(body).some((line) => /^(?:cross-review|final-review):[ \t]+/.test(line)));
+  const reviewTexts = [...reviewed, ...(pr.reviews ?? [])].map(({ body }) => body ?? '');
+  const touched = new Set(changed);
+  if (common !== base && paths(git, `${common}..${base}`).some((path) =>
+    touched.has(path) || reviewTexts.some((body) => body.includes(path)))) return 'cross-reviewer';
+  return undefined;
+}
+
+function smokeStatus(pr, authors, now, timeout) {
+  if (!pr) return {};
+  const mergedAt = Date.parse(pr.mergedAt);
+  const comments = orderedComments(pr.comments).filter(({ createdAt, lastEditedAt, includesCreatedEdit }) =>
+    Date.parse(createdAt) >= mergedAt && !includesCreatedEdit && !(Date.parse(lastEditedAt) > Date.parse(createdAt)));
+  const signal = signals(comments, authors, SMOKE).findLast((match) => match[2].toLowerCase() === pr.mergeCommit?.oid?.toLowerCase());
+  if (signal?.[1] === 'PASS') return {};
+  if (signal?.[1] === 'FAIL') return { pause: `smoke FAIL do PR #${pr.number}` };
+  if (now - mergedAt >= timeout) return { pause: `tempo limite do smoke do PR #${pr.number} excedido` };
+  return { wait: `aguardando smoke do PR #${pr.number}` };
+}
+
+function removeLock(path) {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+function expiredLock({ pid, since }, now) {
+  if (now - since > LOCK_TIMEOUT_MS) return true;
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    if (error.code === 'EPERM') return false;
+    if (error.code === 'ESRCH') return true;
+    throw error;
+  }
+}
+
+async function withLock(stateFile, now, work) {
+  mkdirSync(dirname(stateFile), { recursive: true });
+  const lock = `${stateFile}.lock`;
+  const recovery = `${lock}.recovery`;
+  const owner = { pid: process.pid, since: Number(now) };
+  const create = () => writeFileSync(lock, JSON.stringify(owner), { flag: 'wx' });
+  const ownsLock = () => {
+    const current = readJson(lock);
+    return current?.pid === owner.pid && current.since === owner.since;
+  };
+  const acquireRecovery = () => {
+    try {
+      return openSync(recovery, 'wx');
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      return undefined;
+    }
+  };
+  const releaseRecovery = (fd) => {
+    closeSync(fd);
+    removeLock(recovery);
+  };
+  const busy = (current) => new Error(`Fila já em execução (pid ${current?.pid ?? 'desconhecido'}).`);
+  try {
+    create();
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const existing = readJson(lock);
+    if (existing && !expiredLock(existing, owner.since)) throw busy(existing);
+    const fd = acquireRecovery();
+    if (fd === undefined) throw busy(readJson(lock));
+    try {
+      const current = readJson(lock);
+      if (current && !expiredLock(current, owner.since)) throw busy(current);
+      if (current) removeLock(lock);
+      create();
+    } finally {
+      releaseRecovery(fd);
+    }
+  }
+  try {
+    return await work(ownsLock);
+  } finally {
+    const fd = acquireRecovery();
+    if (fd !== undefined) {
+      try {
+        if (ownsLock()) removeLock(lock);
+      } finally {
+        releaseRecovery(fd);
+      }
+    }
+  }
+}
+
+export async function runQueue(options) {
+  return processQueue(options, {});
+}
+
+async function processQueue({
+  repoDir, apply, gh, git, integrate, policy, stateDir, now, allowedAuthors, smokeTimeoutMs = SMOKE_TIMEOUT_MS,
+}, report) {
+  const repo = repository(git);
+  const stateFile = join(stateDir, `${repo.toLowerCase().replace('/', '-')}.json`);
+  const run = async (ownsLock) => {
+    const result = { repo, mode: policy?.mode ?? 'aviso', paused: false, decisions: [] };
+    const saved = readJson(stateFile);
+    result.paused = saved?.paused === true;
+    const pause = (reason) => {
+      const temp = `${stateFile}.${process.pid}.tmp`;
+      mkdirSync(stateDir, { recursive: true });
+      writeFileSync(temp, JSON.stringify({ paused: true, reason, since: now }) + '\n');
+      renameSync(temp, stateFile);
+      result.paused = true;
+      report.pause = reason;
+    };
+    const view = (number) => JSON.parse(gh(['pr', 'view', String(number), '--json', PR_FIELDS]));
+    const open = JSON.parse(gh(['pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,state,createdAt']))
+      .filter(({ state }) => state === 'OPEN').sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    let base = refreshMain(git);
+    let checkedBase;
+    let mainCiFailure;
+    const checkMain = () => {
+      checkedBase = base;
+      mainCiFailure = brokenMain(gh, repo, base) ? `CI da main falhou no commit ${base}` : undefined;
+      if (mainCiFailure && apply && result.mode === 'valer') pause(mainCiFailure);
+    };
+    let currentPolicy;
+    let policyError;
+    let authors;
+    const load = () => {
+      try {
+        currentPolicy = policy ?? { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) };
+        result.mode = currentPolicy.mode;
+        const logins = report.account ? [report.account, currentPolicy.argosAuthor].filter(Boolean) : allowedAuthors;
+        authors = new Set((logins ?? []).map((login) => login.toLowerCase()));
+        policyError = undefined;
+      } catch (error) {
+        policyError = error.message;
+      }
+    };
+    load();
+    if (!result.paused) checkMain();
+    let previous;
+    let loadedPrevious = false;
+    const getPrevious = () => {
+      if (!loadedPrevious) {
+        const list = JSON.parse(gh(['pr', 'list', '--state', 'merged', '--base', 'main', '--limit', '1000', '--json', 'number,mergedAt']));
+        list.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
+        previous = list.length ? view(list[0].number) : undefined;
+        loadedPrevious = true;
+      }
+      return previous;
+    };
+    for (const { number } of open) {
+      if (!result.paused && checkedBase !== base) checkMain();
+      const entry = { number, decision: 'WAIT', reasons: [], merged: false };
+      const decide = (decision, ...reasons) => Object.assign(entry, { decision, reasons });
+      result.decisions.push(entry);
+      if (result.paused) {
+        decide('WAIT', `repositório pausado: ${report.pause ?? saved.reason}`);
+        continue;
+      }
+      if (mainCiFailure) {
+        decide('WAIT', mainCiFailure);
+        continue;
+      }
+      if (policyError || (result.mode === 'valer' && !authors.size)) {
+        decide('BLOCK', policyError ?? 'allowedAuthors ausente');
+        continue;
+      }
+      const pr = view(number);
+      if (pr.state !== 'OPEN') {
+        result.decisions.pop();
+        continue;
+      }
+      if (authors.size && !authors.has(pr.author?.login?.toLowerCase())) {
+        decide('BLOCK', 'autor do PR fora de allowedAuthors');
+        continue;
+      }
+      if (pr.statusCheckRollup?.some(failedPrCheck)) {
+        decide('BLOCK', 'CI falhou no HEAD atual');
+        continue;
+      }
+      const body = commentLines(pr.body).join('\n');
+      const dependencies = [...body.matchAll(/^(?:[-*][ \t]+)?Depende de #([1-9]\d*)\b/gim)];
+      const waiting = dependencies.find(([, dependency]) => {
+        try {
+          return view(dependency).state !== 'MERGED';
+        } catch {
+          return true;
+        }
+      });
+      if (waiting || pr.isDraft || pr.baseRefName !== 'main') {
+        decide('WAIT', waiting ? `aguardando confirmação da dependência #${waiting[1]}` : 'PR em rascunho ou com destino diferente de main');
+        continue;
+      }
+      if (currentPolicy.deploy && result.mode === 'valer') {
+        const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs);
+        if (smoke.pause && apply) pause(smoke.pause);
+        if (smoke.wait || smoke.pause) {
+          decide('WAIT', smoke.wait ?? smoke.pause);
+          continue;
+        }
+      }
+
+      const head = pr.headRefOid;
+      if (!SHA.test(head)) throw new Error(`HEAD inválido no PR #${number}.`);
+      git(['fetch', '--no-tags', 'origin', `refs/pull/${number}/head`]);
+      const changed = paths(git, `origin/main...${head}`);
+      if (git(['rev-parse', '--verify', MAIN_REF]).trim() !== base) {
+        decide('WAIT', 'main mudou durante a avaliação dos arquivos');
+        base = refreshMain(git);
+        load();
+        loadedPrevious = false;
+        continue;
+      }
+      let level = effectiveLevel(normalizeLevel(body), floorLevel(changed, currentPolicy));
+      const comments = orderedComments(pr.comments);
+      const integration = signals(comments, authors, INTEGRATE).findLast((match) =>
+        match[2].toLowerCase() === head && match[3].toLowerCase() === base);
+      let verdict = integration?.[1].toUpperCase();
+      if (!verdict) {
+        const crossReview = signals(comments, authors, CROSS_REVIEW).findLast((match) =>
+          match[2].toLowerCase() === head.toLowerCase());
+        if (crossReview?.[1] !== 'APPROVE') {
+          decide('WAIT', 'integrate aguarda autorização por cross-review no HEAD atual');
+          continue;
+        }
+        verdict = await integrate(head, base);
+      }
+      if (verdict === 'FAIL' || !['PASS', 'PARTIAL', 'PASS PARCIAL'].includes(verdict)) {
+        decide('BLOCK', 'integrate falhou para o HEAD e a main atuais');
+        continue;
+      }
+      if (verdict !== 'PASS' || pr.mergeStateStatus === 'BLOCKED' || pr.statusCheckRollup?.some(({ status, state }) =>
+        ['QUEUED', 'IN_PROGRESS', 'PENDING', 'EXPECTED', 'WAITING', 'REQUESTED'].includes(status ?? state))) {
+        level = effectiveLevel(level, 'media');
+      }
+      const lens = needsRecheck(git, pr, base, changed, comments, authors);
+      if (lens) {
+        const recheck = signals(comments, authors, RECHECK).findLast((match) => match[1] === lens && match[3] === head);
+        if (recheck?.[2] !== 'APPROVE') {
+          decide('WAIT', `aguardando recheck de ${lens} para o HEAD atual`);
+          continue;
+        }
+      }
+      const declared = /^Gates:[ \t]*([^\r\n]*)/im.exec(body)?.[1];
+      const evidence = comments.map(({ body, author }) => ({ body, author: author?.login }));
+      if (result.mode === 'valer') evidence.push({ body: `integrate: PASS head=${head} base=${base}`, author: [...authors][0] });
+      const argos = currentPolicy.argosAuthor ?? 'argos-bot';
+      const evaluation = evaluateMerge({
+        level, headSha: head, mainSha: base, comments: evidence,
+        labels: (pr.labels ?? []).map((label) => label.name ?? label), reviewDecision: pr.reviewDecision,
+        requiredGates: requiredGates(changed, level, declared?.split(/[\s,]+/).filter(Boolean)),
+        mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
+      });
+      decide(evaluation.ok ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
+      if (!evaluation.ok || !apply || result.mode !== 'valer') continue;
+
+      const latest = view(number);
+      if (DECISION_FIELDS.some((field) => JSON.stringify(latest[field]) !== JSON.stringify(pr[field]))) {
+        decide('WAIT', 'PR mudou desde o integrate');
+        continue;
+      }
+      checkMain();
+      if (result.paused) {
+        decide('WAIT', report.pause);
+        continue;
+      }
+      if (remoteMain(git) !== base) {
+        decide('WAIT', 'main mudou desde o integrate');
+        base = refreshMain(git);
+        load();
+        loadedPrevious = false;
+        continue;
+      }
+      if (!ownsLock()) throw new Error('A fila perdeu a trava antes do merge.');
+      let mergeCommandFailed = false;
+      try {
+        gh(['pr', 'merge', String(number), '--merge', '--match-head-commit', head]);
+      } catch {
+        mergeCommandFailed = true;
+      }
+      try {
+        const merged = view(number);
+        if (mergeCommandFailed && merged.state === 'OPEN' && merged.headRefOid !== head) {
+          decide('WAIT', 'HEAD mudou antes do merge');
+          continue;
+        }
+        if (mergeCommandFailed && merged.state === 'OPEN' && remoteMain(git) === base) {
+          decide('WAIT', 'merge falhou com o PR aberto e a main inalterada');
+          continue;
+        }
+        const oid = merged.mergeCommit?.oid;
+        if (merged.state !== 'MERGED' || !SHA.test(oid)) throw new Error('merge sem confirmação');
+        entry.merged = true;
+        (report.merges ??= new Map()).set(number, oid);
+        previous = merged;
+        loadedPrevious = true;
+        const testedBase = base;
+        base = refreshMain(git);
+        const parent = git(['rev-parse', '--verify', `${oid}^1`]).trim();
+        if (parent !== testedBase) pause(`primeiro pai do merge do PR #${number} difere da base testada`);
+      } catch {
+        pause(`falha ao confirmar o merge ou a base do PR #${number}`);
+        report.failed = true;
+        if (!entry.merged) decide('BLOCK', report.pause);
+      }
+      load();
+    }
+    return result;
+  };
+  return withLock(stateFile, now, run);
+}
+
+export async function main(args, { integrate, runsDir }) {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { apply: { type: 'boolean' } } });
+  if (positionals.length !== 1 || !positionals[0]) throw new Error('Uso: delegate.mjs queue <repoDir> [--apply]');
+  const repoDir = resolve(positionals[0]);
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^GIT_(?:DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/i.test(key)) delete env[key];
+  }
+  const execute = (bin, args, cwd = repoDir, commandEnv = env) => {
+    try {
+      return execFileSync(bin, args, { cwd, env: commandEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+    } catch (error) {
+      throw Object.assign(new Error(`${bin} ${args.slice(0, 2).join(' ')} falhou em ${cwd} (${error.code ?? error.status}).`),
+        { status: error.status });
+    }
+  };
+  const git = (args) => execute('git', args);
+  const repo = repository(git);
+  const config = readJson(join(homedir(), '.claude', 'context', 'config.json'));
+  const owner = repo.split('/')[0].toLowerCase();
+  const account = Object.entries(config?.accounts ?? {}).find(([name]) => name.toLowerCase() === owner)?.[1];
+  const authenticated = { ...env };
+  if (account) {
+    authenticated.GH_TOKEN = execute('gh', ['auth', 'token', '--user', account]).trim();
+    if (!authenticated.GH_TOKEN) throw new Error(`Token do GitHub ausente para o dono de ${repo}.`);
+  }
+  const report = { account, argosAuthor: config?.argosAuthor };
+  const result = await processQueue({
+    repoDir, apply: values.apply, stateDir: join(runsDir(), 'queue'), now: Date.now(),
+    gh: (args) => execute('gh', args[0] === 'api' ? args : [...args, '--repo', `github.com/${repo}`], repoDir, authenticated),
+    git: (args) => execute('git', args, repoDir, authenticated),
+    integrate: async (head, base) => {
+      const temp = mkdtempSync(join(tmpdir(), 'delegate-queue-'));
+      const worktree = join(temp, 'worktree');
+      try {
+        git(['-c', `core.hooksPath=${temp}`, 'worktree', 'add', '--detach', worktree, head]);
+        const outcome = await integrate(worktree, base, undefined);
+        return outcome.status === 'passed' ? 'PASS' : 'FAIL';
+      } finally {
+        try {
+          if (existsSync(join(worktree, '.git'))) git(['worktree', 'remove', '--force', worktree]);
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+      }
+    },
+  }, report);
+  const lines = [`queue: ${result.repo} modo=${result.mode} pausado=${result.paused ? 'sim' : 'não'}`];
+  for (const { number, decision, reasons, merged } of result.decisions) {
+    const prefix = `queue: ${result.repo}#${number}`;
+    lines.push([prefix, decision, ...reasons.map((reason) => reason.replace(/\s+/g, ' '))].join(' '));
+    if (merged) lines.push(`${prefix} merged ${report.merges.get(number)}`);
+  }
+  if (report.pause) lines.push(`queue: ${result.repo} PAUSADO ${report.pause}`);
+  return { lines, status: report.failed ? 'failed' : 'completed' };
+}

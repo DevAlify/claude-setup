@@ -701,6 +701,7 @@ const commands = {
     return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), level: flag('--level'),
       plan: args.includes('--plan'), astra: args.includes('--astra'), ok: flag('--ok'), previous, delta });
   },
+  queue: async (args) => (await import('./queue.mjs')).main(args, { integrate, runsDir }),
   integrate: async (args) => {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cmd: { type: 'string' } } });
     const [worktree, base = 'origin/main'] = positionals;
