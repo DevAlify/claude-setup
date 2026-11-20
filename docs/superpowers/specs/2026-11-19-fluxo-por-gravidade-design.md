@@ -1,6 +1,6 @@
 # V3: fluxo por gravidade
 
-**Status:** spec v3, depois das duas rodadas do revisor do plano (Astra); aguarda a revisão do Alify. **Data:** 19/11/2026. **Direção:** Alify. **Autor:** Claude (sessão de decisão).
+**Status:** spec v3, aprovada pelo Alify em 19/11/2026, depois das duas rodadas do revisor do plano (Astra). **Data:** 19/11/2026. **Direção:** Alify. **Autor:** Claude (sessão de decisão).
 **Apoio:** `docs/superpowers/research/2026-11-19-fluxo-por-gravidade/` (dados de revisão, linha de base, desenho v1 e os dois pareceres do Astra).
 
 É uma reorganização do fluxo central. Por isso entra como versão nova (V3), planejada, e não como remendo da V2.6.

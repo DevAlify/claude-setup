@@ -1,146 +1,151 @@
 # V3, fluxo por gravidade: plano de implementação
 
-> **Para quem executa:** use a skill `delegate` (cartões, ponte, revisão cruzada, `integrate`, revisão final, merge). Os passos usam caixas `- [ ]` para acompanhar.
+> **Para quem executa:** use a skill `delegate` (cartões, ponte, revisão cruzada, `integrate`, revisão final, merge). Acompanhe os passos pelas caixas `- [ ]`.
 
 **Objetivo:** instalar a V3. A força da revisão passa a seguir a gravidade da tarefa (simples, média, alta), cada revisor fica com uma lente, uma tarefa vira um PR, nenhum ciclo de revisão é reaberto, e a fila faz o merge quando as condições do nível estão cumpridas.
 
 **Arquitetura:** três ondas.
 - **Onda 1 (Fase 1):** muda o texto das regras (CLAUDE.md, skills e agentes) dentro do que a ponte de hoje já cumpre.
-- **Onda 2 (Fase 2):** cria o código que garante a regra: nível na ponte, mapa de piso, política de merge compartilhada pelo guard e pela fila, fila em simulação e medição.
+- **Onda 2 (Fase 2):** cria o código que garante a regra. São o nível na ponte, o mapa de piso, a política de merge compartilhada pelo guard e pela fila, a fila em simulação, a medição, a pausa e reversão e a mudança no Argos.
 - **Onda 3 (Fase 3):** ativa repositório por repositório, conforme o critério.
 
 **Stack:** Node 24 (ESM, `node:test`), Markdown, `gh`, `git`, Codex CLI.
 
-**Spec:** `docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md` (v3, aprovada pelo Alify em 19/11/2026).
+**Spec:** `docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md` (v3, aprovada pelo Alify em 19/11/2026). **Execução autorizada pelo Alify em 19/11/2026** ("pode seguir com o plano"; "quero a nova versão instalada").
 
 ## Restrições globais
 - Commit atômico, em inglês, no formato Conventional Commits. `git add` pelo nome do arquivo. Merge com merge commit.
 - Código com TDD. Tarefa de nível alto começa pelo teste de aceitação que falha (`test-engineer`).
 - Verificação de toda tarefa deste repositório: `node --test "skills/delegate/test/*.test.mjs" "hooks/test/*.test.mjs"`.
-- Regra de transição (spec §11) valendo em toda a Onda 1:
+- **Nível de cada cartão:** o maior entre o efeito da mudança e o piso por caminho (spec §4). Tudo que toca `skills/delegate/`, `hooks/` ou regra de revisão e merge é alto.
+- **Regra de transição** (spec §11), valendo em toda a Onda 1:
   - `Risco:` e `Gravidade:` convivem;
   - a exceção do PR só de texto e a trava de segurança do último PR da leva continuam;
-  - o `tech-lead` revisa todo merge, inclusive o simples.
+  - o `tech-lead` revisa todo merge.
 - Depois de cada merge que mude agentes, skills, CLAUDE.md ou o índice da memória: `node ~/.claude/skills/delegate/sync-codex.mjs`.
 - No Windows, o Codex edita texto com acento por apply_patch.
 
-## Onda 1: regras em texto (Fase 1)
-Um PR (`feat/v3-fase-1`), um commit por tarefa, na ordem abaixo. Repositório: `~/.claude`. Nível do PR: alta, porque toca `skills/delegate/` e regra de revisão e merge.
+## Coleta antes da Onda 1
+A spec §10 pede que a coleta comece antes da Fase 1. O que já está coletado e de onde vem cada dado:
 
-### Task 1: registro de revisão por PR (a coleta)
+| Dado da §10 | Fonte | Dono |
+|---|---|---|
+| Tempo por PR (1º commit ao merge, abertura ao merge), por repositório | `research/.../linha-de-base.md`, já medido (05 a 19/11, três orgs) | Claude (feito) |
+| Revisões, rodadas, ciclos reabertos, tokens de revisão | `research/.../dados-revisao.md` (meta.json da ponte, 14 dias) | Claude (feito) |
+| Nível inicial e final, cruzada, final, `so-final`, chamadas, por PR | comentário `review-record:` a partir do primeiro PR da Onda 1 (Task 1) | orquestrador, a cada merge |
+| Tempo por pedido, espera por revisão e por merge, idade dos abertos, tokens por entrega, escapes vinculados | agregados pela Task 16, sobre GitHub, Linear e `meta.json`, valendo também para trás | Task 16 |
+
+## Onda 1: regras em texto (Fase 1)
+Um PR (`feat/v3-fase-1`), um commit por tarefa, na ordem abaixo, no repositório `~/.claude`. O nível do PR é alto.
+
+### Task 1: registro de revisão por PR
 - **Função:** docs
-- **Gravidade:** alta. Motivo: muda o passo de merge da skill `delegate`.
-- **Objetivo:** antes do merge, o orquestrador comenta no PR uma linha `review-record:` com nível, resultado da cruzada, rodadas, resultado da final, achados que só a final pegou e chamadas por fornecedor. Esses comentários são a coleta da spec §10 a partir do primeiro PR da Onda 1.
+- **Gravidade:** alta (passo de merge da skill `delegate`).
+- **Objetivo:** antes do merge, o orquestrador comenta uma linha `review-record:` no PR.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`
 - **Verificação:** `grep -n "review-record:" skills/delegate/SKILL.md` e a suíte.
 - **Critérios de aceite:**
-  1. O passo 11 manda comentar, antes do `gh pr merge`, exatamente o formato `review-record: nivel=<simples|media|alta> cruzada=<APPROVE|CHANGES_REQUIRED> rodadas=<n> final=<APPROVE|CHANGES_REQUIRED|dispensada> so-final=<n> chamadas=codex:<n>,claude:<n>`.
-  2. A seção "Medição" explica que `so-final` conta os Critical e Important achados só pelo `tech-lead`, e que, entre os PRs simples, esse número é o teste natural da spec §10.
+  1. O formato é `review-record: nivel-inicial=<n> nivel=<n> cruzada=<V> rodadas=<n> final=<V|dispensada> so-final=<n> chamadas=codex:<n>,claude:<n>`. O `nivel-inicial` guarda o candidato a simples mesmo quando ele foi promovido.
+  2. A seção "Medição" explica o `so-final` e o teste natural da §10.
 
 ### Task 2: níveis de gravidade ao lado do Risco
 - **Função:** docs
-- **Gravidade:** média. Motivo: muda cartão e planner, sem mexer em merge.
-- **Objetivo:** cartão e plano passam a declarar `Gravidade:` (simples, média, alta), com motivo e as três perguntas no simples, mantendo `Risco:` durante a transição. A skill ganha a regra de transição.
+- **Gravidade:** alta (piso de `skills/delegate/`).
+- **Objetivo:** cartão e plano declaram `Gravidade:` com motivo, e no simples as três respostas, mantendo `Risco:`. A skill ganha a regra de transição e a regra de promoção tardia.
 - **Arquivos permitidos:** `skills/delegate/card-template.md`, `agents/planner.md`, `skills/delegate/SKILL.md`
 - **Verificação:** `grep -n "Gravidade:" skills/delegate/card-template.md agents/planner.md` e a suíte.
 - **Critérios de aceite:**
-  1. O template traz a linha `Gravidade: simples | media | alta (motivo; no simples, responda: quem é afetado, como percebemos o erro, como desfazemos)` logo acima de `Risco:`.
-  2. O `planner` classifica pela spec §4: pior efeito, alcance e recuperação; tamanho pede divisão; os exemplos de piso por caminho; a fronteira simples × média no mesmo componente; e o nível do PR é o maior entre os cartões. Ele escreve `Gravidade:` e `Risco:` (alta vira `alto`; o resto, `normal`).
-  3. A skill abre com a seção "Transição para a V3", reproduzindo a regra da spec §11, e diz que ajuste direto é classificado como qualquer tarefa.
+  1. O template e o `planner` seguem a spec §4 (pior efeito, alcance, recuperação, piso por caminho, fronteira simples × média).
+  2. A seção "Transição para a V3" reproduz a §11 e diz que um ajuste direto é classificado como qualquer tarefa.
+  3. Tarefa que vira alta depois de implementada fica bloqueada até provar que o teste de aceitação falha na base e passa no HEAD, com o desvio do TDD registrado.
 
 ### Task 3: tarefa como PR, com cartões encadeados
 - **Função:** docs
-- **Gravidade:** alta. Motivo: muda a unidade de revisão e o PR.
-- **Objetivo:** uma tarefa vira um PR. Os cartões são encadeados pela `Base:` (cada um parte da branch do anterior), feitos pelo mesmo fornecedor, e a cruzada roda uma vez, sobre a branch final. PR com autoria mista é no mínimo média, e cada parte é revisada pelo outro fornecedor. O `docs-writer` roda antes da cruzada.
+- **Gravidade:** alta (unidade de revisão e PR).
+- **Objetivo:** uma tarefa vira um PR, com cartões encadeados pela `Base:` e feitos pelo mesmo fornecedor. A cruzada roda uma vez, na última branch, e a documentação entra antes dela. Autoria mista torna o PR no mínimo média.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`
-- **Verificação:** `grep -n -e "Base:" -e "autoria mista" skills/delegate/SKILL.md` e a suíte.
+- **Verificação:** `grep -n -e "Base: agent/" -e "Autoria mista" skills/delegate/SKILL.md` e a suíte.
 - **Critérios de aceite:**
-  1. Os passos 1, 3 e 7 descrevem o encadeamento, com o exemplo `Base: agent/<id-do-cartão-anterior>`.
-  2. O passo 6b (docs) passa a vir antes do passo 6 (cruzada).
-  3. A regra "Mesmo arquivo" é absorvida por esta e sai como bloco separado.
+  1. A autoria de cada commit vem do registro da ponte (`executor` e `routedTo` do `meta.json` de cada cartão) e vai no corpo do PR, numa linha por commit (`<sha> <fornecedor>`).
+  2. Num PR misto, cada parte tem a revisão cruzada do outro fornecedor registrada, com a evidência no HEAD.
 
 ### Task 4: WIP, puxar antes de empurrar e dono da espera
 - **Função:** docs
-- **Gravidade:** média. Motivo: muda a ordem de trabalho, sem mexer em merge.
+- **Gravidade:** alta (piso de `skills/delegate/`).
 - **Objetivo:**
   - até 5 tarefas em andamento, com no máximo 2 implementações por fornecedor;
-  - revisão pendente e merge vêm antes de um despacho novo;
+  - revisão e merge pendentes vêm antes de um despacho novo;
   - a onda deixa de ser lote;
   - cada espera registra dono, próxima ação e desde quando.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`, `CLAUDE.md`
 - **Verificação:** `grep -n -e "WIP" -e "Puxar" skills/delegate/SKILL.md` e a suíte.
-- **Critérios de aceite:**
-  1. A skill traz a regra nas "Regras fixas".
-  2. A linha "Uma onda por sessão" do CLAUDE.md passa a "fluxo contínuo: a sessão puxa a próxima tarefa pronta".
+- **Critérios de aceite:** as "Regras fixas" trazem a regra, e a linha "Uma onda por sessão" do CLAUDE.md vira fluxo contínuo.
 
 ### Task 5: teto sem ciclo reaberto e autoridade depois do teto
 - **Função:** docs
-- **Gravidade:** alta. Motivo: muda quem encerra uma reprovação.
-- **Objetivo:** aplicar a spec §7.2 e §7.3:
-  - simples: 1 rodada mais 1 conferência; média e alta: até 2 rodadas;
-  - depois do teto, a correção fica na mesma branch;
-  - o simples sobe para média, preservando a contagem;
-  - correção do Codex: o `tech-lead` confere e decide;
-  - correção do Claude: o Codex confere o delta (`review --previous`), e o `tech-lead` assina;
-  - cada SHA registra quem conferiu e quem decidiu;
-  - o que continuar demonstrável vira `BLOCKED`, sem ciclo novo.
+- **Gravidade:** alta (quem encerra uma reprovação).
+- **Objetivo:** aplicar a spec §7.2 e §7.3 com o que a ponte de hoje aceita.
+  - O teto é de 1 rodada mais 1 conferência no simples, e de 2 rodadas na média e na alta.
+  - Depois do teto, a correção fica na mesma branch, e o simples sobe para média, preservando a contagem.
+  - Correção do Codex: o `tech-lead` confere e decide.
+  - Correção do Claude: o Codex confere só o delta. Como a ponte recusa um 3º `--previous`, o comando é `review <worktree> <SHA-reprovado> --risk alto` (Sol médio até a Task 12). O `tech-lead` recebe os achados anteriores e esse parecer, e assina.
+  - O registro é por SHA: quem conferiu e quem decidiu. O que continuar demonstrável vira `BLOCKED`, sem ciclo novo.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`, `agents/tech-lead.md`, `agents/cross-reviewer.md`, `CLAUDE.md`
 - **Verificação:** `grep -n "ciclo" skills/delegate/SKILL.md CLAUDE.md` (nenhuma frase manda reabrir o ciclo) e a suíte.
-- **Critérios de aceite:**
-  1. O passo 6 e a seção "Código feito pelo Claude" seguem a spec §7.2 e §7.3.
-  2. O `tech-lead.md` ganha o caso "correção depois do teto": reproduz o achado e confere o delta desde a reprovação.
-  3. A linha de achado bloqueante do CLAUDE.md segue a nova regra.
+- **Critérios de aceite:** o passo 6, a seção "Código feito pelo Claude", o `tech-lead.md` (caso "correção depois do teto") e o CLAUDE.md seguem o que está acima.
 
 ### Task 6: força da cruzada por nível
 - **Função:** docs
-- **Gravidade:** média. Motivo: muda o esforço da revisão, não quem libera.
-- **Objetivo:** usar a spec §7.1 com o que a ponte já oferece:
-  - Codex revisando: simples usa `review` sem `--risk` (Sol baixo); média e alta usam `review --risk alto` (Sol médio);
-  - Claude revisando: `cross-reviewer` com `effort: medium` no simples e `high` na média e na alta;
-  - na alta, a cruzada exige evidência do pior modo de falha do cartão e a prova de aceitação.
+- **Gravidade:** alta (piso de `skills/delegate/`).
+- **Objetivo:** aplicar a spec §7.1 até a Fase 2.
+  - Codex revisando: simples usa `review` sem `--risk`; média e alta usam `--risk alto`.
+  - Claude revisando: `cross-reviewer` com `effort: medium` no simples e `high` na média e na alta.
+  - Na alta, a cruzada exige a evidência do pior modo de falha e a prova de aceitação.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`, `agents/cross-reviewer.md`
 - **Verificação:** `grep -n -e "effort" -e "--risk alto" skills/delegate/SKILL.md` e a suíte.
-- **Critérios de aceite:** a tabela de funções e o passo 6 trazem o mapeamento acima, marcado como "até a Fase 2".
+- **Critérios de aceite:** a tabela de funções e o passo 6 trazem esse mapeamento, marcado "até a Fase 2".
 
 ### Task 7: uma lente por revisor
 - **Função:** docs
-- **Gravidade:** alta. Motivo: muda o que a revisão final confere.
-- **Objetivo:** aplicar a tabela da spec §6 nos papéis:
-  - o `tech-lead` deixa de ler o diff inteiro e de refazer testes e atomicidade, e fica com integração, risco sistêmico e coerência com a casa, decidindo o merge da média e da alta;
-  - a cruzada responde se concorda, se algo vai quebrar e se o PR cumpre o cartão e o plano (em regra, contra os exemplos de libera e bloqueia);
-  - a segurança olha a exposição no uso;
-  - o auditor de dependências olha o pacote;
-  - achado fora da lente (Critical ou Important demonstrável) vai ao dono da lente.
+- **Gravidade:** alta (o que a revisão final confere).
+- **Objetivo:** aplicar a spec §6 nos papéis.
+  - O `tech-lead` fica com integração, risco sistêmico e coerência, e decide média e alta. Ele não relê linha por linha nem refaz testes e atomicidade.
+  - A cruzada responde se concorda, se algo vai quebrar e se o PR cumpre o cartão e o plano.
+  - A segurança olha a exposição no uso, e o auditor de dependências olha o pacote.
+  - Achado fora da lente vai ao dono dela.
 - **Arquivos permitidos:** `agents/tech-lead.md`, `agents/cross-reviewer.md`, `agents/security-reviewer.md`, `agents/dependency-auditor.md`, `skills/delegate/SKILL.md`
 - **Verificação:** `grep -n -i "lente" agents/tech-lead.md agents/cross-reviewer.md skills/delegate/SKILL.md` e a suíte.
-- **Critérios de aceite:**
-  1. A "Barra de qualidade" e o processo do `tech-lead` não pedem mais releitura linha a linha nem a repetição de testes e atomicidade.
-  2. Cada papel cita a sua lente e o que não faz.
+- **Critérios de aceite:** o processo e a barra do `tech-lead` não pedem mais releitura linha a linha, e cada papel cita a sua lente e o que não faz.
 
 ### Task 8: revisão do plano como única revisão de desenho
 - **Função:** docs
-- **Gravidade:** alta. Motivo: muda a revisão do planejamento.
-- **Objetivo:**
-  - a revisão do plano é a única que discute o desenho (Sol alto por padrão; Astra por exceção, com o ok do Alify registrado);
-  - plano que mexe em revisão, merge ou guard traz exemplos do que libera e do que bloqueia;
-  - lacuna de desenho achada tarde vira emenda do plano.
+- **Gravidade:** alta (revisão do planejamento).
+- **Objetivo:** a política entra no texto.
+  - A revisão do plano é a única de desenho.
+  - Plano que mexe em revisão, merge ou guard traz exemplos de libera e bloqueia.
+  - Lacuna de desenho achada tarde vira emenda.
+  - O padrão "Sol alto" e a exceção do Astra pela ponte só valem depois da Task 12. Até lá, `review --plan` roda em Sol médio, e o Astra roda à mão (`codex exec -m gpt-6.2-astra`, só leitura), com o ok do Alify registrado no PR.
 - **Arquivos permitidos:** `skills/delegate/SKILL.md`, `skills/plan-with-proof/SKILL.md`, `agents/planner.md`
 - **Verificação:** `grep -n -i "libera" agents/planner.md skills/delegate/SKILL.md` e a suíte.
-- **Critérios de aceite:**
-  1. A "Revisão geral do planejamento" e o passo do `plan-with-proof` trazem a lente e a exceção do Astra.
-  2. A regra "O Astra só roda em mockup" passa a citar a exceção do revisor do plano.
+- **Critérios de aceite:** a regra "O Astra só roda em mockup" passa a citar a exceção do revisor do plano.
 
 ### Task 9: resumo diário com a fase do ciclo
 - **Função:** docs
-- **Gravidade:** simples. Motivo: muda só o relatório. Quem é afetado: o Alify. Como percebemos: no próximo `start`. Como desfazemos: revertendo o commit.
-- **Objetivo:** o `start` mostra o que foi entregue, o item mais antigo, por que ele espera e quem age, e a fase do ciclo de cada tarefa (Início, Meio, Fim, Mudança). Aviso imediato só para incidente ou decisão do Alify.
+- **Gravidade:** simples.
+  - Quem é afetado: o Alify.
+  - Como percebemos: no próximo `start`.
+  - Como desfazemos: revertendo o commit.
+- **Objetivo:**
+  - O `start` mostra o que foi entregue, o item mais antigo, por que espera e quem age.
+  - Ele mostra também a fase do ciclo de cada tarefa (Início, Meio, Fim, Mudança). No Linear, a fase vai num label `fase:<início|meio|fim|mudança>` mantido pelo orquestrador.
+  - Aviso imediato só para incidente ou decisão do Alify.
 - **Arquivos permitidos:** `skills/start/SKILL.md`
-- **Verificação:** `grep -n -e "Início" -e "item mais antigo" skills/start/SKILL.md` e a suíte.
-- **Critérios de aceite:** o passo de resumo segue a spec §5 (Fim, item 4).
+- **Verificação:** `grep -n -e "Início" -e "item mais antigo" -e "fase:" skills/start/SKILL.md` e a suíte.
+- **Critérios de aceite:** o passo de resumo segue a spec §5 (Fim, item 4) e mantém o label do Linear.
 
 ### Task 10: CLAUDE.md, memória e README com os princípios da V3
 - **Função:** docs
-- **Gravidade:** média. Motivo: muda a regra geral, mas o detalhe está nas skills.
+- **Gravidade:** alta (muda quem decide o merge).
 - **Objetivo:** o CLAUDE.md passa a dizer, em princípio:
   - os três níveis e quem decide;
   - a força da revisão pelo nível;
@@ -150,141 +155,243 @@ Um PR (`feat/v3-fase-1`), um commit por tarefa, na ordem abaixo. Repositório: `
   - reorganização por sinal de resultado;
   - a transição.
 
-  As memórias que falam de revisão final, de onda e de duas rodadas são atualizadas, assim como a linha do README sobre o fluxo.
+  As memórias que falam de revisão final, de onda e de duas rodadas são atualizadas.
 - **Arquivos permitidos:** `CLAUDE.md`, `memory/fluxo-de-sessoes.md`, `memory/feedback-economia-com-qualidade.md`, `memory/feedback-reserva-revisao-codex.md`, `memory/codex-modelos-e-creditos.md`, `memory/MEMORY.md`, `README.md`
 - **Verificação:** `wc -c CLAUDE.md` (até 11.000 bytes), `grep -n "Gravidade" CLAUDE.md` e a suíte.
-- **Critérios de aceite:**
-  1. Nenhuma frase do CLAUDE.md contradiz as skills da Onda 1.
-  2. O CLAUDE.md fica em até 11 KB.
+- **Critérios de aceite:** nenhuma frase do CLAUDE.md contradiz as skills da Onda 1.
 
 ### Fechamento da Onda 1
-- [ ] Cruzada do Codex sobre o PR inteiro (`review <worktree> origin/main --risk alto`), com o teto da V3.
+- [ ] Cruzada do Codex sobre o PR inteiro (`review <worktree> origin/main --risk alto`), com o teto da V3 (spec aprovada).
 - [ ] `integrate` com a suíte.
 - [ ] Revisão final do `tech-lead`, `review-record:` e merge.
 - [ ] `sync-codex.mjs` e aviso de pull nas outras máquinas.
 
+## Exemplos de libera e bloqueia (política de merge)
+Valem como casos de teste das Tasks 14 e 15 e como base da revisão cruzada delas.
+
+| Caso | Resultado |
+|---|---|
+| Simples, cruzada `APPROVE` no HEAD, sem gate exigido, `integrate` PASS no par atual, repositório em `valer` | libera |
+| O mesmo caso com o repositório em `aviso` | não libera sem `final-review` (só avisa) |
+| Média com cruzada `APPROVE` e sem `final-review` | bloqueia |
+| Média com `final-review: APPROVE fulano <sha>`, revisor fora de `tech-lead` e `argos` | bloqueia |
+| Qualquer nível com `reviewDecision: APPROVED` e nada mais, repositório em `valer` | bloqueia |
+| Alta sem `gate: seguranca` que autorize | bloqueia |
+| `package.json` alterado e sem `gate: dependencias` | bloqueia (gate ausente) |
+| `gate: aceite FAIL <HEAD>` depois de um `PASS` anterior | bloqueia (vale o último do HEAD) |
+| Aprovação com SHA antigo, HEAD novo | bloqueia (aprovação vencida) |
+| `integrate` PASS com base antiga, `main` andou | espera: refaz o `integrate` |
+| Ajuste direto que toca só `docs/` | segue o nível declarado |
+| Ajuste direto de uma linha em `skills/delegate/` | alta pelo piso |
+| PR que altera `gravity-map.json` | alta |
+
 ## Onda 2: código que garante a regra (Fase 2)
-Um PR por tarefa, todas no `~/.claude`. As tarefas 11, 12 e 15 são independentes e podem rodar em paralelo (até 2 por fornecedor). A 13 depende da 11, e a 14 depende da 11 e da 13. A 16 vem depois da 13.
+Um PR por tarefa, no `~/.claude`, salvo a Task 18.
+
+**Ordem dos cartões que editam `delegate.mjs`, sempre em série:** 12 → 13 → 14 → 16 → 17 → 19.
+
+**Em paralelo:** 11 com 15; depois, 18.
 
 ### Task 11: módulo de gravidade e mapa de piso
 - **Função:** backend
-- **Gravidade:** alta. Motivo: define o piso que o guard vai aplicar.
+- **Gravidade:** alta (define o piso).
 - **Objetivo:** criar `skills/delegate/gravity.mjs` com:
   - `normalizeLevel(cardText)`: lê `Gravidade:` ou converte `Risco:`; ausente vira `media`;
-  - `loadPolicy(repoDir)`: junta `skills/delegate/gravity-map.json` com o `.claude/gravity.json` do repositório, lido de `origin/main` por `git show`;
+  - `loadPolicy(repoDir)`: junta `skills/delegate/gravity-map.json` com o `.claude/gravity.json` do repositório, ambos lidos de `origin/main` por `git show`;
   - `floorLevel(changedPaths, policy)`;
+  - `requiredGates(changedPaths, level, declaredGates)`: dependências quando há manifesto ou lockfile, segurança na alta e os gates declarados;
   - `effectiveLevel(declared, floor)`.
 
-  O mapa global traz os padrões da spec §4 e, por repositório, `mode` (`aviso` ou `valer`) e `deploy` (true ou false). PR que altera um mapa é alto.
+  O mapa tem, por repositório, `mode` (`aviso` ou `valer`, padrão `aviso`) e `deploy`.
 - **Arquivos permitidos:** `skills/delegate/gravity.mjs`, `skills/delegate/gravity-map.json`, `skills/delegate/test/gravity.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
-  1. Há testes para: `Risco: alto` virando alta; ausência virando média; `migrations/x.sql` subindo simples para alta; política lida de `origin/main` mesmo com a branch alterando o mapa; PR que altera o mapa virando alto.
+  1. Testes dos casos de piso da tabela de exemplos, da política lida de `origin/main` mesmo com a branch alterando o mapa, e do PR que altera o mapa virando alto.
   2. O `test-engineer` escreve os testes antes.
 
-### Task 12: nível na ponte e esforço da revisão
+### Task 12: nível e esforço na revisão da ponte
 - **Função:** backend
-- **Gravidade:** alta. Motivo: muda o esforço da revisão e o revisor do plano.
+- **Gravidade:** alta (esforço da revisão e revisor do plano).
+- **Depende de:** Task 11 (`normalizeLevel`).
 - **Objetivo:**
-  - `review` aceita `--level simples|media|alta`, com esforço baixo, médio e alto; `--risk alto` vale como `--level alta`;
+  - `review --level simples|media|alta`, com esforço baixo, médio e alto; `--risk alto` vale como `--level alta`;
   - `review --plan` usa a nova função `plan-review` (Sol alto) do `roles.json`;
-  - `--astra --ok "<motivo>"` usa o Astra e grava o motivo no `meta.json`;
+  - `--astra --ok "<motivo>"` grava o motivo no `meta.json`;
   - o `meta.json` registra `level`;
-  - o `run` grava o nível do cartão (`normalizeLevel`);
-  - `review --card <card.md>` põe o cartão no prompt, porque hoje a revisão do Codex não recebe o cartão, embora o `cross-reviewer.md` mande lê-lo;
-  - `review` faz `fetch` da base antes de comparar, como o `integrate` já faz, porque hoje usa `origin/<base>` sem `fetch`.
+  - o `run` grava o nível do cartão.
 - **Arquivos permitidos:** `skills/delegate/delegate.mjs`, `skills/delegate/roles.json`, `skills/delegate/test/delegate.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
-  1. Há testes para cada nível com o esforço certo, o alias `--risk alto`, o `--astra` sem `--ok` recusado e o `--plan` com `plan-review`.
+  1. Testes de cada nível com o esforço certo, do alias, do `--astra` sem `--ok` recusado e do `--plan` com `plan-review`.
   2. O `test-engineer` escreve os testes antes.
 
-### Task 13: política de merge compartilhada e guard por nível
+### Task 13: cartão no prompt da revisão
 - **Função:** backend
-- **Gravidade:** alta. Motivo: decide quem libera o merge.
-- **Objetivo:** criar `skills/delegate/merge-policy.mjs` com `evaluateMerge({ level, headSha, mainSha, comments, labels, mode })`, que devolve `{ ok, reasons }` pela spec §8.
+- **Gravidade:** alta (o que a revisão vê).
+- **Objetivo:** `review --card <card.md>` põe o cartão no prompt. Hoje a revisão do Codex não recebe o cartão.
+- **Arquivos permitidos:** `skills/delegate/delegate.mjs`, `skills/delegate/test/delegate.test.mjs`
+- **Verificação:** a suíte.
+- **Critérios de aceite:** um teste com o fake do Codex confere o texto do cartão no `received-prompt.txt`.
+
+### Task 14: fetch da base na revisão
+- **Função:** backend
+- **Gravidade:** alta (a base contra a qual a revisão compara).
+- **Objetivo:** `review` faz `fetch` da base antes de comparar, como o `integrate` já faz. Hoje usa `origin/<base>` sem `fetch`.
+- **Arquivos permitidos:** `skills/delegate/delegate.mjs`, `skills/delegate/test/delegate.test.mjs`
+- **Verificação:** a suíte.
+- **Critérios de aceite:** um teste com remoto bare e `main` avançada confere que a revisão usa a base nova.
+
+### Task 15: política de merge compartilhada e guard por nível
+- **Função:** backend
+- **Gravidade:** alta (quem libera o merge).
+- **Objetivo:** criar `skills/delegate/merge-policy.mjs` com `evaluateMerge({ level, headSha, mainSha, comments, labels, reviewDecision, requiredGates, mode })`, que devolve `{ ok, reasons }` pela spec §8 e pela tabela de exemplos.
   - Formatos de comentário:
     - `cross-review: <VEREDITO> <revisor> <sha>`;
     - `gate: <aceite|ux|dependencias|seguranca> <RESULTADO> <sha>`;
     - `final-review: APPROVE <revisor> <sha>`;
-    - `integrate: PASS head=<sha> base=<sha>`.
-  - Regras:
-    - média e alta exigem `final-review` de `tech-lead` ou `argos`;
-    - alta exige `gate: seguranca` que autoriza;
-    - simples sem final só quando a função receber `mode: 'valer'`;
-    - a exceção do PR só de texto continua aceita até a Fase 3.
-  - O guard passa a usar `evaluateMerge` no gate de merge, que hoje é a função interna `mergeRule` de `hooks/guard.mjs`. Ela recebe o `prInfo` pelos `deps`, e os testes usam `decide(input, deps)` com os stubs de `mk()`. Com `mode: 'aviso'` (padrão), o guard só avisa e não nega; com `mode: 'valer'`, nega. A liberação por `reviewDecision === "APPROVED"` e a negação por `no-automerge`, squash e rebase continuam.
+    - `integrate: PASS head=<sha> base=<sha>`;
+    - `recheck: <lente> <APPROVE|CHANGES_REQUIRED> <sha>`.
+  - Em `aviso`, o guard mantém o comportamento atual: `reviewDecision === "APPROVED"` libera, e o `final-review` vale com qualquer revisor. A diferença é que ele também imprime o que a política nova negaria.
+  - Em `valer`, vale a política completa, e o `APPROVED` sozinho não basta.
+  - **Limite aceito:** o nome do revisor é declarado no comentário, e todos os comentários saem da conta do dono. O guard é guarda-corpo, não controle de identidade.
+  - A liberação por `no-automerge`, squash e rebase continua negada como hoje.
 - **Arquivos permitidos:** `skills/delegate/merge-policy.mjs`, `skills/delegate/test/merge-policy.test.mjs`, `hooks/guard.mjs`, `hooks/test/guard.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
-  1. Há testes para os ensaios da spec §9 que cabem na política: aprovação vencida, gate reprovado presente, base que andou, gate ausente, ajuste direto simples em documentação e ajuste mínimo em regra de merge.
-  2. O comportamento atual do guard continua igual com `mode: 'aviso'`.
+  1. Um teste para cada linha da tabela de exemplos.
+  2. Os testes atuais do guard passam sem mudança em `aviso`.
   3. O `test-engineer` escreve os testes antes.
 
-### Task 14: fila de merge em simulação
+### Task 16: medição
 - **Função:** backend
-- **Gravidade:** alta. Motivo: faz o merge.
-- **Objetivo:** criar `delegate.mjs queue <repo> [--apply]`.
-  - Ela lista os PRs abertos por ordem de chegada; `Depende de #<n>` no corpo segura o filho.
-  - Para cada PR: calcula o nível (declarado no corpo, mais o piso pelo diff); refaz o `integrate` se o par HEAD e `main` mudou; avalia `evaluateMerge`; imprime `queue: <repo>#<n> MERGE|WAIT|BLOCK <motivos>`.
-  - Com `--apply`, e só se o repositório estiver em `valer`, faz `gh pr merge <n> --merge --match-head-commit <sha>`.
-  - Em repositório com `deploy`, espera `smoke: PASS <sha>` do merge anterior.
-  - Pausa e retoma por repositório (arquivo em `agent-runs/queue/`); reinício sem merge duplicado.
-- **Arquivos permitidos:** `skills/delegate/delegate.mjs`, `skills/delegate/queue.mjs`, `skills/delegate/test/queue.test.mjs`, `skills/delegate/test/fake-gh.mjs`
-- **Verificação:** a suíte.
-- **Critérios de aceite:**
-  1. Há testes, com um `gh` falso, para: a ordem e a dependência; a base que anda enquanto a fila grava; o reinício depois de um merge feito; a pausa por `main` quebrada; a espera do smoke; `--apply` em `aviso` sem fazer merge.
-  2. O `test-engineer` escreve os testes antes.
-
-### Task 15: medição
-- **Função:** backend
-- **Gravidade:** média. Motivo: só lê dados.
-- **Objetivo:** criar `delegate.mjs metrics [--since AAAA-MM-DD]`, que lê pelo `gh` os PRs mergeados e os comentários `review-record:`. Por repositório e nível, ele mostra:
-  - mediana e p90 do 1º commit ao merge;
-  - espera por merge;
-  - PRs simples observados e `so-final`;
-  - chamadas por fornecedor.
+- **Gravidade:** média (só lê dados).
+- **Objetivo:** criar `delegate.mjs metrics [--since AAAA-MM-DD]`, que lê pelo `gh` os PRs, os comentários `review-record:` e os carimbos de tempo, pelo Linear (CLI `linear`) a abertura do pedido, e pelos `meta.json` os tokens. Por repositório e nível, ele mostra:
+  - tempo por pedido e tempo do 1º commit ao merge (mediana e p90);
+  - espera por revisão e por merge;
+  - idade dos abertos;
+  - tokens por entrega;
+  - simples candidatos, promovidos e `so-final`;
+  - escapes (PR de correção com `Corrige #<n>` ou label `escape`).
 - **Arquivos permitidos:** `skills/delegate/metrics.mjs`, `skills/delegate/delegate.mjs`, `skills/delegate/test/metrics.test.mjs`
 - **Verificação:** a suíte.
-- **Critérios de aceite:** um teste da agregação com dados fixos (percentis e soma do `so-final` por nível).
+- **Critérios de aceite:** um teste da agregação com dados fixos (percentis, `so-final` por nível, escape vinculado ao PR de origem).
 
-### Task 16: segurança periódica no lugar da trava da leva
-- **Função:** docs
-- **Gravidade:** alta. Motivo: tira uma trava de segurança.
-- **Objetivo:**
-  - o `security-reviewer` ganha o modo periódico sobre a `main` (semanal ou ao fim de um épico), que registra o intervalo coberto e encaminha os achados;
-  - o `start` dispara esse modo quando ele não rodou na semana;
-  - o passo 10 da skill troca a trava do último PR por esse modo;
-  - a regra de "mudança que só fica segura em conjunto entra desligada" entra no passo 10.
-- **Arquivos permitidos:** `agents/security-reviewer.md`, `skills/delegate/SKILL.md`, `skills/start/SKILL.md`
+### Task 17: fila de merge em simulação
+- **Função:** backend
+- **Gravidade:** alta (faz o merge).
+- **Depende de:** Tasks 11 e 15.
+- **Objetivo:** criar `delegate.mjs queue <repo> [--apply]`.
+  - **Ordem:** chegada; `Depende de #<n>` segura o filho.
+  - **A cada PR:**
+    - nível (declarado mais piso) e gates exigidos;
+    - `integrate` para o par HEAD e `main` atual;
+    - `evaluateMerge`;
+    - a linha `queue: <repo>#<n> MERGE|WAIT|BLOCK <motivos>`.
+  - **Espera para reconferência:** se a base nova muda um arquivo que um parecer citou, ou se o conflito resolvido mudou comportamento, o PR espera um `recheck:` da lente. `PASS parcial` ou CI parado tiram o PR do simples.
+  - **Base travada:** a fila é o único executor de merge do repositório, porque o guard nega push e merge na `main` fora dela, e o Argos fica desligado em `valer`. Ela lê a `main` de novo logo antes de gravar e só grava com `gh pr merge <n> --merge --match-head-commit <sha>` se a `main` for a base testada.
+  - **Com `--apply` e `valer`:** grava. Em repositório com `deploy`, espera `smoke: PASS <sha>` do merge anterior.
+  - **Depois do merge:** atualiza o Linear e remove a worktree.
+  - **Falha:** pausa o repositório e avisa.
+  - **Reinício:** não faz merge duplicado.
+  - **Quem aciona:** o orquestrador roda `queue` depois de cada aprovação e no `start`.
+- **Arquivos permitidos:** `skills/delegate/queue.mjs`, `skills/delegate/delegate.mjs`, `skills/delegate/test/queue.test.mjs`, `skills/delegate/test/fake-gh.mjs`
 - **Verificação:** a suíte.
-- **Critérios de aceite:** a trava do último PR só sai junto com o modo periódico, no mesmo commit.
+- **Critérios de aceite:**
+  1. Testes com um `gh` falso para:
+     - ordem e dependência;
+     - `main` que avança entre a última leitura e a gravação (o merge é recusado e o PR volta a esperar);
+     - `recheck` exigido e recebido;
+     - reinício depois de um merge feito;
+     - pausa por `main` quebrada;
+     - espera do smoke;
+     - `--apply` em `aviso` sem merge.
+  2. O `test-engineer` escreve os testes antes.
+
+### Task 18: o Argos publica o `final-review` e deixa de fazer merge onde a fila vale
+- **Função:** backend
+- **Repositório:** `syphraax/ops` (`pr-reviewer`), em PR próprio.
+- **Gravidade:** alta (executor de merge).
+- **Objetivo:**
+  - ao aprovar, o Argos comenta `final-review: APPROVE argos <sha>`;
+  - no repositório marcado `valer` no mapa, ele não faz merge;
+  - na recusa, ele comenta o motivo.
+- **Arquivos permitidos:** os de `pr-reviewer/src` e os testes dele.
+- **Verificação:** a suíte do `pr-reviewer`.
+- **Critérios de aceite:** testes do comentário publicado, da ausência de merge em `valer` e da recusa com motivo.
+
+### Task 19: pausa e reversão por repositório
+- **Função:** backend
+- **Gravidade:** alta (devolve o merge ao fluxo anterior).
+- **Objetivo:**
+  - `queue <repo> --pause "<motivo>"` e `--resume "<evidência>"`;
+  - `gravity-map.json` com `mode: aviso` devolve o repositório ao fluxo V2.6 (o `tech-lead` em todo merge, guard sem política nova);
+  - os gatilhos da spec §10 (escape, merge indevido, classificação errada acima de 10%) viram comandos documentados, com o dono de cada um;
+  - o caso que disparou vira teste.
+- **Arquivos permitidos:** `skills/delegate/queue.mjs`, `skills/delegate/gravity-map.json`, `skills/delegate/SKILL.md`, `skills/delegate/test/queue.test.mjs`
+- **Verificação:** a suíte.
+- **Critérios de aceite:**
+  1. Um teste que pausa, volta para `aviso` e confere que a fila não faz merge e que o guard volta ao comportamento atual.
+  2. O ensaio de volta à V2.6 passa no setup.
+
+### Task 20: segurança periódica no lugar da trava da leva
+- **Função:** docs
+- **Gravidade:** alta (tira uma trava de segurança).
+- **Depende de:** Task 15.
+- **Objetivo:**
+  - o `security-reviewer` ganha o modo periódico sobre a `main`;
+  - o `start` dispara esse modo quando ele não rodou na semana e registra a cobertura (`security-audit: <de>..<até> <veredito>`) na issue "Auditoria de segurança" do Linear;
+  - Critical vira issue de hotfix;
+  - mudança que só fica segura em conjunto entra desligada e só é ativada depois da conferência conjunta;
+  - o passo 10 troca a trava do último PR por esse modo.
+- **Arquivos permitidos:** `agents/security-reviewer.md`, `skills/delegate/SKILL.md`, `skills/start/SKILL.md`
+- **Verificação:** a suíte, mais uma execução real do modo periódico no setup, com a linha `security-audit:` registrada.
+- **Critérios de aceite:** a trava só sai depois da execução real registrada, e os três resultados (cobertura, hotfix e ativação conjunta) estão no texto.
 
 ## Onda 3: ativação por repositório (Fase 3)
-- [ ] **Critério de cada repositório**, que o Alify fixa antes de ativar. A proposta para o setup e para a Carreira: pelo menos 10 PRs simples observados na Onda 1, em pelo menos 5 dias, com `so-final = 0` (nenhum Important achado só pelo `tech-lead`).
-- [ ] **Ensaios da spec §9** em simulação: `queue` sem `--apply` e guard em `aviso`, no setup e na Carreira.
-- [ ] **Ativar** `mode: valer` no `gravity-map.json` para o setup e para a Carreira, num commit próprio e nível alto. No mesmo PR, a exceção do PR só de texto (#69 e #70) sai do CLAUDE.md e da skill.
-- [ ] **Produto e Clinic:** simulação própria e o mesmo critério antes de ativar. Os repositórios do Argos só ativam depois que ele publicar o `final-review` e desligar o merge automático (PR próprio em `syphraax/ops`).
+Um cartão por repositório, com decisão de continuidade separada. PR em trânsito segue a regra da sua abertura.
+
+### Task 21: ativar o setup (`claude-setup` e `claude-context`)
+- **Função:** devops
+- **Gravidade:** alta (muda quem libera o merge).
+- **Pré-requisitos:**
+  - critério combinado com o Alify (proposta: pelo menos 10 PRs simples observados, em pelo menos 5 dias, com `so-final = 0`);
+  - ensaios da spec §9 em simulação;
+  - ensaio de volta à V2.6 (Task 19).
+- **Objetivo:** `mode: valer` para os dois repositórios no `gravity-map.json`.
+- **Arquivos permitidos:** `skills/delegate/gravity-map.json`
+- **Verificação:**
+  - a suíte;
+  - `delegate.mjs queue <repo>` mostra as decisões esperadas para os PRs abertos;
+  - o primeiro merge simples sai pela fila, com o `review-record:`.
+- **Critérios de aceite:** nenhum merge indevido em simulação nem no primeiro dia ativo.
+
+### Task 22: ativar a Carreira
+O mesmo que a Task 21, no repositório das ferramentas da Carreira, com a decisão de continuidade dela.
+
+### Task 23: produto e Clinic, um repositório por vez
+- Cada repositório faz a própria simulação, os ensaios e o critério antes de ativar.
+- Os repositórios do Argos só ativam depois da Task 18 em produção, com um único executor de merge comprovado (ensaio com o Argos fora do ar e recusando).
+- **A exceção do PR só de texto** continua valendo nos repositórios ainda em `aviso`. Ela sai do CLAUDE.md e da skill quando todos os repositórios ativos já usam o nível simples.
 
 ## Rastreio
 | Requisito da spec | Tarefas |
 |---|---|
-| §4 Gravidade, piso, transição | 2, 11, 12 |
-| §5 Início: revisão do plano, exemplos | 8, 12 |
-| §5 Meio: tarefa como PR, WIP, puxar | 3, 4 |
-| §5 Fim: fila, smoke, resumo | 9, 14 |
-| §5 Fim: segurança periódica | 16 |
-| §5 Mudança | 10 |
-| §6 Lentes | 7 |
+| §4 Gravidade, piso, transição, promoção tardia | 2, 11, 12 |
+| §5 Início: revisão do plano, exemplos | 8, 12, tabela de exemplos |
+| §5 Meio: tarefa como PR, autoria, WIP, puxar | 3, 4 |
+| §5 Fim: fila, smoke, Linear, limpeza, resumo | 9, 17 |
+| §5 Fim: segurança periódica | 20 |
+| §5 Mudança | 10, 19 |
+| §6 Lentes | 7, 13 |
 | §7 Força e teto | 5, 6, 12 |
-| §8 Fila e guard | 13, 14 |
-| §9 Ensaios | 13, 14, Onda 3 |
-| §10 Medição | 1, 15 |
-| §11 Fases e transição | 2, Onda 3 |
-| §12 O que sai | 3, 16, Onda 3 |
+| §8 Fila e guard | 15, 17, 18 |
+| §9 Ensaios | 15, 17, 19, 21 a 23 |
+| §10 Medição e reversão | coleta, 1, 16, 19 |
+| §11 Fases e transição | 2, 21 a 23 |
+| §12 O que sai | 3, 20, 23 |
 
 ## Status
-- **Feito:** spec v3 aprovada pelo Alify (19/11/2026), depois de duas rodadas do Astra; este plano.
-- **Em andamento:** Onda 1.
+- **Feito:** spec v3 aprovada pelo Alify (19/11/2026), depois de duas rodadas do Astra; este plano; coleta de linha de base.
+- **Em andamento:** Onda 1 (Tasks 1 a 3 commitadas no branch `feat/v3-fase-1`).
 - **Travado:** nada.
-- **Próximo passo:** PR da Onda 1 (tarefas 1 a 10). Depois, tarefas 11, 12 e 15 em paralelo.
+- **Próximo passo:** terminar a Onda 1 (Tasks 4 a 10), revisar e fazer o merge. Depois, Tasks 11 e 15 em paralelo.
