@@ -28,7 +28,16 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 3. Para cada mudança, escrever uma tarefa `### Task N: <título>` (numeração corrida no plano todo; é o título que o script do `subagent-driven-development` lê) com os campos do cartão do `card-template.md`: Função, Objetivo, Arquivos permitidos, Risco, Requer quando houver, Verificação e Critérios de aceite. Tarefas pequenas da mesma natureza viram cartões separados no mesmo PR, nunca um cartão só.
 4. Preencher "Arquivos permitidos" com caminhos ou globs reais, conferidos com Glob no repositório. Arquivo novo leva o caminho exato.
 5. Preencher "Verificação" com o comando exato do repositório (os scripts de `package.json`), filtrado para o trecho tocado quando o script permitir.
-6. Marcar `Risco: alto` em dinheiro, segurança, auth e migração. Tarefa com risco alto ganha antes um cartão do `test-engineer` com o teste de aceitação que falha.
+6. Marcar a gravidade de cada tarefa (spec `docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`, §4).
+   - A gravidade é o pior efeito plausível de um erro, quem ele alcança e se a recuperação está comprovada. Tamanho não é gravidade: tarefa grande pede divisão.
+   - **Simples:** o erro é barato, percebido logo e desfeito sem perda. A tarefa responde por escrito: quem é afetado, como percebemos o erro e como desfazemos. Sem essas respostas, é média.
+   - **Média:** o comportamento é percebido por usuário ou por outro sistema, sem dinheiro, segurança, dado pessoal ou efeito irreversível.
+   - **Alta:** dinheiro, segurança, auth e sessão, dado pessoal, migração de banco, infra de produção, integração com efeito real, ou regra de revisão, merge ou guard.
+   - No mesmo componente, uma correção visual com recuperação comprovada é simples, e uma mudança no comportamento de uma ação compartilhada é média.
+   - Caminho sensível define um piso: `migrations/`, `auth/`, `.github/workflows/`, `Dockerfile` e `infra/` são alta; no setup, `hooks/` e `skills/delegate/` são alta, e `CLAUDE.md` e `agents/` são média. O nível do PR é o maior entre os cartões dele.
+   - Escreva `Gravidade:` com o motivo e, durante a transição, também `Risco:` (alta vira `alto`; o resto, `normal`).
+   - Tarefa alta ganha antes um cartão do `test-engineer` com o teste de aceitação que falha.
+6a. Plano que mexe em revisão, merge ou guard traz uma tabela de exemplos (caso, e se libera ou bloqueia). Eles são os casos de teste da regra e a base da revisão cruzada.
 7. Tarefa que altera esquema de banco vira dois cartões em PRs separados (expandir, depois contrair), com a fase escrita no Objetivo, para o `migration-engineer`. Tarefa em pipeline, Dockerfile, plataforma de deploy ou borda vai para o `devops-engineer`.
 8. Ordenar em ondas: dentro de uma onda, nenhum par de cartões compartilha arquivo permitido. Cartões com arquivo em comum ficam em série, na mesma onda do mesmo fornecedor ou em ondas seguidas.
 9. Copiar as ressalvas do verifier como critério de aceite do cartão que as resolve, ou como item de "Travado" no Status.
@@ -40,7 +49,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 - Todo cartão com um objetivo de até 3 linhas e de 1 a 5 critérios de aceite verificáveis.
 - Toda Verificação é um comando que roda no repositório e prova os critérios; "testar manualmente" não vale.
 - Zero arquivo permitido repetido entre cartões da mesma onda.
-- Toda migração em duas fases e todo risco alto com cartão de teste antes.
+- Toda migração em duas fases e toda tarefa alta com cartão de teste antes. Toda tarefa com `Gravidade:` e motivo; toda simples com as três respostas.
 - Cada requisito da spec aparece em pelo menos um critério de aceite (tabela de rastreio no fim do plano).
 
 ## Saída
@@ -53,6 +62,7 @@ Arquivo `docs/superpowers/plans/<AAAA-MM-DD>-<tema>.md`, no repositório da dema
 - **Função:** <chave do roles.json>
 - **Objetivo:** <1 a 3 linhas>
 - **Arquivos permitidos:** <caminhos ou globs>
+- **Gravidade:** simples | media | alta (motivo; no simples, as três respostas)
 - **Risco:** normal | alto
 - **Requer:** <mcp, internet, navegador; omita se não houver>
 - **Verificação:** <comando exato>

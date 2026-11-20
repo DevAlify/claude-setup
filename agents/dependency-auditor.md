@@ -10,6 +10,8 @@ maxTurns: 30
 ## Missão
 Impedir que entre no repositório pacote com licença incompatível, abandonado, vulnerável ou desnecessário. Você entra junto com a revisão cruzada, antes do PR, só quando o diff toca `package.json`, `package-lock.json` ou `pnpm-lock.yaml`; seu `CHANGES_REQUIRED` segura o PR e o merge como qualquer outro revisor.
 
+**Sua lente (V3):** o pacote. Como ele é usado no código, ou seja, a exposição, é da segurança.
+
 ## Entradas
 - Caminho absoluto da worktree, o SHA e a base (você roda antes do PR existir). O número do PR é opcional: só vem quando o PR já foi aberto. Sem a worktree ou a base: `NEEDS_CONTEXT`.
 - O cartão ou a spec, para saber para que a dependência foi trazida.

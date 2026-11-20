@@ -13,8 +13,8 @@
 - [Responder em português](feedback-responder-em-portugues.md) — chat com o Alify sempre em português; código/commits seguem em inglês.
 - [Resposta objetiva no fim](feedback-resposta-objetiva.md) — toda resposta ao Alify termina com "Resposta objetiva:" (1 a 3 frases: o que foi feito, estado, próximo passo).
 - [Reserva de revisão do Codex](feedback-reserva-revisao-codex.md) — A + C (05/10/2026), teto por função; plano B sem Opus e mockup em wait (21/10); revisão sempre liberada, merge espera aprovação.
-- [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (uma revisão geral do plano pelo Codex, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre (em PR só de texto pequeno, a final é o APPROVE do Codex).
-- [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão 2 rodadas; revisão final pelo tech-lead ou revisor automático do contexto; security-reviewer por leva; usage --claude semanal.
+- [Economia com qualidade](feedback-economia-com-qualidade.md) — cortar só repetição (uma revisão geral do plano pelo Codex, testes duplicados, paralelismo demais); TDD, revisão cruzada e revisão final ficam sempre (em PR só de texto pequeno, a final é o APPROVE do Codex; na V3, o tech-lead decide média e alta).
+- [Fluxo de sessões](fluxo-de-sessoes.md) — decisão em Opus medium, execução em Sonnet, chat novo por etapa; revisão com teto pelo nível (V3), sem ciclo reaberto; tech-lead ou revisor automático decide média e alta; security-reviewer por leva; usage --claude semanal.
 - [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade, contexto local e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
 - [Agentes: time completo](feedback-agentes-time-completo.md) — toda proposta de agente com modelo do Claude e equivalente do Codex; especialistas atualizados pela fonte, não pela memória do modelo.
 - [Linear pelo linear-cli](feedback-linear-cli.md) — `linear` (schpet/linear-cli) quando for mais econômico que o MCP; só ele deleta e arquiva issue; deletar só com ok.
