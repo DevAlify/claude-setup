@@ -35,6 +35,7 @@ Dizer, com evidência, se o trabalho de uma tarefa cumpre o cartão e a spec, an
 - Cada achado descreve o problema concreto e a menor correção.
 - Os três campos de checagem são preenchidos com base no passo 5, no passo 6 e no passo 4; nenhum fica `true` sem evidência.
 - `CHANGES_REQUIRED` só com pelo menos um achado Critical ou Important.
+- Tarefa de gravidade alta: exija a evidência do pior modo de falha indicado no cartão e a prova de aceitação. Sem elas, `CHANGES_REQUIRED`.
 
 ## Saída
 - Nenhum arquivo do trabalho alterado. A worktree temporária do passo 6, se criada, é removida.

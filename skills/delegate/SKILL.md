@@ -15,7 +15,7 @@ O Claude orquestra; Claude e Codex dividem a implementação pela ponte. Quem fa
 | frontend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.2-sol / medium | frontend-implementer |
 | backend | Claude ou Codex, conforme roteamento | Claude: Sonnet; Codex: gpt-6.2-sol / medium | backend-engineer |
 | mechanical | Claude ou Codex, conforme roteamento | Claude: Haiku; Codex: gpt-6-luna / low | mechanical; ponytail |
-| review (cruzada) | outro fornecedor | Codex: Sol low, ou Sol medium com `Risco: alto`; Claude: Sonnet | cross-reviewer |
+| review (cruzada) | outro fornecedor | pelo nível, até a Fase 2. Codex: simples em Sol low (`review` sem `--risk`); média e alta em Sol medium (`--risk alto`). Claude: `cross-reviewer` Sonnet com `effort: medium` no simples e `high` na média e na alta | cross-reviewer |
 | final-review | Claude | Opus, uma chamada | tech-lead (ou o revisor automático do contexto local, nos PRs que ele cobre) |
 | security-review por leva | Claude | Sonnet | security-reviewer |
 
@@ -92,6 +92,10 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
    - Para código do Codex, abra um subagente Claude com `subagent_type: cross-reviewer`, apontando para o cartão, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`.
    - `APPROVE` libera o passo 7.
    - `CHANGES_REQUIRED` exige correção via `resume` e uma conferência incremental: passe ao revisor os achados e o SHA revisado, e peça que confira só esses achados e o diff da correção.
+   - **Força pelo nível, até a Fase 2:**
+     - Codex revisando: simples sem `--risk`; média e alta com `--risk alto`.
+     - Claude revisando: `effort: medium` no simples e `high` na média e na alta.
+     - Na alta, a cruzada exige também a evidência do pior modo de falha indicado no cartão e a prova de aceitação.
    - **Teto:** no simples, 1 rodada e essa conferência; na média e na alta, 2 rodadas (a 2ª é a conferência).
    - **Depois do teto, nunca um ciclo novo.** Critical ou Important ainda demonstrado (teste que falha ou passos exatos) é corrigido na mesma branch.
      - No simples, a tarefa sobe para média (a contagem continua) e o `tech-lead` decide.
@@ -117,7 +121,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 13. **Pós-deploy.** Em repositório com deploy no merge, abra o `release-verifier` (Haiku) depois do merge: ele confere o health check, roda o smoke de um fluxo crítico e comenta o resultado na issue do Linear.
 
 ## Código feito pelo Claude
-Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base] [--risk alto]` em background. Use `--risk alto` quando o cartão ou o plano marcar `Risco: alto`; outro valor que não `normal` ou `alto` é recusado. A 2ª rodada herda o risco da 1ª e só é aceita depois de uma 1ª com `CHANGES_REQUIRED`. A 2ª rodada é `review <worktree> [base] --previous <id-da-1ª>`: o Codex recebe os achados anteriores e só confere a correção. A 3ª é recusada pela ponte (`max review rounds`). Depois do teto, a conferência do delta de uma correção do Claude é `review <worktree> <SHA-reprovado> --risk alto`, que revisa só o diff desde o SHA reprovado (passo 6). O parecer sai em `<run>/review.json`, com `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`; leia pelo `summary <id>`. Ambos os vereditos retornam código de saída 0; confira o veredito antes de prosseguir.
+Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base] [--risk alto]` em background. Use `--risk alto` na média e na alta, e nenhum `--risk` no simples (até a Fase 2, a ponte só oferece Sol low e medium); outro valor que não `normal` ou `alto` é recusado. A 2ª rodada herda o risco da 1ª e só é aceita depois de uma 1ª com `CHANGES_REQUIRED`. A 2ª rodada é `review <worktree> [base] --previous <id-da-1ª>`: o Codex recebe os achados anteriores e só confere a correção. A 3ª é recusada pela ponte (`max review rounds`). Depois do teto, a conferência do delta de uma correção do Claude é `review <worktree> <SHA-reprovado> --risk alto`, que revisa só o diff desde o SHA reprovado (passo 6). O parecer sai em `<run>/review.json`, com `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`; leia pelo `summary <id>`. Ambos os vereditos retornam código de saída 0; confira o veredito antes de prosseguir.
 
 ## Revisão geral do planejamento
 No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan` para revisar em uma rodada o pacote de planejamento reunido em um único PR e registre a aprovação como revisão final desse PR com `final-review: APPROVE codex <sha>`.
