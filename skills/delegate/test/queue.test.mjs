@@ -679,8 +679,8 @@ for (const [name, mode, apply] of [['aviso with apply', 'aviso', true], ['valer 
     test('broken main CI in ' + name + ' only waits, persists nothing and recovers on a ' + label + ' main', async (t) => {
       const { addPr, checkRuns, local, run, github, stateFile } = fixture(t, { mode });
       const mainSha = local('rev-parse', MAIN).trim();
-      addPr(1);
-      addPr(2);
+      finalReview(addPr(1));
+      finalReview(addPr(2));
       checkRuns.set(mainSha, [{ name: 'ci', status: 'completed', conclusion: 'failure' }]);
 
       const result = await run({ apply });
