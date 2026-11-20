@@ -789,7 +789,8 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
   git('push', 'origin', 'main');
   const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
   const metaWithOrigin = await reviewTask({ worktree: worktreeWithOrigin, base: 'main' });
-  assert.equal(metaWithOrigin.base, 'origin/main');
+  assert.match(metaWithOrigin.base, /^[a-f0-9]{40}$/);
+  assert.equal(metaWithOrigin.base, git('rev-parse', 'origin/main').toString().trim());
 });
 
 test('runTask generates unique ids for concurrent runs on the same card', async () => {
