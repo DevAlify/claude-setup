@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -673,3 +673,28 @@ test('integrate runs once for the current pair when author and cross-review are 
   decision(await run({ integrate }), 1, 'MERGE');
   assert.deepEqual(calls, [[pr.headRefOid, base]]);
 });
+
+for (const [name, mode, apply] of [['aviso with apply', 'aviso', true], ['valer without apply', 'valer', false]]) {
+  for (const [label, green] of [['empty', []], ['success', [{ name: 'ci', status: 'completed', conclusion: 'success' }]]]) {
+    test('broken main CI in ' + name + ' only waits, persists nothing and recovers on a ' + label + ' main', async (t) => {
+      const { addPr, checkRuns, local, run, github, stateFile } = fixture(t, { mode });
+      const mainSha = local('rev-parse', MAIN).trim();
+      addPr(1);
+      addPr(2);
+      checkRuns.set(mainSha, [{ name: 'ci', status: 'completed', conclusion: 'failure' }]);
+
+      const result = await run({ apply });
+      assert.equal(result.paused, false);
+      for (const number of [1, 2]) decision(result, number, 'WAIT', /main/i);
+      assert.equal(existsSync(stateFile), false);
+      assert.deepEqual(readdirSync(join(stateFile, '..')), []);
+      assert.deepEqual(github.mergeCalls(), []);
+
+      checkRuns.set(mainSha, green);
+      const next = await run();
+      assert.equal(next.paused, false);
+      decision(next, 1, 'MERGE');
+      decision(next, 2, 'MERGE');
+    });
+  }
+}
