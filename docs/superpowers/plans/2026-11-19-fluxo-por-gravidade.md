@@ -188,7 +188,7 @@ Valem como casos de teste das Tasks 14 e 15 e como base da revisão cruzada dela
 ## Onda 2: código que garante a regra (Fase 2)
 Um PR por tarefa, no `~/.claude`, salvo a Task 18.
 
-**Ordem dos cartões que editam `delegate.mjs`, sempre em série:** 12 → 13 → 14 → 16 → 17 → 19.
+**Ordem dos cartões que editam `delegate.mjs`, sempre em série, por impacto (decisão do Alify em 20/11/2026: começar pelo que devolve mais horas):** 17 → 12 → 13 → 14 → 16 → 19.
 
 **Em paralelo:** 11 com 15; depois, 18.
 
