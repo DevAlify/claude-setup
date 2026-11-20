@@ -5,8 +5,9 @@ const LEVELS = new Map([["simples", "simples"], ["media", "media"], ["alta", "al
 const FINAL_REVIEW = /^final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})$/;
 
 function normalizeLevel(level) {
-  const words = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}_]+/u);
-  return LEVELS.get(words.find((word) => LEVELS.has(word))) ?? "alta";
+  const value = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart();
+  const firstTerm = value.replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0];
+  return LEVELS.get(firstTerm.replace(/\p{P}+$/u, "")) ?? "alta";
 }
 
 function* policyLines(rawLines) {
@@ -32,13 +33,17 @@ export function evaluateMerge({
   const reasons = [];
   const head = headSha.toLowerCase();
   const matchesHead = (sha) => head.startsWith(sha.toLowerCase());
+  const enforcing = mode === "valer";
   const entries = comments.map((comment) => {
     const { body, author } = typeof comment === "string" ? { body: comment } : comment;
-    const rawLines = String(body).split(/\r\n?|\n/);
-    return { author, firstLine: rawLines[0], lines: Array.from(policyLines(rawLines)) };
+    const text = enforcing ? String(body).replace(/<!--[\s\S]*?-->/g, "") : String(body);
+    const rawLines = text.split(/\r\n?|\n/);
+    const firstLine = rawLines.find((line) => line.trimStart())?.trimStart() ?? "";
+    return { author: author?.toLowerCase(), firstLine, lines: Array.from(policyLines(rawLines)) };
   });
-  const authors = allowedAuthors === undefined ? null : new Set(allowedAuthors);
+  const authors = allowedAuthors === undefined ? null : new Set(Array.from(allowedAuthors, (login) => login.toLowerCase()));
   const isAllowedAuthor = (author) => !authors || authors.has(author);
+  const argosLogin = argosAuthor?.toLowerCase();
 
   if (labels.includes("no-automerge")) {
     reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
@@ -49,10 +54,10 @@ export function evaluateMerge({
     if (!approval || !matchesHead(approval[2])) return false;
     const reviewer = approval[1];
     return legacy || (reviewer === "tech-lead" && isAllowedAuthor(author)) ||
-      (reviewer === "argos" && author === argosAuthor);
+      (reviewer === "argos" && argosLogin && author === argosLogin);
   }));
 
-  if (mode !== "valer") {
+  if (!enforcing) {
     if (!reasons.length && reviewDecision !== "APPROVED" && !hasFinalReview(true)) {
       reasons.push(`sem revisão final válida para o commit ${head.slice(0, 7)}. Peça o parecer do revisor e registre um comentário no PR com uma linha: final-review: APPROVE <revisor> <sha> (sha = início do HEAD atual do PR, 7 a 40 hex). Push novo invalida a aprovação.`);
     }
@@ -68,7 +73,7 @@ export function evaluateMerge({
 
   for (const { firstLine, lines, author } of entries) {
     if (firstLine.startsWith("BLOCKED")) blocked = true;
-    else if (/^UNBLOCKED[ \t]+[0-9a-fA-F]{7,40}[ \t]+\S/.test(firstLine)) blocked = false;
+    else if (authors?.has(author) && /^UNBLOCKED[ \t]+[0-9a-fA-F]{7,40}[ \t]+\S/.test(firstLine)) blocked = false;
     if (!isAllowedAuthor(author)) continue;
 
     for (const line of lines) {

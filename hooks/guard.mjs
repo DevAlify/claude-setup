@@ -329,6 +329,7 @@ function pushToMain(rest, dir, deps) {
 const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email"]);
 const PR_URL = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+\/?$/i;
 const GH_TIMEOUT = 6_000;
+const GIT_TIMEOUT = 8_000;
 const MERGE_TIMEOUT = 15_000;
 const accountFor = (config, owner) => Object.entries(config?.accounts ?? {})
   .find(([key]) => key.toLowerCase() === String(owner).toLowerCase())?.[1];
@@ -354,14 +355,16 @@ function mergeRule(tokens, ctx, cwd, warn) {
   const url = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
   const parts = (repo ?? "").split("/");
   const host = parts.length === 3 ? parts.shift() : url?.[1];
-  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[2] : ctx.owner(cwd);
-  if (!ctx.listed(owner)) return null;
-  if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
-    return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge.");
-  if (flags.some((f) => f === "--rebase" || cluster(f, /r/)))
-    return rule("deny", "rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
-  const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
   try {
+    const explicitOwner = (parts.length === 2 && parts[0]) || url?.[2];
+    const owner = explicitOwner ?? ctx.owner(cwd);
+    if (!explicitOwner) ctx.deps.checkMergeDeadline?.();
+    if (!ctx.listed(owner)) return null;
+    if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
+      return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge.");
+    if (flags.some((f) => f === "--rebase" || cluster(f, /r/)))
+      return rule("deny", "rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
+    const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
     const pr = ctx.deps.prInfo(args, owner, cwd);
     ctx.deps.checkMergeDeadline?.();
     if (!pr || typeof pr.headRefOid !== "string") throw new Error("resposta inválida do gh");
@@ -369,7 +372,12 @@ function mergeRule(tokens, ctx, cwd, warn) {
     if (target && !ctx.listed(target[1])) return null;
     const baseOwner = target?.[1] ?? owner;
     const name = target?.[2] ?? (parts.length === 2 ? parts[1] : url?.[3]) ?? ctx.deps.remoteRepo?.(cwd);
-    const mode = ctx.deps.policyMode?.(baseOwner, name, warn) ?? "aviso";
+    let mode;
+    try {
+      mode = ctx.deps.policyMode?.(baseOwner, name, warn) ?? "aviso";
+    } catch (error) {
+      return rule("deny", `${String(error?.message ?? error).split("\n")[0]}. Confira o arquivo de configuração da política de merge.`);
+    }
     ctx.deps.checkMergeDeadline?.();
     const input = {
       headSha: pr.headRefOid,
@@ -389,7 +397,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (target && reasons.length) return rule("deny", reasons.join(" "));
     }
     const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim();
-    const level = (declaredLevel ?? pr.level)?.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    const level = declaredLevel ?? pr.level;
     const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
     const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
     let mainSha = pr.mainSha;
@@ -401,7 +409,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
       // In aviso, a missing base shows up in the integrate warning.
     }
     const argosAuthor = ctx.deps.config?.argosAuthor ?? "argos-bot";
-    const authors = legacy ? {} : {
+    const authors = {
       argosAuthor,
       allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
     };
@@ -517,14 +525,17 @@ export function decide({ tool, command, cwd }, deps) {
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync, now = () => performance.now() } = {}) {
-  const opts = (extra) => ({ encoding: "utf8", timeout: 8000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
-  const origin = (dir) => exec("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined }));
+  const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
   const deadline = now() + MERGE_TIMEOUT;
   const checkMergeDeadline = () => {
     const remaining = Math.floor(deadline - now());
     if (remaining <= 0) throw new Error("a conferência do merge excedeu o prazo de 15 s");
     return remaining;
+  };
+  const origin = (dir) => {
+    const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
+    return exec("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined, timeout, killSignal: "SIGKILL" }));
   };
   const runGh = (args, env, dir, operation) => {
     const timeout = Math.min(GH_TIMEOUT, checkMergeDeadline());

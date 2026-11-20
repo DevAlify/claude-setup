@@ -225,16 +225,38 @@ for (const blocker of ['BLOCKED', 'BLOCKED: achado demonstrado']) {
   });
 }
 
+for (const blocker of ['\nBLOCKED: x', ' BLOCKED: x', '\ufeffBLOCKED: x']) {
+  test(`the first nonblank line recognizes a blocker with prefix ${JSON.stringify(blocker)}`, () => {
+    expectMerge(false, { comments: [...ready, comment(blocker, 'outsider')], allowedAuthors: ['reviewer'] });
+  });
+}
+
+test('only an allowed author can clear an open blocker', () => {
+  const blocked = [...ready, comment('BLOCKED: x')];
+  const unblock = `UNBLOCKED ${HEAD} ok`;
+  expectMerge(false, { comments: [...blocked, comment(unblock, 'outsider')], allowedAuthors: ['reviewer'] });
+  expectMerge(false, { comments: [...blocked, comment(unblock)] });
+  expectMerge(true, {
+    comments: [...blocked, comment(`\n \ufeff${unblock}`)],
+    allowedAuthors: ['reviewer'],
+  });
+  expectMerge(false, {
+    comments: [...blocked, comment(`Details\n${unblock}`)],
+    allowedAuthors: ['reviewer'],
+  });
+});
+
 test('a later UNBLOCKED with a SHA and reason clears all earlier blockers', () => {
   const unblock = comment(`UNBLOCKED ${HEAD} regression reviewed`);
   const blocked = [...ready, comment('BLOCKED'), comment(`BLOCKED ${OLD} pending review`)];
-  expectMerge(false, { comments: [...blocked, comment(`UNBLOCKED ${HEAD}`)] });
-  expectMerge(false, { comments: [...blocked, comment(`    ${unblock.body}`)] });
-  expectMerge(true, { comments: [...blocked, unblock] });
-  expectMerge(false, { comments: [...blocked, unblock, comment('BLOCKED: new finding')] });
+  const allowedAuthors = ['reviewer'];
+  expectMerge(false, { allowedAuthors, comments: [...blocked, comment(`UNBLOCKED ${HEAD}`)] });
+  expectMerge(true, { allowedAuthors, comments: [...blocked, comment(`    ${unblock.body}`)] });
+  expectMerge(true, { allowedAuthors, comments: [...blocked, unblock] });
+  expectMerge(false, { allowedAuthors, comments: [...blocked, unblock, comment('BLOCKED: new finding')] });
 });
 
-for (const level of ['alta (decide quem libera)', 'alto', undefined, 'unrecognized']) {
+for (const level of ['alta (motivo)', 'alto', undefined, 'unrecognized', '<simples|media|alta>', 'unknown simples']) {
   test(`level ${level} requires a security gate`, () => {
     const reasons = expectMerge(false, { level, comments: mediumReady });
     assert.ok(reasons.some((reason) => reason.includes('gate seguranca')));
@@ -242,9 +264,27 @@ for (const level of ['alta (decide quem libera)', 'alto', undefined, 'unrecogniz
   });
 }
 
-test('the first recognized level word determines the requirements', () => {
+test('the first term after an optional level label determines the requirements', () => {
+  expectMerge(true, { level: 'média', comments: mediumReady });
   expectMerge(true, { level: 'Nível: média (revisão alta)', comments: mediumReady });
+  expectMerge(true, { level: 'Gravidade: média, (motivo)', comments: mediumReady });
   expectMerge(true, { level: 'simples (ajuste direto)' });
+});
+
+test('valer ignores approvals within HTML comments before parsing policy lines', () => {
+  const hiddenFinal = comment(`<!--\n${final.body}\n-->`);
+  expectMerge(false, { level: 'media', comments: [...ready, hiddenFinal] });
+  expectMerge(true, { level: 'media', comments: [...ready, comment(`<!-- hidden -->\n${final.body}`)] });
+  expectMerge(true, { mode: 'aviso', comments: [hiddenFinal] });
+});
+
+test('valer removes HTML comments before finding the first nonblank line', () => {
+  const comments = [...ready, comment('<!-- hidden -->\nBLOCKED: x')];
+  expectMerge(false, { comments });
+  expectMerge(false, {
+    comments: [...comments, comment(`<!--\nUNBLOCKED ${HEAD} ok\n-->`)],
+    allowedAuthors: ['reviewer'],
+  });
 });
 
 const ignoredApprovalBlocks = {

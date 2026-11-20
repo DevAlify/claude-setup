@@ -290,6 +290,11 @@ test("merge integration: valer accepts the default Argos author and the equals f
   assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit="), pr, { config }), null);
 });
 
+test("merge integration: valer compares the owner and Argos logins case-insensitively", () => {
+  const comments = declaredPr().comments.map((comment) => ({ ...comment, author: comment.author.toUpperCase() }));
+  assert.equal(declaredMerge(MATCHED_MERGE, { comments }), null);
+});
+
 test("merge integration: valer rejects approvals and gates from an unrelated account", () => {
   const comments = declaredPr().comments.map((comment) => ({ ...comment, author: "unrelated" }));
   const result = declaredMerge(MATCHED_MERGE, { comments });
@@ -326,11 +331,12 @@ test("merge integration: invalid PR URL denies in valer and preserves approval i
 });
 
 const REAL_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer" } } });
-async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE, checkout = "syphraax" } = {}) {
+async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE, checkout = "syphraax", prChanges } = {}) {
   const { realDeps } = await import("../guard.mjs");
   const calls = [];
+  const gitTimeouts = [];
   let now = 0;
-  const pr = declaredPr({ reviewDecision: "APPROVED" });
+  const pr = declaredPr({ reviewDecision: "APPROVED", ...prChanges });
   const deps = realDeps("/x", { ...config, argosAuthor: "house-argos" }, {
     now: () => now,
     read: (path) => {
@@ -339,7 +345,11 @@ async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE
       return map;
     },
     exec: (bin, args, opts) => {
-      if (bin === "git") return `https://github.com/${checkout}/checkout-repo.git`;
+      if (bin === "git") {
+        assert.deepEqual(args, ["remote", "get-url", "origin"]);
+        gitTimeouts.push(opts.timeout);
+        return `https://github.com/${checkout}/checkout-repo.git`;
+      }
       now += elapsed[calls.length] ?? 0;
       calls.push({ args, timeout: opts.timeout, token: args[0] === "auth" ? undefined : opts.env.GH_TOKEN });
       if (args[0] === "auth") return "fixture-token\n";
@@ -347,7 +357,7 @@ async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE
       return JSON.stringify(info({ ...pr, comments: pr.comments.map(({ body, author }) => ({ body, author: { login: author } })) }));
     },
   });
-  return { result: decide({ tool: "Bash", command, cwd: "/x" }, deps), calls };
+  return { result: decide({ tool: "Bash", command, cwd: "/x" }, deps), calls, gitTimeouts };
 }
 
 test("merge integration: gh requests url and reuses the owner token with six-second call limits", async () => {
@@ -373,6 +383,14 @@ test("merge integration: the last call is capped by the deadline and a late resp
   assert.match(result.reason, /15 s/);
 });
 
+test("merge integration: git remote lookups share the deadline with gh", async () => {
+  const { result, gitTimeouts } = await realMerge({
+    map: null, elapsed: [5000, 5500], prChanges: { url: undefined },
+  });
+  assert.equal(result?.decision, undefined);
+  assert.deepEqual(gitTimeouts, [8000, 4500]);
+});
+
 test("merge integration: missing map warns and malformed maps deny with a map-specific reason", async () => {
   const { result } = await realMerge({ map: null, command: "gh pr merge 5 --merge" });
   assert.equal(result?.decision, undefined);
@@ -381,6 +399,7 @@ test("merge integration: missing map warns and malformed maps deny with a map-sp
     const malformed = await realMerge({ map });
     assert.equal(malformed.result?.decision, "deny");
     assert.match(malformed.result.reason, /gravity-map\.json.*inválido/);
+    assert.doesNotMatch(malformed.result.reason, /gh auth status/);
     assert.equal(malformed.calls.length, 2);
   }
 });
