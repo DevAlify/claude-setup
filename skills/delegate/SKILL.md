@@ -42,6 +42,11 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) entra e
 - Revisão cruzada sempre do outro fornecedor, com **duas rodadas no máximo**: a 1ª completa, a 2ª incremental. Não há 3ª: vai para a revisão final decidir, menos achado bloqueante demonstrado, que vira `BLOCKED` (passo 6).
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
+- **WIP e "puxar antes de empurrar" (V3):**
+  - até 5 tarefas em andamento, com no máximo 2 implementações simultâneas por fornecedor;
+  - revisão pendente e fila de merge vêm antes de um despacho novo;
+  - a onda deixa de ser lote: a sessão puxa a próxima tarefa pronta;
+  - o orquestrador é dono do pedido da abertura até o deploy verificado, e cada espera registra o dono, a próxima ação e desde quando (no `## Status` e no Linear).
 - **Divisão da implementação:** `_routing.share` em `roles.json` começa em 40% Claude e 60% Codex. Para funções com fallback Claude, a ponte decide nesta ordem: `Requer:` preenchido envia ao Claude; teto semanal do Codex atingido usa o fallback; teto de tokens do Claude atingido mantém no Codex; por fim, a proporção envia ao Claude se sua fração estiver abaixo da configurada. Sem decisões nos últimos 7 dias, a primeira vai ao Codex.
   - `Requer:` é opcional: `mcp`, `internet`, `navegador`, separados por vírgula. Qualquer valor preenchido tem precedência sobre proporção e tetos.
   - `_routing.claudeWeeklyTokenCap` fica `null` (desligado) até a linha de base definir o número. Quando numérico, compara o total de tokens de saída do Claude nos últimos 7 dias, somado em todos os modelos e tipos; total maior ou igual ao teto mantém a tarefa no Codex, salvo as duas regras anteriores.
