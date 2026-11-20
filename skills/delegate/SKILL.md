@@ -30,6 +30,7 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) entra e
   - `Risco: alto` vale como alta, e `Risco: normal` como média, salvo quando o plano marcar simples.
   - O nível segue a §4 da spec: pior efeito, alcance e recuperação comprovada. Tamanho pede divisão, e na dúvida vale o nível maior.
   - Um ajuste direto, sem plano, é classificado do mesmo jeito: o orquestrador registra o nível com uma linha de motivo.
+  - **O nível só sobe.** A revisão cruzada pode subir o nível de uma tarefa, e a contagem de rodadas continua. Tarefa que vira alta depois de implementada fica bloqueada até provar que o teste de aceitação falha na base e passa no HEAD (`test-engineer`), com o desvio do TDD registrado no PR.
 - **Continuam as proteções e exceções de hoje:** a exceção do PR só de texto (passo 9) e a trava de segurança do último PR da leva (passo 10).
 - **O `tech-lead` revisa todo merge, inclusive o simples.** O simples só fica sem ele na Fase 3, repositório por repositório.
 - **PR em trânsito** segue a regra da sua abertura ou migra de forma explícita.
