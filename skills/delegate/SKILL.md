@@ -49,6 +49,7 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) entra e
   - **Mesma tarefa, mesmo fornecedor.** Os cartões de uma tarefa, e as tarefas que disputam o mesmo arquivo, vão em série, com `Base:` na branch do anterior, e passam pela ponte como qualquer cartão. Requisitos e tetos valem mais que repetir o fornecedor.
     - Se o anterior rodou no Codex e a ponte devolver `reserved` só por proporção (nenhum teto atingido), redespache com `DELEGATE_IGNORE_RESERVE=1`, o motivo "mesma tarefa de <id>" e o aviso ao Alify.
     - **Autoria mista:** se o teto ou a reserva trocar o fornecedor no meio da tarefa, o PR é no mínimo média, e cada parte é revisada pelo fornecedor que não a escreveu.
+    - **Registro de autoria:** a autoria de cada commit vem do registro da ponte (`executor` e `routedTo` no `meta.json` de cada cartão) e vai no corpo do PR, uma linha por commit (`<sha> <fornecedor>`). Num PR misto, cada parte tem a sua cruzada registrada no PR.
 - **Reserva de revisão (decisão do Alify, 05/10/2026, A + C; plano B sem Opus desde 21/10/2026).**
   - **Uma coleta por onda:** a saída de `node ~/.claude/skills/delegate/delegate.mjs usage --claude` que a skill `start` mostra (inclui os limites do Codex) vale para a onda inteira; a ponte confere o uso sozinha a cada despacho. Rode de novo só se a capacidade mudar no meio (`rate_limited`, `waiting` ou `reserved` por teto).
   - **Teto semanal por função:** mockup 40%, frontend/backend 70%, mechanical 85%. Revisão sempre liberada.
