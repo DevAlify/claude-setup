@@ -1,0 +1,31 @@
+{
+  "default": [
+    { "pattern": "**/migrations/**", "level": "alta" },
+    { "pattern": "**/auth/**", "level": "alta" },
+    { "pattern": ".github/**", "level": "alta" },
+    { "pattern": "**/Dockerfile*", "level": "alta" },
+    { "pattern": "**/docker-compose*", "level": "alta" },
+    { "pattern": "**/infra/**", "level": "alta" },
+    { "pattern": "**/.npmrc", "level": "alta" },
+    { "pattern": "**/middleware.*", "level": "alta" },
+    { "pattern": "**/next.config.*", "level": "alta" },
+    { "pattern": ".claude/gravity.json", "level": "alta" },
+    { "pattern": "skills/delegate/gravity-map.json", "level": "alta" }
+  ],
+  "repos": {
+    "DevAlify/claude-setup": {
+      "mode": "aviso",
+      "deploy": false,
+      "rules": [
+        { "pattern": "hooks/**", "level": "alta" },
+        { "pattern": "skills/delegate/**", "level": "alta" },
+        { "pattern": "CLAUDE.md", "level": "media" },
+        { "pattern": "agents/**", "level": "media" }
+      ]
+    },
+    "DevAlify/claude-context": {
+      "mode": "aviso",
+      "deploy": false
+    }
+  }
+}
