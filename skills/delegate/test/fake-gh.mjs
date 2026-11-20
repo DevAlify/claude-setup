@@ -1,6 +1,5 @@
 export function fakeGh(pullRequests, merge) {
   const calls = [];
-  const byNumber = new Map(pullRequests.map((pr) => [pr.number, pr]));
 
   function gh(args) {
     calls.push([...args]);
@@ -13,7 +12,7 @@ export function fakeGh(pullRequests, merge) {
       return JSON.stringify(pullRequests.filter((pr) => state === 'ALL' || pr.state === state));
     }
 
-    const pr = byNumber.get(Number(number));
+    const pr = pullRequests.find((item) => item.number === Number(number));
     if (!pr) throw new Error(`Unexpected gh call: ${args.join(' ')}`);
     if (command === 'view') return JSON.stringify(pr);
     if (command === 'merge') {
