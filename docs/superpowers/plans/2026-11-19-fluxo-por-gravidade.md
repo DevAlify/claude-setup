@@ -222,7 +222,7 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
 - **Arquivos permitidos:** `skills/delegate/delegate.mjs`, `skills/delegate/roles.json`, `skills/delegate/test/delegate.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
-  1. Testes de cada nível com o esforço certo, do alias, do `--astra` sem `--ok` recusado e do `--plan` com `plan-review`. Depois do teto, a conferência do delta roda em Sol alto e recebe no prompt o `review.json` da rodada reprovada (decisão do `tech-lead` no #71).
+  1. Testes de cada nível com o esforço certo, do alias, do `--astra` sem `--ok` recusado e do `--plan` com `plan-review`.
   2. O `test-engineer` escreve os testes antes.
 
 ### Task 13: cartão no prompt da revisão
@@ -255,7 +255,6 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
   - Em `valer`, vale a política completa, e o `APPROVED` sozinho não basta.
   - **Limite aceito:** o nome do revisor é declarado no comentário, e todos os comentários saem da conta do dono. O guard é guarda-corpo, não controle de identidade.
   - A liberação por `no-automerge`, squash e rebase continua negada como hoje.
-  - **Bloqueios abertos** vêm da label `no-automerge` e do último comentário `BLOCKED` sem resolução no HEAD. Em `valer`, um `final-review ... argos` só vale se o autor do comentário for a conta do bot do Argos (decisão do `tech-lead` no #71).
 - **Arquivos permitidos:** `skills/delegate/merge-policy.mjs`, `skills/delegate/test/merge-policy.test.mjs`, `hooks/guard.mjs`, `hooks/test/guard.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
@@ -265,7 +264,7 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
 
 ### Task 16: medição
 - **Função:** backend
-- **Gravidade:** alta (toca `delegate.mjs`, piso alto) (decisão do `tech-lead` no #71).
+- **Gravidade:** média (só lê dados).
 - **Objetivo:** criar `delegate.mjs metrics [--since AAAA-MM-DD]`, que lê pelo `gh` os PRs, os comentários `review-record:` e os carimbos de tempo, pelo Linear (CLI `linear`) a abertura do pedido, e pelos `meta.json` os tokens. Por repositório e nível, ele mostra:
   - tempo por pedido e tempo do 1º commit ao merge (mediana e p90);
   - espera por revisão e por merge;
@@ -275,17 +274,12 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
   - escapes (PR de correção com `Corrige #<n>` ou label `escape`).
 - **Arquivos permitidos:** `skills/delegate/metrics.mjs`, `skills/delegate/delegate.mjs`, `skills/delegate/test/metrics.test.mjs`
 - **Verificação:** a suíte.
-- **Critérios de aceite** (decisão do `tech-lead` no #71):
-  1. Teste da agregação com dados fixos: percentis, `so-final` por nível e escape vinculado ao PR de origem.
-  2. Separação por fornecedor (`executor` e `routedTo`) e chamadas por entrega (`chamadas=` do `review-record:`).
-  3. Fração de deploys com hotfix ou rollback sobre os deploys verificados.
-  4. No histórico, uma aproximação declarada para "pronto para revisão" (o último commit do cartão ou a abertura do PR), com esse limite registrado.
-  5. O `test-engineer` escreve os testes antes.
+- **Critérios de aceite:** um teste da agregação com dados fixos (percentis, `so-final` por nível, escape vinculado ao PR de origem).
 
 ### Task 17: fila de merge em simulação
 - **Função:** backend
 - **Gravidade:** alta (faz o merge).
-- **Depende de:** Tasks 11, 15 e 17a.
+- **Depende de:** Tasks 11 e 15.
 - **Objetivo:** criar `delegate.mjs queue <repo> [--apply]`.
   - **Ordem:** chegada; `Depende de #<n>` segura o filho.
   - **A cada PR:**
@@ -299,9 +293,7 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
   - **Depois do merge:** atualiza o Linear e remove a worktree.
   - **Falha:** pausa o repositório e avisa.
   - **Reinício:** não faz merge duplicado.
-  - **Quem aciona:** o orquestrador roda `queue` depois de cada aprovação e no `start` (Task 17a).
-  - **Base travada** (decisão do `tech-lead` no #71): trava por repositório na fila. Depois do merge, o primeiro pai do merge commit tem de ser a base testada; se não for, a fila pausa e avisa. O teste da `main` que avança entre a leitura e a gravação tem de falhar com o desenho anterior.
-  - **Reconferência:** dispara quando a base nova toca um arquivo do diff do PR ou citado em parecer. Conflito resolvido que muda comportamento exige `recheck:` da cruzada.
+  - **Quem aciona:** o orquestrador roda `queue` depois de cada aprovação e no `start`.
 - **Arquivos permitidos:** `skills/delegate/queue.mjs`, `skills/delegate/delegate.mjs`, `skills/delegate/test/queue.test.mjs`, `skills/delegate/test/fake-gh.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:**
@@ -315,16 +307,6 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
      - `--apply` em `aviso` sem merge.
   2. O `test-engineer` escreve os testes antes.
 
-### Task 17a: o smoke publicado e a fila acionada
-- **Função:** docs
-- **Gravidade:** alta (sinal que libera o próximo merge) (decisão do `tech-lead` no #71).
-- **Objetivo:**
-  - o `release-verifier` passa a comentar no PR `smoke: PASS|FAIL <sha>`, com o SHA efetivamente implantado;
-  - o `start` passa a rodar `delegate.mjs queue <repo>` nos repositórios com PR pronto.
-- **Arquivos permitidos:** `agents/release-verifier.md`, `skills/start/SKILL.md`
-- **Verificação:** a suíte e `grep -n "smoke: PASS" agents/release-verifier.md`.
-- **Critérios de aceite:** o formato bate com o que a Task 17 consome, e o `start` aciona a fila.
-
 ### Task 18: o Argos publica o `final-review` e deixa de fazer merge onde a fila vale
 - **Função:** backend
 - **Repositório:** `syphraax/ops` (`pr-reviewer`), em PR próprio.
@@ -335,9 +317,7 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
   - na recusa, ele comenta o motivo.
 - **Arquivos permitidos:** os de `pr-reviewer/src` e os testes dele.
 - **Verificação:** a suíte do `pr-reviewer`.
-- **Critérios de aceite:**
-  - testes do comentário publicado, da ausência de merge em `valer` e da recusa com motivo;
-  - o Argos lê o mapa de `origin/main` na hora da decisão; se a leitura falhar, ele não faz merge (falha fechada) e comenta o motivo (decisão do `tech-lead` no #71).
+- **Critérios de aceite:** testes do comentário publicado, da ausência de merge em `valer` e da recusa com motivo.
 
 ### Task 19: pausa e reversão por repositório
 - **Função:** backend
@@ -352,11 +332,6 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
 - **Critérios de aceite:**
   1. Um teste que pausa, volta para `aviso` e confere que a fila não faz merge e que o guard volta ao comportamento atual.
   2. O ensaio de volta à V2.6 passa no setup.
-  3. Testes (decisão do `tech-lead` no #71):
-     - pausa só do nível simples, num repositório;
-     - subida da categoria para média depois de um escape;
-     - registro do aperto do `planner` acima de 10%;
-     - volta a `aviso` com o executor anterior (o `tech-lead` com merge pelo Claude, ou o Argos) assumindo o merge de fato.
 
 ### Task 20: segurança periódica no lugar da trava da leva
 - **Função:** docs
@@ -370,14 +345,12 @@ Um PR por tarefa, no `~/.claude`, salvo a Task 18.
   - o passo 10 troca a trava do último PR por esse modo.
 - **Arquivos permitidos:** `agents/security-reviewer.md`, `skills/delegate/SKILL.md`, `skills/start/SKILL.md`
 - **Verificação:** a suíte, mais uma execução real do modo periódico no setup, com a linha `security-audit:` registrada.
-- **Critérios de aceite:** a trava só sai depois da execução real registrada e de dois ensaios controlados também registrados (decisão do `tech-lead` no #71):
-  - um Critical plantado numa branch descartável vira issue de hotfix;
-  - uma mudança "segura só em conjunto" entra desligada.
+- **Critérios de aceite:** a trava só sai depois da execução real registrada, e os três resultados (cobertura, hotfix e ativação conjunta) estão no texto.
 
 ## Onda 3: ativação por repositório (Fase 3)
 Um cartão por repositório, com decisão de continuidade separada. PR em trânsito segue a regra da sua abertura.
 
-### Task 21: ativar o `claude-setup` (a Task 21b repete o mesmo para o `claude-context`, com decisão própria)
+### Task 21: ativar o setup (`claude-setup` e `claude-context`)
 - **Função:** devops
 - **Gravidade:** alta (muda quem libera o merge).
 - **Pré-requisitos:**
@@ -392,14 +365,13 @@ Um cartão por repositório, com decisão de continuidade separada. PR em trâns
   - o primeiro merge simples sai pela fila, com o `review-record:`.
 - **Critérios de aceite:** nenhum merge indevido em simulação nem no primeiro dia ativo.
 
-### Task 22: a Carreira
-As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a revisão delas usa worktrees locais. Lá, a V3 vale pelas regras de nível e de lentes, sem fila nem guard de merge. Se virarem repositório, entram como a Task 21.
+### Task 22: ativar a Carreira
+O mesmo que a Task 21, no repositório das ferramentas da Carreira, com a decisão de continuidade dela.
 
 ### Task 23: produto e Clinic, um repositório por vez
 - Cada repositório faz a própria simulação, os ensaios e o critério antes de ativar.
 - Os repositórios do Argos só ativam depois da Task 18 em produção, com um único executor de merge comprovado (ensaio com o Argos fora do ar e recusando).
-- Cada repositório da Task 23 ganha cartão próprio, com arquivos e verificação, escrito na hora de ativar.
-- **A exceção do PR só de texto** continua valendo nos repositórios ainda em `aviso`. A retirada dela ganha cartão próprio (Task 24), quando o último repositório ativar, e preserva os PRs em trânsito.
+- **A exceção do PR só de texto** continua valendo nos repositórios ainda em `aviso`. Ela sai do CLAUDE.md e da skill quando todos os repositórios ativos já usam o nível simples.
 
 ## Rastreio
 | Requisito da spec | Tarefas |
@@ -419,11 +391,7 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
 | §12 O que sai | 3, 20, 23 |
 
 ## Status
-- **Feito:**
-  - spec v3 e este plano, mergeados no PR #71 (19/11/2026), com a revisão `--plan` e a decisão do `tech-lead`;
-  - coleta de linha de base;
-  - Onda 1: Tasks 1 a 10 commitadas no branch `feat/v3-fase-1`.
-- **Em andamento:** revisão e merge da Onda 1.
+- **Feito:** spec v3 aprovada pelo Alify (19/11/2026), depois de duas rodadas do Astra; este plano; coleta de linha de base.
+- **Em andamento:** Onda 1 (Tasks 1 a 3 commitadas no branch `feat/v3-fase-1`).
 - **Travado:** nada.
-- **Condição** (decisão do `tech-lead` no #71): se alguma tarefa da Onda 1 tivesse saído pela ponte, os commits dela receberiam a cruzada do `cross-reviewer` (effort high). Não aconteceu: o Claude fez toda a Onda 1.
-- **Próximo passo:** merge da Onda 1 e `sync-codex`. Depois, as Tasks 11 e 15 em paralelo, cada uma com o `test-engineer` antes.
+- **Próximo passo:** terminar a Onda 1 (Tasks 4 a 10), revisar e fazer o merge. Depois, Tasks 11 e 15 em paralelo.
