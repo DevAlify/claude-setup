@@ -226,11 +226,12 @@ async function processQueue({
       .filter(({ state }) => state === 'OPEN').sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     let base = refreshMain(git);
     let checkedBase;
+    let mainCiFailure;
     const checkMain = () => {
       checkedBase = base;
-      if (brokenMain(gh, repo, base)) pause(`CI da main falhou no commit ${base}`);
+      mainCiFailure = brokenMain(gh, repo, base) ? `CI da main falhou no commit ${base}` : undefined;
+      if (mainCiFailure && apply && result.mode === 'valer') pause(mainCiFailure);
     };
-    if (!result.paused) checkMain();
     let currentPolicy;
     let policyError;
     let authors;
@@ -246,6 +247,7 @@ async function processQueue({
       }
     };
     load();
+    if (!result.paused) checkMain();
     let previous;
     let loadedPrevious = false;
     const getPrevious = () => {
@@ -264,6 +266,10 @@ async function processQueue({
       result.decisions.push(entry);
       if (result.paused) {
         decide('WAIT', `repositório pausado: ${report.pause ?? saved.reason}`);
+        continue;
+      }
+      if (mainCiFailure) {
+        decide('WAIT', mainCiFailure);
         continue;
       }
       if (policyError || (result.mode === 'valer' && !authors.size)) {
