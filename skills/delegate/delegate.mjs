@@ -562,15 +562,26 @@ const REVIEW_EFFORT = { simples: 'low', media: 'medium', alta: 'high' };
 
 function latestRunLevel(worktree, runs) {
   if (!existsSync(runs)) return 'alta';
+  const worktreeKey = path => {
+    const resolved = resolve(path);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const target = worktreeKey(worktree);
   let latest;
   let latestAt = -Infinity;
+  // shortcut: Scan all run directories for each implicit review until there is a worktree index.
   for (const entry of readdirSync(runs, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     let meta;
     try { meta = JSON.parse(readFileSync(join(runs, entry.name, 'meta.json'), 'utf8')); }
-    catch { continue; } // A parallel dispatch may still be writing its metadata.
-    if (meta?.worktree !== worktree || meta.round != null || ['review', 'plan-review'].includes(meta.role)) continue;
+    catch { return 'alta'; } // Unreadable metadata may belong to this worktree.
+    if (meta?.round != null || ['review', 'plan-review'].includes(meta?.role)) continue;
+    if (meta?.status === 'reserved' && meta.worktree == null) continue;
+    if (typeof meta?.worktree !== 'string' || !meta.worktree.trim()) return 'alta';
+    if (worktreeKey(meta.worktree) !== target) continue;
+    if (typeof meta.startedAt !== 'string') return 'alta';
     const startedAt = Date.parse(meta.startedAt);
+    if (!Number.isFinite(startedAt)) return 'alta';
     if (startedAt > latestAt) {
       latest = meta;
       latestAt = startedAt;
@@ -580,9 +591,11 @@ function latestRunLevel(worktree, runs) {
 }
 
 export async function reviewTask({ worktree, base = 'main', level, risk, plan = false, astra = false, ok, previous = null, delta = null }) {
+  if (delta && (previous || astra || plan || level !== undefined || risk !== undefined)) {
+    throw new Error('--delta cannot be combined with --previous, --astra, --plan, --level or --risk');
+  }
   if (level !== undefined && !Object.hasOwn(REVIEW_EFFORT, level)) throw new Error(`invalid level "${level}": use simples, media or alta`);
   if (astra && (!ok?.trim() || ok.trimStart().startsWith('--'))) throw new Error('--astra requires --ok "<reason>"');
-  if (delta && (previous || astra)) throw new Error('--delta cannot be combined with --previous or --astra');
 
   const dir = resolve(worktree);
   const runs = resolve(runsDir());
@@ -593,6 +606,7 @@ export async function reviewTask({ worktree, base = 'main', level, risk, plan = 
     const priorDir = resolve(runs, priorId);
     if (dirname(priorDir) !== runs) throw new Error(`invalid review ID: ${priorId}`);
     prior = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
+    if (prior.delta) throw new Error(`${priorId} is already a delta review: send to final review`);
     if (delta) {
       if (!['APPROVE', 'CHANGES_REQUIRED'].includes(prior.status)) throw new Error(`${delta} has no review verdict (status ${prior.status})`);
       if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(prior.headSha)) throw new Error(`${delta} has no valid reviewed SHA`);
@@ -606,7 +620,7 @@ export async function reviewTask({ worktree, base = 'main', level, risk, plan = 
 
   if (plan && risk !== undefined) throw new Error('--plan cannot be combined with --risk: plan mode sets the review effort');
   if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
-  const legacyLevel = risk === undefined ? undefined : risk === 'alto' ? 'alta' : 'simples';
+  const legacyLevel = risk === undefined ? undefined : risk === 'alto' ? 'alta' : 'media';
   level ??= legacyLevel ?? prior?.level ?? (prior?.risk === 'alto' ? 'alta' : latestRunLevel(dir, runs));
   if (!Object.hasOwn(REVIEW_EFFORT, level)) level = 'alta';
   risk ??= prior?.risk ?? 'normal';
