@@ -18,4 +18,5 @@
 - [Setup V2: registro](setup-v2-registro.md) — o que é o setup, fonte de verdade, contexto local e, ao trocar de conta ou de máquina, rodar o setup-doctor e instalar o que faltar.
 - [Agentes: time completo](feedback-agentes-time-completo.md) — toda proposta de agente com modelo do Claude e equivalente do Codex; especialistas atualizados pela fonte, não pela memória do modelo.
 - [Linear pelo linear-cli](feedback-linear-cli.md) — `linear` (schpet/linear-cli) quando for mais econômico que o MCP; só ele deleta e arquiva issue; deletar só com ok.
+- [Prioridade por impacto](feedback-prioridade-impacto.md) — começar pelo mais difícil que devolve mais horas; prioridade é o maior impacto.
 - [Retorno garantido dos agentes](feedback-retorno-garantido-dos-agentes.md) — retorno vazio ou parada nunca em silêncio; vigia no journal do workflow; o hook de retorno segura uma vez o agente da casa sem Retorno; avisar o Alify ao concluir.
