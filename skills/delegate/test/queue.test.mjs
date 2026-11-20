@@ -616,3 +616,60 @@ test('a dependency whose gh pr view fails only holds the dependent PR', async (t
   decision(result, 1, 'WAIT', /depend/i);
   decision(result, 2, 'MERGE');
 });
+
+function integrateSpy(verdict = 'PASS') {
+  const calls = [];
+  return { calls, integrate: (...args) => { calls.push(args); return verdict; } };
+}
+
+for (const [name, comments] of [
+  ['no cross-review', () => []],
+  ['a cross-review for another HEAD', () => [comment('cross-review: APPROVE cross-reviewer ' + OLD_SHA)]],
+  ['a cross-review from an unauthorized author', (head) => [comment('cross-review: APPROVE cross-reviewer ' + head, { author: { login: 'untrusted-example' } })]],
+  ['a cross-review that requests changes', (head) => [comment('cross-review: CHANGES_REQUIRED cross-reviewer ' + head)]],
+]) {
+  test('integrate is not called and the PR waits with ' + name, async (t) => {
+    const { addPr, run, github } = fixture(t);
+    const pr = addPr(1, { integrated: null });
+    pr.comments = comments(pr.headRefOid);
+    const { calls, integrate } = integrateSpy();
+
+    const result = await run({ apply: true, integrate });
+    assert.deepEqual(calls, []);
+    decision(result, 1, 'WAIT', /integrate/i);
+    decision(result, 1, 'WAIT', /autoriza|cross-review|cruzada/i);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+for (const mode of ['aviso', 'valer']) {
+  test('a PR from an author outside allowedAuthors is blocked without integrate in ' + mode, async (t) => {
+    const { addPr, run, github } = fixture(t, { mode });
+    addPr(1, { integrated: null, author: { login: 'untrusted-example' } });
+    const { calls, integrate } = integrateSpy();
+
+    const result = await run({ apply: true, integrate });
+    assert.deepEqual(calls, []);
+    decision(result, 1, 'BLOCK', /autor/i);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+test('without allowedAuthors in aviso integrate is never called', async (t) => {
+  const { addPr, run } = fixture(t, { mode: 'aviso' });
+  addPr(1, { integrated: null });
+  addPr(2, { integrated: null });
+  const { calls, integrate } = integrateSpy();
+
+  await run({ integrate, allowedAuthors: undefined });
+  assert.deepEqual(calls, []);
+});
+
+test('integrate runs once for the current pair when author and cross-review are authorized', async (t) => {
+  const { addPr, base, run } = fixture(t);
+  const pr = addPr(1, { integrated: null });
+  const { calls, integrate } = integrateSpy();
+
+  decision(await run({ integrate }), 1, 'MERGE');
+  assert.deepEqual(calls, [[pr.headRefOid, base]]);
+});

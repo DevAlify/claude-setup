@@ -1,3 +1,6 @@
+// Default PR author is an allowed one so older fixtures keep working.
+const withAuthor = (pr) => ({ author: { login: 'example-owner' }, ...pr });
+
 export function fakeGh(pullRequests, merge, checkRuns = () => []) {
   const calls = [];
 
@@ -15,12 +18,12 @@ export function fakeGh(pullRequests, merge, checkRuns = () => []) {
     if (command === 'list') {
       const stateOption = args.indexOf('--state');
       const state = stateOption < 0 ? 'OPEN' : args[stateOption + 1].toUpperCase();
-      return JSON.stringify(pullRequests.filter((pr) => state === 'ALL' || pr.state === state));
+      return JSON.stringify(pullRequests.filter((pr) => state === 'ALL' || pr.state === state).map(withAuthor));
     }
 
     const pr = pullRequests.find((item) => item.number === Number(number));
     if (!pr) throw new Error(`Unexpected gh call: ${args.join(' ')}`);
-    if (command === 'view') return JSON.stringify(pr);
+    if (command === 'view') return JSON.stringify(withAuthor(pr));
     if (command === 'merge') {
       if (pr.state !== 'OPEN') throw new Error(`PR #${number} is already ${pr.state}`);
       Object.assign(pr, merge(pr));
