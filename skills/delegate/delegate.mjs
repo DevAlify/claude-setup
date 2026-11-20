@@ -316,8 +316,19 @@ function baseRef(repo, base) {
   try { git(repo, 'fetch', 'origin', base); return `origin/${base}`; } catch { return base; }
 }
 
+const fetchOriginBranch = (run, cwd, branch) =>
+  run(cwd, 'fetch', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
+
+/** With an origin, fetches the base and pins it to a SHA; without one, keeps the local base. */
 function reviewBaseRef(worktree, base) {
-  try { git(worktree, 'rev-parse', '--verify', `origin/${base}`); return `origin/${base}`; } catch { return base; }
+  try { git(worktree, 'remote', 'get-url', 'origin'); } catch { return base; }
+  const branch = base.replace(/^origin\//, '');
+  try {
+    fetchOriginBranch(git, worktree, branch);
+  } catch (error) {
+    throw new Error(`review refused: git fetch origin ${branch} failed, so the base would be stale (${String(error.message).split(/\r?\n/)[0]})`);
+  }
+  return git(worktree, 'rev-parse', '--verify', '--end-of-options', `refs/remotes/origin/${branch}^{commit}`);
 }
 
 async function integrationCommand(cwd, command, logPath, env) {
@@ -357,7 +368,7 @@ async function integrate(worktree, base, command) {
   const headSha = commitSha('HEAD');
   if (base === 'origin/main') {
     base = 'refs/remotes/origin/main';
-    localGit(dir, 'fetch', '--no-tags', 'origin', `+refs/heads/main:${base}`);
+    fetchOriginBranch(localGit, dir, 'main');
   }
   const baseSha = commitSha(base);
   let details;
