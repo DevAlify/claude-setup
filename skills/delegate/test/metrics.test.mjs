@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const metricsUrl = new URL('../metrics.mjs', import.meta.url);
-const { aggregate } = await import(metricsUrl.href).catch((error) => {
+const { aggregate, collect } = await import(metricsUrl.href).catch((error) => {
   if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url === metricsUrl.href) return {};
   throw error;
 });
@@ -15,7 +15,8 @@ const sha = (c) => c.repeat(40);
 
 const cross = (h) => ({ body: 'cross-review: APPROVE codex ' + sha('a'), createdAt: at(h) });
 const finalReview = (h) => ({ body: 'final-review: APPROVE tech-lead ' + sha('c'), createdAt: at(h) });
-const smoke = (result) => ({ body: 'smoke: ' + result + ' ' + sha('b'), createdAt: at(0) });
+const finalChanges = (h) => ({ body: 'final-review: CHANGES_REQUIRED tech-lead ' + sha('c'), createdAt: at(h) });
+const smoke = (result, oid, h) => ({ body: 'smoke: ' + result + ' ' + oid, createdAt: at(h) });
 const record = (initial, level, { so = 0, codex = 0, claude = 0 } = {}) => ({
   body: `review-record: nivel-inicial=${initial} nivel=${level} cruzada=APPROVE rodadas=1 final=APPROVE so-final=${so} chamadas=codex:${codex},claude:${claude}`,
   createdAt: at(0),
@@ -27,7 +28,7 @@ function pr(number, overrides = {}) {
     number, repo: R1, headRefName: `agent/umb-${number}`,
     body: `Issue: UMB-${number} fixture\nGravidade: media`,
     labels: [], createdAt: at(0), mergedAt: at(10), firstCommitAt: at(0), lastCommitAt: at(0),
-    comments: [], ...overrides,
+    mergeCommit: { oid: sha('0') }, comments: [], ...overrides,
   };
 }
 
@@ -93,31 +94,39 @@ test('3. escape is linked to the origin PR (Corrige #n or label escape), at the 
   assert.equal(out.byRepoLevel[R2].media.escapes, 0);
 });
 
-test('4. provider split by routedTo.executor (falling back to executor), tokens per delivery', () => {
-  const meta = (id, o) => ({ id, branch: `agent/${id}`, role: 'impl', status: 'DONE', executor: 'codex', routedTo: null, usage: { input_tokens: 0, output_tokens: 0 }, ...o });
-  const usage = (input_tokens, output_tokens) => ({ input_tokens, output_tokens });
-  const out = run([], {
+test('4. tokens per delivery by provider: window metas linked to merged PRs, missing usage is absent data', () => {
+  // Real shapes: the Codex meta.json carries usage; the Claude reserve meta.json has no usage key.
+  const meta = (id, o) => ({ id, branch: `agent/umb-${id}`, role: 'impl', status: 'DONE', executor: 'codex', routedTo: null, ...o });
+  const usage = (input_tokens, output_tokens) => ({ usage: { input_tokens, output_tokens } });
+  const out = run([
+    pr(91), pr(92), pr(93), pr(94),
+    pr(95, { mergedAt: null }), // open: not a delivery
+  ], {
     metas: [
-      meta('m1', { usage: usage(100, 50) }), // codex (no routedTo)
-      meta('m2', { executor: 'claude', routedTo: { executor: 'codex' }, usage: usage(200, 100) }), // codex: routedTo wins
-      meta('m3', { executor: 'codex', routedTo: { executor: 'claude' }, usage: usage(400, 200) }), // claude
-      meta('m4', { role: 'test', executor: 'claude', usage: usage(50, 50) }), // claude
-      meta('m5', { role: 'review', usage: usage(9999, 9999) }), // not a delivery
-      meta('m6', { role: 'plan-review', usage: usage(9999, 9999) }), // not a delivery
-      meta('m7', { status: 'BLOCKED', usage: usage(9999, 9999) }), // not a delivery
+      meta(91, usage(100, 50)), // codex, 150 tokens
+      meta(92, { routedTo: { executor: 'claude' } }), // claude reserve, no usage
+      meta(93, { executor: 'claude', routedTo: { executor: 'codex' }, ...usage(100, 200) }), // codex: routedTo wins, 300 tokens
+      meta(94, { role: 'test', executor: 'claude', ...usage(300, 100) }), // claude, 400 tokens
+      meta(91, { id: 'r91', role: 'review', ...usage(9999, 9999) }), // same branch, but a review: not a delivery
+      meta(96, usage(9999, 9999)), // no merged PR in the window: ignored
+      meta(95, usage(9999, 9999)), // PR not merged: ignored
     ],
   });
-  // codex: (150 + 300) / 2 = 225; claude: (600 + 100) / 2 = 350
+  // codex: PRs 91 and 93, (150 + 300) / 2 = 225
   assert.deepEqual(out.byProvider.codex, { deliveries: 2, tokensPerDelivery: 225 });
-  assert.deepEqual(out.byProvider.claude, { deliveries: 2, tokensPerDelivery: 350 });
+  // claude: PRs 92 and 94; 92 has no usage, so the mean is over the data present: 400 / 1 = 400 (not 200)
+  assert.equal(out.byProvider.claude.deliveries, 2);
+  assert.equal(out.byProvider.claude.tokensPerDelivery, 400);
 });
 
-test('5. fraction of verified deploys followed by hotfix or rollback', () => {
+test('5. fraction of verified deploys: smoke needs the merge commit SHA and a time after the merge', () => {
+  const [s1, s2, s3, s4, s6, s9] = ['1', '2', '3', '4', '6', '9'].map(sha);
   const prs = [
-    pr(30, { mergedAt: at(1), comments: [smoke('PASS')] }),
-    pr(31, { mergedAt: at(2), comments: [smoke('FAIL')] }),
-    pr(32, { mergedAt: at(3), comments: [smoke('PASS')] }),
-    pr(33, { mergedAt: at(4) }), // no smoke line: not verified
+    pr(30, { mergedAt: at(1), mergeCommit: { oid: s1 }, comments: [smoke('PASS', s1, 2)] }),
+    pr(31, { mergedAt: at(2), mergeCommit: { oid: s2 }, comments: [smoke('FAIL', s2, 3)] }),
+    pr(32, { mergedAt: at(3), mergeCommit: { oid: s3 }, comments: [smoke('PASS', s3, 4)] }),
+    pr(33, { mergedAt: at(4), mergeCommit: { oid: s4 }, comments: [smoke('PASS', s4, 3)] }), // signal before the merge: not verified
+    pr(36, { mergedAt: at(7), mergeCommit: { oid: s6 }, comments: [smoke('PASS', s9, 8)] }), // other SHA: not verified
     pr(34, { mergedAt: at(5), body: 'Issue: UMB-34 fix\nGravidade: media\nCorrige #30' }),
     pr(35, { mergedAt: at(6), labels: ['rollback'], body: 'Issue: UMB-35 revert\nGravidade: media\nCorrige #32' }),
   ];
@@ -172,4 +181,99 @@ test('8. simples: candidates and promoted (nivel-inicial=simples, nivel=media|al
   const sum = (key) => levels.reduce((total, level) => total + level[key], 0);
   assert.equal(sum('simplesCandidates'), 3); // #60, #61, #62
   assert.equal(sum('simplesPromoted'), 2); // #61 and #62
+});
+
+test('9. calls per delivery: sum divided by the PRs that have a review-record', () => {
+  const out = run([
+    pr(100, { comments: [record('alta', 'alta', { codex: 1, claude: 0 })] }),
+    pr(101, { comments: [record('alta', 'alta', { codex: 3, claude: 2 })] }),
+    pr(102, { body: 'Issue: UMB-102 legacy\nGravidade: alta' }), // alta without record: not in the denominator
+  ]);
+  const alta = out.byRepoLevel[R1].alta;
+  assert.equal(alta.count, 3);
+  assert.equal(alta.deliveriesWithRecord, 2);
+  assert.deepEqual(alta.calls, { codex: 4, claude: 2 });
+  // codex (1 + 3) / 2 = 2; claude (0 + 2) / 2 = 1
+  assert.deepEqual(alta.callsPerDelivery, { codex: 2, claude: 1 });
+});
+
+test('10. review wait: after a correction, the first review is measured from the PR opening, never negative', () => {
+  const out = run([
+    // opened 1h, first review 4h, correction pushed 6h, second review 8h: 4 - 1 = 3 (not 8 - 6, not -2)
+    pr(110, { createdAt: at(1), lastCommitAt: at(6), comments: [cross(4), cross(8)] }),
+  ]);
+  assert.deepEqual(out.byRepoLevel[R1].media.reviewWaitHours, { median: 3, p90: 3 });
+});
+
+test('11. merge wait: from the last final-review APPROVE before the merge, ignoring CHANGES_REQUIRED', () => {
+  const out = run([
+    // APPROVE 6h, CHANGES_REQUIRED 7h, merged 8h, APPROVE after the merge 9h: 8 - 6 = 2
+    pr(120, { mergedAt: at(8), comments: [finalReview(6), finalChanges(7), finalReview(9)] }),
+  ]);
+  assert.deepEqual(out.byRepoLevel[R1].media.mergeWaitHours, { median: 2, p90: 2 });
+});
+
+test('12. escape with Corrige #n goes to the origin level; the escape label alone counts as unlinked', () => {
+  const linked = run([
+    pr(130, { comments: [record('alta', 'alta')] }),
+    pr(131, { labels: ['escape'], body: 'Issue: UMB-131 fix\nGravidade: media\nCorrige #130' }),
+  ]);
+  assert.equal(linked.byRepoLevel[R1].alta.escapes, 1);
+  assert.equal(linked.byRepoLevel[R1].media.escapes, 0);
+  assert.notEqual(linked.escapesUnlinked?.[R1], 1);
+
+  const alone = run([pr(132), pr(133, { labels: ['escape'] })]);
+  assert.equal(alone.escapesUnlinked?.[R1], 1);
+  assert.equal(alone.byRepoLevel[R1].media.escapes, 0);
+});
+
+test('13. legacy level without review-record: Risco alto is alta, Risco normal is media', () => {
+  const out = run([
+    pr(140, { body: 'Issue: UMB-140 card\nRisco: alto' }),
+    pr(141, { body: 'Issue: UMB-141 card\nRisco: normal' }),
+  ]);
+  assert.equal(out.byRepoLevel[R1].alta?.count, 1);
+  assert.equal(out.byRepoLevel[R1].media?.count, 1);
+});
+
+// Raw PR as `gh pr list --json` returns it; `gh` and `linear` are injected fakes.
+function rawPr(number, overrides = {}) {
+  return {
+    number, headRefName: `agent/umb-${number}`, body: `Issue: UMB-${number} fixture\nGravidade: media`,
+    labels: [{ name: 'agent' }], createdAt: at(number), mergedAt: at(number + 1), state: 'MERGED',
+    commits: [{ committedDate: at(number) }], comments: [], mergeCommit: { oid: sha('d') }, ...overrides,
+  };
+}
+
+test('14. collection has no cap of 30: merged PRs are paged, open ones come apart and closed-unmerged are dropped', async () => {
+  assert.equal(typeof collect, 'function', 'metrics.mjs: falta collect');
+  const merged = Array.from({ length: 31 }, (_, i) => rawPr(i + 1));
+  const open = [
+    rawPr(900, { createdAt: at(-24), mergedAt: null, state: 'OPEN' }), // opened before the window
+    rawPr(901, { createdAt: at(5), mergedAt: null, state: 'CLOSED' }), // closed without merge
+  ];
+  const gh = {
+    mergedPrs: async ({ page }) => merged.slice((page - 1) * 30, page * 30), // pages of 30, 1-based, [] past the end
+    openPrs: async () => open,
+  };
+  const { prs } = await collect({ gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: [R1] });
+  assert.equal(prs.length, 32); // 31 merged + 1 open
+  assert.equal(prs.filter((p) => p.mergedAt).length, 31);
+  assert.ok(!prs.some((p) => p.number === 901));
+  const out = aggregate({ prs, metas: [], issues: [], now: T0 + 100 * 3600e3 });
+  assert.equal(out.byRepoLevel[R1].media.count, 31);
+  assert.deepEqual(out.open, [{ repo: R1, number: 900, ageHours: 124 }]); // -24h to 100h
+});
+
+test('15. a Linear failure on one issue does not stop the others', async () => {
+  assert.equal(typeof collect, 'function', 'metrics.mjs: falta collect');
+  const gh = { mergedPrs: async ({ page }) => (page === 1 ? [rawPr(1), rawPr(2)] : []), openPrs: async () => [] };
+  const linear = {
+    issueCreatedAt: async (id) => {
+      if (id === 'UMB-1') throw new Error('linear unavailable');
+      return at(0);
+    },
+  };
+  const { issues } = await collect({ gh, linear, since: '2026-02-01', repos: [R1] });
+  assert.deepEqual(issues, [{ id: 'UMB-2', createdAt: at(0) }]);
 });
