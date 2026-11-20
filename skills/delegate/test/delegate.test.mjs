@@ -789,7 +789,8 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
   git('push', 'origin', 'main');
   const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
   const metaWithOrigin = await reviewTask({ worktree: worktreeWithOrigin, base: 'main' });
-  assert.equal(metaWithOrigin.base, 'origin/main');
+  assert.match(metaWithOrigin.base, /^[a-f0-9]{40}$/);
+  assert.equal(metaWithOrigin.base, git('rev-parse', 'origin/main').toString().trim());
 });
 
 test('runTask generates unique ids for concurrent runs on the same card', async () => {
@@ -1994,4 +1995,71 @@ test('review card leaves the existing prompt unchanged when --card is omitted', 
     'Base resolvida: main. Revise o diff inteiro com git diff main (inclui mudanças não commitadas)' +
       ' e os commits com git log main..HEAD. Devolva o JSON do schema review.schema.json: verdict, summary, findings.',
   ].join('\n'));
+});
+
+// --- Task 14: review fetches the base before comparing ---------------------
+
+const SHA = /^[a-f0-9]{40}$/;
+const promptOf = id => readFileSync(join(process.env.AGENT_RUNS_DIR, id, 'received-prompt.txt'), 'utf8');
+
+for (const baseArg of ['main', 'origin/main']) {
+  test(`review fetch: base "${baseArg}" resolves to the advanced origin/main SHA in meta.json and in the prompt`, t => {
+    const { base: sandboxBase } = sandbox();
+    const { repo, git, base, originalBase } = integrationRepo(t);
+    assert.equal(git('rev-parse', 'origin/main'), originalBase); // the remote advanced after the clone
+    const calls = recordCodexArgs(sandboxBase);
+    const r = reviewCli(repo, baseArg, '--level', 'media');
+    assert.equal(r.status, 0, r.stderr);
+    const id = JSON.parse(r.stdout).id;
+    assert.equal(calls().length, 1);
+    assert.match(metaOf(id).base, SHA);
+    assert.equal(metaOf(id).base, base);
+    assert.ok(promptOf(id).includes(`git diff ${base}`), 'the diff must be against the fetched SHA');
+  });
+}
+
+test('review fetch: a repository without origin keeps the local base, as before', () => {
+  const { base, repo } = sandbox();
+  const calls = recordCodexArgs(base);
+  const r = reviewCli(repo, 'main', '--level', 'media');
+  assert.equal(r.status, 0, r.stderr);
+  const id = JSON.parse(r.stdout).id;
+  assert.equal(calls().length, 1);
+  assert.equal(metaOf(id).base, 'main');
+  assert.ok(promptOf(id).includes('git diff main'));
+});
+
+test('review fetch: an unreachable remote refuses the review, names the fetch and never calls Codex', t => {
+  const { base: sandboxBase } = sandbox();
+  const { repo, git } = integrationRepo(t);
+  git('remote', 'set-url', 'origin', join(sandboxBase, 'missing-remote.git'));
+  const calls = recordCodexArgs(sandboxBase);
+  const r = reviewCli(repo, 'main', '--level', 'media');
+  assert.notEqual(r.status, 0, 'the review must not run on a stale base');
+  assert.match(r.stderr, /fetch/i);
+  assert.equal(calls().length, 0);
+});
+
+// A commit SHA is already pinned: with origin configured it must not be fetched as a branch.
+for (const [label, short] of [['full', false], ['abbreviated', true]]) {
+  test(`review fetch: a ${label} commit SHA base with origin is accepted without fetching and pinned in full`, t => {
+    const { base: sandboxBase } = sandbox();
+    const { repo, originalBase } = integrationRepo(t);
+    const calls = recordCodexArgs(sandboxBase);
+    const r = reviewCli(repo, short ? originalBase.slice(0, 7) : originalBase, '--level', 'media');
+    assert.equal(r.status, 0, r.stderr);
+    const id = JSON.parse(r.stdout).id;
+    assert.equal(calls().length, 1);
+    assert.equal(metaOf(id).base, originalBase);
+    assert.ok(promptOf(id).includes(`git diff ${originalBase}`));
+  });
+}
+
+test('review fetch: a SHA that does not exist is refused before Codex', t => {
+  const { base: sandboxBase } = sandbox();
+  const { repo } = integrationRepo(t);
+  const calls = recordCodexArgs(sandboxBase);
+  const r = reviewCli(repo, 'deadbeef'.repeat(5), '--level', 'media');
+  assert.notEqual(r.status, 0);
+  assert.equal(calls().length, 0);
 });
