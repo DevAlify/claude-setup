@@ -1220,19 +1220,19 @@ test('summary CLI prints a stored run as plain lines and exits zero', async () =
   assert.ok(lines.some(l => l.startsWith('summary: prompt had')));
 });
 
-test('reviewTask uses low effort by default and medium when risk is alto', async () => {
+test('reviewTask uses low effort at level simples and high when risk is alto (alta)', async () => {
   const { card } = sandbox();
   const { worktree } = await runTask({ cardPath: card });
-  const normal = await reviewTask({ worktree });
+  const normal = await reviewTask({ worktree, level: 'simples' });
   assert.equal(normal.effort, 'low');
   assert.equal(normal.round, 1);
   assert.match(normal.headSha, /^[0-9a-f]{40}$/);
   const high = await reviewTask({ worktree, risk: 'alto' });
-  assert.equal(high.effort, 'medium');
+  assert.equal(high.effort, 'high');
   assert.equal(high.risk, 'alto');
 });
 
-test('review CLI persists plan mode with medium effort and displays it in summary', () => {
+test('review CLI persists plan mode with high effort and displays it in summary', () => {
   const { repo } = sandbox();
   const cli = resolve(TEST_DIR, '..', 'delegate.mjs');
   const stdout = execFileSync(process.execPath, [cli, 'review', repo, 'main', '--plan'], { encoding: 'utf8' });
@@ -1240,10 +1240,10 @@ test('review CLI persists plan mode with medium effort and displays it in summar
   const runDir = join(process.env.AGENT_RUNS_DIR, id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
   assert.equal(meta.mode, 'plan');
-  assert.equal(meta.effort, 'medium');
+  assert.equal(meta.effort, 'high');
   const summary = execFileSync(process.execPath, [cli, 'summary', id], { encoding: 'utf8' });
   const header = summary.split(/\r?\n/)[0];
-  assert.match(header, /review gpt-6\.2-sol\/medium plan(?: |$)/);
+  assert.match(header, /review gpt-6\.2-sol\/high plan(?: |$)/);
   assert.ok(header.length <= 200);
 });
 
@@ -1290,7 +1290,7 @@ test('reviewTask round 2 inherits plan mode and retains incremental scope', asyn
     const second = await reviewTask({ worktree: repo, previous: first.id, ...options });
     assert.equal(second.round, 2);
     assert.equal(second.mode, 'plan');
-    assert.equal(second.effort, 'medium');
+    assert.equal(second.effort, 'high');
     const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, second.id, 'received-prompt.txt'), 'utf8');
     assert.match(prompt, /Revisão geral do planejamento/);
     assert.match(prompt, /Rodada 2 \(incremental\)/);
@@ -1414,7 +1414,7 @@ test('reviewTask round 2 inherits the risk of round 1 when risk is not passed', 
   delete process.env.FAKE_CODEX_VERDICT;
   const second = await reviewTask({ worktree, previous: first.id });
   assert.equal(second.risk, 'alto');
-  assert.equal(second.effort, 'medium');
+  assert.equal(second.effort, 'high');
 });
 
 test('reviewTask round 2 is refused unless round 1 ended CHANGES_REQUIRED', async () => {
@@ -1477,7 +1477,7 @@ test('roles.json describes the whole team in the three function kinds', () => {
   assert.equal(routingRoles['final-review'].effort, 'medium');
   assert.equal(routingRoles.pentest.claudeOnly, 'rede');
   assert.equal(routingRoles.mechanical.fallback[0].agent, 'mechanical');
-  assert.equal(entries.length, 33);
+  assert.equal(entries.length, 34);
 });
 
 test('proportion counts every Codex role with a Claude fallback, read from roles.json', () => {
