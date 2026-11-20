@@ -631,6 +631,7 @@ const commands = {
     const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
     return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: previous ?? null });
   },
+  queue: async (args) => (await import('./queue.mjs')).main(args, { integrate, runsDir }),
   integrate: async (args) => {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cmd: { type: 'string' } } });
     const [worktree, base = 'origin/main'] = positionals;
