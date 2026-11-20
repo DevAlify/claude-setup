@@ -28,6 +28,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
 3. Para cada mudança, escrever uma tarefa `### Task N: <título>` (numeração corrida no plano todo; é o título que o script do `subagent-driven-development` lê) com os campos do cartão do `card-template.md`: Função, Objetivo, Arquivos permitidos, Risco, Requer quando houver, Verificação e Critérios de aceite. Tarefas pequenas da mesma natureza viram cartões separados no mesmo PR, nunca um cartão só.
 4. Preencher "Arquivos permitidos" com caminhos ou globs reais, conferidos com Glob no repositório. Arquivo novo leva o caminho exato.
 5. Preencher "Verificação" com o comando exato do repositório (os scripts de `package.json`), filtrado para o trecho tocado quando o script permitir.
+5a. Ordenar tarefas e ondas pelo impacto em horas devolvidas ao Alify; dependências vêm antes do impacto. Em empate, priorizar a tarefa que destrava outras, sem dar esforço extra a tarefa fácil e pequena. Registrar em uma linha do plano o motivo da ordem, conforme `memory/feedback-prioridade-impacto.md`.
 6. Marcar a gravidade de cada tarefa (spec `docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`, §4).
    - A gravidade é o pior efeito plausível de um erro, quem ele alcança e se a recuperação está comprovada. Tamanho não é gravidade: tarefa grande pede divisão.
    - **Simples:** o erro é barato, percebido logo e desfeito sem perda. A tarefa responde por escrito: quem é afetado, como percebemos o erro e como desfazemos. Sem essas respostas, é média.
