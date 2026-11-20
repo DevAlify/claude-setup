@@ -208,6 +208,47 @@ test("rule 3 owner from -R and selectors passed to prInfo", () => {
   assert.equal(kind('bash -c "gh pr merge 7 --squash"'), "deny");
 });
 
+const POLICY_MAIN = "b".repeat(40);
+const policyMerge = (pr, deps = {}) => run("gh pr merge 5 -R DevAlify/repo --merge", {
+  prInfo: () => info({ mainSha: POLICY_MAIN, requiredGates: [], ...pr }),
+  ...deps,
+});
+const mediumPolicyComments = [
+  { body: `cross-review: APPROVE cross-reviewer ${SHA}`, author: "reviewer" },
+  { body: `integrate: PASS head=${SHA} base=${POLICY_MAIN}`, author: "reviewer" },
+];
+
+test("merge policy guard: default aviso preserves approval and reports the missing final-review", () => {
+  const result = policyMerge({
+    level: "media",
+    reviewDecision: "APPROVED",
+    comments: mediumPolicyComments,
+  });
+  assert.notEqual(result?.decision, "deny");
+  assert.notEqual(result?.decision, "ask");
+  const messages = Object.values(result ?? {}).filter((value) => typeof value === "string");
+  assert.match(messages.join("\n"), /final-review|revis[aã]o final|final review/i);
+});
+
+test("merge policy guard: valer denies native APPROVED alone", () => {
+  const result = policyMerge({ level: "simples", reviewDecision: "APPROVED" }, {
+    policyMode: (owner, repo) => owner.toLowerCase() === "devalify" && repo === "repo"
+      ? "valer"
+      : "aviso",
+  });
+  assert.equal(result?.decision, "deny");
+});
+
+test("merge policy guard: valer denies a medium PR without tech-lead or Argos final-review", () => {
+  const result = policyMerge({
+    level: "media",
+    reviewDecision: "APPROVED",
+    comments: mediumPolicyComments,
+  }, { policyMode: () => "valer" });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /final-review|revis[aã]o final|final review/i);
+});
+
 // review fixes
 const TOK = "GH_TOKEN=$(gh auth token --user DevAlify)";
 test("command substitution in env prefix does not hide the command", () => {
