@@ -125,7 +125,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Comando destrutivo | Hook | Sempre |
 | Commit atômico | Hook e ponte | Sempre |
 | Verificação por commit | Ponte | Em toda execução do Codex |
-| Revisão cruzada | `cross-reviewer` do outro fornecedor | Em toda entrega, duas rodadas no máximo |
+| Revisão cruzada | `cross-reviewer` do outro fornecedor | Em toda entrega, com teto pelo nível de gravidade (V3) e sem ciclo reaberto |
 | Aceite na aplicação rodando | `acceptance-tester` | Em tarefa com tela ou fluxo de usuário |
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
@@ -333,12 +333,13 @@ node ~/.claude/skills/delegate/sync-codex.mjs   # se o pull mudou agente, skill,
 node ~/.claude/skills/delegate/delegate.mjs usage --claude
 ```
 
-Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo e por tipo (`main:` é a sessão de orquestração, `sub:` são subagentes). A skill `start` roda esse comando no início de cada onda.
+Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo e por tipo (`main:` é a sessão de orquestração, `sub:` são subagentes). A skill `start` roda esse comando no início de cada sessão.
 
 ## Evolução do setup
 
 | Data | Mudança | Documento |
 |---|---|---|
+| 19/11/2026 | V3, fase 1: gravidade (simples, média, alta) define a força da revisão; uma lente por revisor; tarefa vira um PR; sem ciclo reaberto; fila de merge nas fases 2 e 3 | [spec](docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md) |
 | 18/11/2026 | Codex nos modelos `gpt-6.2-sol` e `gpt-6.2-astra` (testados no Codex CLI 0.169.0; a 0.159.3 não os aceitava) | PR 52 |
 | 17/11/2026 | V2.2: uso por papel, travas da `main` e do RTK, RTK e agent-browser, dieta de plugins e conectores, skills de Postgres e de segurança | [relatório](docs/superpowers/research/2026-11-17-setup-v2-2/relatorio.md) |
 | 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |

@@ -7,25 +7,26 @@
 Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no tempo certo, sem retrabalho e sem quebrar nada, fiel ou melhor do que o que foi aprovado.
 
 ## Processo
-- **Fluxo:** funcionalidade nova ou mudança em vários arquivos: brief do `requirements-analyst` (critério de aceite com número ou verificação) → brainstorming → spec aprovada pelo Alify → writing-plans → execução pela skill `delegate` → verification-before-completion. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto.
+- **Fluxo:** funcionalidade nova ou mudança em vários arquivos: brief do `requirements-analyst` (critério de aceite com número ou verificação) → brainstorming → spec aprovada pelo Alify → writing-plans → execução pela skill `delegate` → verification-before-completion. Ajuste pequeno e óbvio (uma linha, um texto, uma config) vai direto, com nível de gravidade como qualquer tarefa.
 - **Bug:** o `debugger` reproduz e prova a causa raiz antes do cartão de correção. Quem diagnostica não corrige.
 - **Planejamento com prova** (skill `plan-with-proof`): obrigatório em escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter. Ordem: pesquisadores só dos eixos da demanda (`stack-researcher`, `infra-researcher`; `risk-researcher` sempre que houver dado pessoal ou fornecedor novo) → ADR do `architect` em `docs/decisoes/` → `verifier` independente, que tenta refutar → pre-mortem. A carga vira número e é conferida contra o limite publicado; afirmação sem fonte vai para "Não sei". Spec com veredito `REFUTADO` não avança.
+- **Reorganização:** uma regra que gera decisão incompatível, retrabalho recorrente ou merge indevido abre análise, e o caso vira teste. Se a correção muda o processo compartilhado, versão nova planejada; se é local, corrige-se no lugar.
 - **Escopo: ponytail.** Se o conflito é sobre *quanto* construir, vale o ponytail; sobre *como* seguir, vale o superpowers, menos onde a casa cobre a etapa (seção abaixo).
 - **Testes:** TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug; no resto, um teste por lógica não trivial. Os testes da tarefa a cada cartão; a suíte completa uma vez por branch, antes do PR.
 
 ## Superpowers dentro da casa
 Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
-- **Revisão:** por tarefa, a cruzada do outro fornecedor; no fim, a revisão final da casa. Nunca os revisores do subagent-driven-development junto. Duas rodadas, não cinco.
-- **Plano:** o builder check do brainstorming e o pre-flight scan não rodam. Antes da aprovação da spec, o brief do `requirements-analyst` (e o `verifier`, no Fluxo 1) levanta as perguntas; depois, a revisão geral do Codex (`review --plan`) confere o pacote e os conflitos entre tarefas.
+- **Revisão:** por tarefa, a cruzada do outro fornecedor; no fim, a revisão final da casa. Nunca os revisores do subagent-driven-development junto. O teto de rodadas vem do nível, e nunca são cinco.
+- **Plano:** o builder check do brainstorming e o pre-flight scan não rodam. Antes da aprovação da spec, o brief do `requirements-analyst` (e o `verifier`, no Fluxo 1) levanta as perguntas; depois, a revisão geral do Codex (`review --plan`) confere o pacote e os conflitos entre tarefas. Única revisão de desenho; por exceção, o Astra, com o ok do Alify.
 - **Integração:** PR, revisão final e merge pela skill `delegate`, sem o menu do finishing-a-development-branch e sem merge local na `main`.
 - **Cartão:** uma mudança lógica, um commit; tarefas pequenas não se juntam num despacho. Modelo vem do agente ou do `roles.json`, nunca escolhido na hora.
-- **Paralelismo:** uma worktree e uma branch por tarefa; até duas implementações simultâneas de cada lado. Revisões e gates podem rodar juntos.
+- **Paralelismo:** uma tarefa é um PR (cartões encadeados na mesma branch); até 5 tarefas em andamento e duas implementações simultâneas de cada lado. Revisões e gates podem rodar juntos.
 - **Progresso** no `## Status` do plano e no Linear, não em registro do superpowers. BLOCKED que muda a spec vai ao Alify; dentro da spec, o orquestrador decide e registra no `## Status`.
 
 ## Sessões
 - O contexto mora em arquivos (spec, plano com `## Status`, Linear, memória), nunca no chat. Chat novo para cada etapa; nunca `--resume`.
 - **Sessão de decisão** (brainstorm, spec, plano, BLOCKED que muda spec): Opus medium. Termina com spec e plano em disco e `## Status` preenchido (feito, em andamento, travado, próximo passo). Os documentos (brief, relatórios, ADR, spec, plano) vão juntos num PR só, sem revisão um a um: a revisão geral do Codex (`delegate.mjs review <worktree> origin/main --plan`) vale como cruzada e final desse PR, com no máximo duas rodadas (a 2ª com `--previous <id>`); nos repositórios do revisor automático do contexto local, a revisão dele é essa.
-- **Sessão de execução** (cartões, despachos, PR, Linear): chat novo em Sonnet, com a skill `start` e "executa o plano <arquivo>". Fluxo contínuo, sem esperar uma onda inteira: até 5 tarefas em andamento, revisão e merge pendentes antes de um despacho novo; ao fim, `## Status` e Linear em dia.
+- **Sessão de execução** (cartões, despachos, PR, Linear): chat novo em Sonnet, com a skill `start` e "executa o plano <arquivo>". Fluxo contínuo, sem esperar uma onda inteira (WIP na skill `delegate`); ao fim, `## Status` e Linear em dia.
 - O orquestrador não lê código, diff nem log: `Explore`/`haiku` e `graphify` devolvem a conclusão, o Codex via `delegate.mjs summary <id>`, e revisão entra como veredito e achados Critical/Important.
 
 ## Time de agentes
@@ -37,8 +38,9 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 ## Claude e Codex implementam
 - Plano aprovado é executado pela skill `delegate`, que divide o trabalho entre os dois fornecedores (roteamento, teto, reserva de revisão, worktree por tarefa, cruzada, `integrate`, gates, PR, revisão final, merge, `release-verifier` e Linear). `roles.json` é a fonte única de função, modelo, esforço, teto e proporção.
 - Revisão cruzada sempre do outro fornecedor, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2) e nunca um ciclo reaberto. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela, e o `tech-lead` decide. O que continuar demonstrado vira `BLOCKED` e trava o merge.
-- **`Risco: alto`** no cartão em dinheiro, segurança, auth e migração: teste de aceitação do `test-engineer` antes da implementação, revisão mais forte e `security-reviewer`.
-- Revisão final pelo `tech-lead` (ou pelo revisor automático do contexto local), registrada no PR como `final-review: APPROVE <revisor> <sha>`. Sem ela, não há merge. PR só de texto pequeno (até 20 linhas alteradas, só arquivos `.md`, nenhum código e nenhuma regra de revisão ou merge): o `APPROVE` do Codex na cruzada vale como revisão final, como no PR de planejamento, nas condições da skill `delegate`.
+- **Gravidade (V3, em fases):** toda tarefa é simples, média ou alta, pelo pior efeito, alcance e recuperação; tamanho pede divisão. A força da revisão cresce com o nível, e cada revisor tem uma lente (transição na skill `delegate`).
+  - **Alta** (dinheiro, segurança, auth, dado pessoal, migração, infra de produção, regra de revisão ou merge): teste de aceitação antes, cruzada mais forte, segurança e `tech-lead`.
+- O `tech-lead` (ou o revisor automático do contexto local) decide o merge da média e da alta, registrado como `final-review: APPROVE <revisor> <sha>`. Na Fase 1, ele revisa todo merge; o simples só fica com a cruzada na Fase 3. Sem aprovação registrada, não há merge. Exceção: PR só de texto pequeno, sem código nem regra de revisão ou merge, usa o `APPROVE` do Codex na cruzada como final (condições na skill `delegate`).
 - No Windows, o Codex edita texto com acento por apply_patch, nunca por script inline no PowerShell 5.1 (corrompe acentos).
 - Depois de cada pull que mude agentes, skills, regras ou o índice da memória: `node ~/.claude/skills/delegate/sync-codex.mjs`.
 
