@@ -208,7 +208,202 @@ test("rule 3 owner from -R and selectors passed to prInfo", () => {
   assert.equal(kind('bash -c "gh pr merge 7 --squash"'), "deny");
 });
 
+const POLICY_MAIN = "b".repeat(40);
+const policyMerge = (pr, deps = {}) => run("gh pr merge 5 -R DevAlify/repo --merge", {
+  prInfo: () => info({ mainSha: POLICY_MAIN, requiredGates: [], ...pr }),
+  ...deps,
+});
+const mediumPolicyComments = [
+  { body: `cross-review: APPROVE cross-reviewer ${SHA}`, author: "reviewer" },
+  { body: `integrate: PASS head=${SHA} base=${POLICY_MAIN}`, author: "reviewer" },
+];
+
+test("merge policy guard: default aviso preserves approval and reports the missing final-review", () => {
+  const result = policyMerge({
+    level: "media",
+    reviewDecision: "APPROVED",
+    comments: mediumPolicyComments,
+  });
+  assert.notEqual(result?.decision, "deny");
+  assert.notEqual(result?.decision, "ask");
+  const messages = Object.values(result ?? {}).filter((value) => typeof value === "string");
+  assert.match(messages.join("\n"), /final-review|revis[aã]o final|final review/i);
+});
+
+test("merge policy guard: valer denies native APPROVED alone", () => {
+  const result = policyMerge({ level: "simples", reviewDecision: "APPROVED" }, {
+    policyMode: (owner, repo) => owner.toLowerCase() === "devalify" && repo === "repo"
+      ? "valer"
+      : "aviso",
+  });
+  assert.equal(result?.decision, "deny");
+});
+
+test("merge policy guard: valer denies a medium PR without tech-lead or Argos final-review", () => {
+  const result = policyMerge({
+    level: "media",
+    reviewDecision: "APPROVED",
+    comments: mediumPolicyComments,
+  }, { policyMode: () => "valer" });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /final-review|revis[aã]o final|final review/i);
+});
+
 // review fixes
+const POLICY_URL = "https://github.com/syphraax/real-repo/pull/5";
+const MATCHED_MERGE = `gh pr merge 5 --merge --match-head-commit ${SHA}`;
+const declaredPr = (changes = {}) => ({
+  url: POLICY_URL,
+  body: "Gravidade: média\nGates: aceite",
+  comments: [
+    { body: `cross-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
+    { body: `integrate: PASS head=${SHA} base=${POLICY_MAIN}`, author: "DevAlify" },
+    { body: `gate: aceite PASS ${SHA}`, author: "DevAlify" },
+    { body: `final-review: APPROVE argos ${SHA}`, author: "house-argos" },
+  ],
+  ...changes,
+});
+const declaredMerge = (command = MATCHED_MERGE, changes, deps = {}) => run(command, {
+  config: { ...config, argosAuthor: "house-argos" },
+  prInfo: () => info(declaredPr(changes)),
+  policyMode: () => "valer",
+  mainSha: () => POLICY_MAIN,
+  ...deps,
+});
+
+test("merge integration: PR URL supplies the repo for mode and main, and configured authors authorize", () => {
+  const lookups = [];
+  const pr = declaredPr();
+  for (const comment of pr.comments.slice(0, 3)) comment.author = "repo-owner";
+  assert.equal(declaredMerge(MATCHED_MERGE, pr, {
+    config: { ...config, accounts: { ...config.accounts, syphraax: "repo-owner" }, argosAuthor: "house-argos" },
+    policyMode: (owner, repo) => (lookups.push([owner, repo]), "valer"),
+    mainSha: (owner, repo) => (lookups.push([owner, repo]), POLICY_MAIN),
+    remoteRepo: () => "checkout-repo",
+  }), null);
+  assert.deepEqual(lookups, [["syphraax", "real-repo"], ["syphraax", "real-repo"]]);
+});
+
+test("merge integration: valer accepts the default Argos author and the equals form of the head flag", () => {
+  const pr = declaredPr();
+  pr.comments[3].author = "argos-bot";
+  assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit="), pr, { config }), null);
+});
+
+test("merge integration: valer compares the owner and Argos logins case-insensitively", () => {
+  const comments = declaredPr().comments.map((comment) => ({ ...comment, author: comment.author.toUpperCase() }));
+  assert.equal(declaredMerge(MATCHED_MERGE, { comments }), null);
+});
+
+test("merge integration: valer rejects approvals and gates from an unrelated account", () => {
+  const comments = declaredPr().comments.map((comment) => ({ ...comment, author: "unrelated" }));
+  const result = declaredMerge(MATCHED_MERGE, { comments });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /cross-review.*integrate.*final-review.*gate aceite/);
+});
+
+test("merge integration: main lookup failure denies in valer", () => {
+  const result = declaredMerge(MATCHED_MERGE, {}, { mainSha: () => { throw new Error("base lookup failed"); } });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /base lookup failed/);
+});
+
+test("merge integration: alta with a reason still needs a security gate", () => {
+  const result = declaredMerge(MATCHED_MERGE, { body: "Gravidade: alta (decide quem libera)\nGates: aceite" });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /gate seguranca/);
+});
+
+test("merge integration: valer requires an exact match-head-commit", () => {
+  for (const command of ["gh pr merge 5 --merge", MATCHED_MERGE.replace(SHA, SHA.slice(0, 7)), `${MATCHED_MERGE} --match-head-commit=${POLICY_MAIN}`]) {
+    const result = declaredMerge(command);
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /--match-head-commit/);
+  }
+});
+
+test("merge integration: invalid PR URL denies in valer and preserves approval in aviso", () => {
+  const pr = { url: "https://notgithub.com/syphraax/real-repo/pull/5", reviewDecision: "APPROVED" };
+  const result = declaredMerge(MATCHED_MERGE, pr);
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /URL/);
+  assert.equal(declaredMerge("gh pr merge 5 --merge", pr, { policyMode: () => "aviso" })?.decision, undefined);
+});
+
+const REAL_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer" } } });
+async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE, checkout = "syphraax", prChanges } = {}) {
+  const { realDeps } = await import("../guard.mjs");
+  const calls = [];
+  const gitTimeouts = [];
+  let now = 0;
+  const pr = declaredPr({ reviewDecision: "APPROVED", ...prChanges });
+  const deps = realDeps("/x", { ...config, argosAuthor: "house-argos" }, {
+    now: () => now,
+    read: (path) => {
+      assert.equal(path.pathname.endsWith("/skills/delegate/gravity-map.json"), true);
+      if (map === null) throw Object.assign(new Error("missing map"), { code: "ENOENT" });
+      return map;
+    },
+    exec: (bin, args, opts) => {
+      if (bin === "git") {
+        assert.deepEqual(args, ["remote", "get-url", "origin"]);
+        gitTimeouts.push(opts.timeout);
+        return `https://github.com/${checkout}/checkout-repo.git`;
+      }
+      now += elapsed[calls.length] ?? 0;
+      calls.push({ args, timeout: opts.timeout, token: args[0] === "auth" ? undefined : opts.env.GH_TOKEN });
+      if (args[0] === "auth") return "fixture-token\n";
+      if (args[0] === "api") return `${POLICY_MAIN}\n`;
+      return JSON.stringify(info({ ...pr, comments: pr.comments.map(({ body, author }) => ({ body, author: { login: author } })) }));
+    },
+  });
+  return { result: decide({ tool: "Bash", command, cwd: "/x" }, deps), calls, gitTimeouts };
+}
+
+test("merge integration: gh requests url and reuses the owner token with six-second call limits", async () => {
+  const { result, calls } = await realMerge();
+  assert.equal(result, null);
+  assert.deepEqual(calls.map(({ timeout }) => timeout), [6000, 6000, 6000]);
+  assert.deepEqual(calls[0].args, ["auth", "token", "--user", "DevAlify"]);
+  assert.ok(calls[1].args.at(-1).split(",").includes("url"));
+  assert.equal(calls[2].args.at(-1), "repos/syphraax/real-repo/git/ref/heads/main");
+  assert.deepEqual(calls.slice(1).map(({ token }) => token), ["fixture-token", "fixture-token"]);
+});
+
+test("merge integration: token lookups are cached separately by owner over the decision", async () => {
+  const { result, calls } = await realMerge({ checkout: "DevAlify", command: `${MATCHED_MERGE}; ${MATCHED_MERGE}` });
+  assert.equal(result, null);
+  assert.deepEqual(calls.map(({ args }) => args[0]), ["auth", "pr", "auth", "api", "pr", "api"]);
+});
+
+test("merge integration: the last call is capped by the deadline and a late response denies even in aviso", async () => {
+  const { result, calls } = await realMerge({ map: null, elapsed: [5000, 5500, 4501] });
+  assert.deepEqual(calls.map(({ timeout }) => timeout), [6000, 6000, 4500]);
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /15 s/);
+});
+
+test("merge integration: git remote lookups share the deadline with gh", async () => {
+  const { result, gitTimeouts } = await realMerge({
+    map: null, elapsed: [5000, 5500], prChanges: { url: undefined },
+  });
+  assert.equal(result?.decision, undefined);
+  assert.deepEqual(gitTimeouts, [8000, 4500]);
+});
+
+test("merge integration: missing map warns and malformed maps deny with a map-specific reason", async () => {
+  const { result } = await realMerge({ map: null, command: "gh pr merge 5 --merge" });
+  assert.equal(result?.decision, undefined);
+  assert.match(result.warning, /gravity-map\.json.*ausente.*aviso/);
+  for (const map of ["{", "[]", '{"repos":{"syphraax/real-repo":{"mode":"invalid"}}}']) {
+    const malformed = await realMerge({ map });
+    assert.equal(malformed.result?.decision, "deny");
+    assert.match(malformed.result.reason, /gravity-map\.json.*inválido/);
+    assert.doesNotMatch(malformed.result.reason, /gh auth status/);
+    assert.equal(malformed.calls.length, 2);
+  }
+});
+
 const TOK = "GH_TOKEN=$(gh auth token --user DevAlify)";
 test("command substitution in env prefix does not hide the command", () => {
   assert.equal(kind(`${TOK} gh pr merge 41 --merge`, { prInfo: () => info() }), "deny");

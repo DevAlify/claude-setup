@@ -1,0 +1,111 @@
+const AUTHORIZING = new Set(["APPROVE", "APPROVE_WITH_NOTES", "PASS"]);
+const GATE_NAMES = new Set(["aceite", "ux", "dependencias", "seguranca"]);
+const EMPTY_GATES = new Set(["", "-", "nenhum", "none"]);
+const LEVELS = new Map([["simples", "simples"], ["media", "media"], ["alta", "alta"], ["alto", "alta"]]);
+const FINAL_REVIEW = /^final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})$/;
+
+function normalizeLevel(level) {
+  const value = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart();
+  const firstTerm = value.replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0];
+  return LEVELS.get(firstTerm.replace(/\p{P}+$/u, "")) ?? "alta";
+}
+
+function* policyLines(rawLines) {
+  let fence;
+  for (const rawLine of rawLines) {
+    if (/^(?: {4}| {0,3}\t|\s*>)/.test(rawLine)) continue;
+    const line = rawLine.trim();
+    const marker = /^(?:`{3,}|~{3,})/.exec(line)?.[0];
+    if (fence) {
+      if (marker && marker.startsWith(fence) && marker === line) fence = undefined;
+    } else if (marker) {
+      fence = marker;
+    } else {
+      yield line;
+    }
+  }
+}
+
+export function evaluateMerge({
+  level, headSha, mainSha, comments = [], labels = [], reviewDecision,
+  requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
+}) {
+  const reasons = [];
+  const head = headSha.toLowerCase();
+  const matchesHead = (sha) => head.startsWith(sha.toLowerCase());
+  const enforcing = mode === "valer";
+  const entries = comments.map((comment) => {
+    const { body, author } = typeof comment === "string" ? { body: comment } : comment;
+    const text = enforcing ? String(body).replace(/<!--[\s\S]*?-->/g, "") : String(body);
+    const rawLines = text.split(/\r\n?|\n/);
+    const firstLine = rawLines.find((line) => line.trimStart())?.trimStart() ?? "";
+    return { author: author?.toLowerCase(), firstLine, lines: Array.from(policyLines(rawLines)) };
+  });
+  const authors = allowedAuthors === undefined ? null : new Set(Array.from(allowedAuthors, (login) => login.toLowerCase()));
+  const isAllowedAuthor = (author) => !authors || authors.has(author);
+  const argosLogin = argosAuthor?.toLowerCase();
+
+  if (labels.includes("no-automerge")) {
+    reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
+  }
+
+  const hasFinalReview = (legacy) => entries.some(({ lines, author }) => lines.some((line) => {
+    const approval = FINAL_REVIEW.exec(line);
+    if (!approval || !matchesHead(approval[2])) return false;
+    const reviewer = approval[1];
+    return legacy || (reviewer === "tech-lead" && isAllowedAuthor(author)) ||
+      (reviewer === "argos" && argosLogin && author === argosLogin);
+  }));
+
+  if (!enforcing) {
+    if (!reasons.length && reviewDecision !== "APPROVED" && !hasFinalReview(true)) {
+      reasons.push(`sem revisão final válida para o commit ${head.slice(0, 7)}. Peça o parecer do revisor e registre um comentário no PR com uma linha: final-review: APPROVE <revisor> <sha> (sha = início do HEAD atual do PR, 7 a 40 hex). Push novo invalida a aprovação.`);
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  const crossReviews = new Map();
+  const gates = new Map();
+  const rechecks = new Map();
+  const effectiveLevel = normalizeLevel(level);
+  let blocked = false;
+  let integrated = false;
+
+  for (const { firstLine, lines, author } of entries) {
+    if (firstLine.startsWith("BLOCKED")) blocked = true;
+    else if (authors?.has(author) && /^UNBLOCKED[ \t]+[0-9a-fA-F]{7,40}[ \t]+\S/.test(firstLine)) blocked = false;
+    if (!isAllowedAuthor(author)) continue;
+
+    for (const line of lines) {
+      const cross = /^cross-review:\s+([A-Z_]+)\s+(\S+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
+      if (cross && matchesHead(cross[3])) crossReviews.set(cross[2], cross[1]);
+      const gate = /^gate:\s+(\S+)\s+([A-Z_]+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
+      if (gate && GATE_NAMES.has(gate[1]) && matchesHead(gate[3])) gates.set(gate[1], gate[2]);
+      const recheck = /^recheck:\s+(\S+)\s+(APPROVE|CHANGES_REQUIRED)\s+([0-9a-fA-F]{7,40})$/.exec(line);
+      if (recheck && matchesHead(recheck[3])) rechecks.set(recheck[1], recheck[2]);
+      const integrate = /^integrate:\s+PASS\s+head=([0-9a-fA-F]{40})\s+base=([0-9a-fA-F]{40})$/.exec(line);
+      if (integrate && integrate[1].toLowerCase() === head && integrate[2].toLowerCase() === mainSha?.toLowerCase()) {
+        integrated = true;
+      }
+    }
+  }
+
+  if (blocked) reasons.push("há um BLOCKED sem UNBLOCKED posterior com SHA e motivo.");
+  for (const [lens, verdict] of rechecks) {
+    if (verdict === "CHANGES_REQUIRED") reasons.push(`recheck de ${lens} pede alterações no HEAD atual.`);
+  }
+  const crossApproved = Array.from(crossReviews.values()).includes("APPROVE");
+  const correctionApproved = ["cross-reviewer", "tech-lead"].some((lens) => rechecks.get(lens) === "APPROVE");
+  if (!crossApproved && !correctionApproved) reasons.push("falta cross-review APPROVE no HEAD atual.");
+  if (!integrated) reasons.push("falta integrate PASS para o HEAD e a main atuais.");
+  if (effectiveLevel !== "simples" && !hasFinalReview(false)) reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
+
+  const triggeredGates = new Set([...requiredGates.map((name) => String(name).trim()), ...gates.keys()]);
+  if (effectiveLevel === "alta") triggeredGates.add("seguranca");
+  for (const name of triggeredGates) {
+    if (EMPTY_GATES.has(name.toLowerCase())) continue;
+    if (!GATE_NAMES.has(name)) reasons.push(`gate desconhecido: ${name}.`);
+    else if (!AUTHORIZING.has(gates.get(name))) reasons.push(`gate ${name} sem resultado que autorize no HEAD atual.`);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
