@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluateMerge } from "../skills/delegate/merge-policy.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
 
@@ -166,9 +167,12 @@ function gitDir(tokens, cwd, home) {
 
 const cluster = (t, ch) => /^-[a-zA-Z]+$/.test(t) && ch.test(t);
 
+function parseRepository(url) {
+  return /[:/]([^:/\s]+)\/([^/\s]+?)(?:\.git)?\/?\s*$/.exec(String(url ?? "").trim());
+}
+
 export function parseOwner(url) {
-  const m = /[:/]([^:/\s]+)\/[^/\s]+?(?:\.git)?\/?\s*$/.exec(String(url ?? "").trim());
-  return m ? m[1] : null;
+  return parseRepository(url)?.[1] ?? null;
 }
 
 // ---------- rule 1: destructive ----------
@@ -323,7 +327,6 @@ function pushToMain(rest, dir, deps) {
 // ---------- rule 3: merge gate ----------
 
 const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"]);
-const FORMAT = "final-review: APPROVE <revisor> <sha>";
 
 function mergeRule(tokens, ctx) {
   const pos = [];
@@ -340,31 +343,51 @@ function mergeRule(tokens, ctx) {
   }
   if (pos[0] !== "pr" || pos[1] !== "merge") return null;
   // repo from -R/--repo (optionally with host) or from a PR URL selector
-  const url = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
+  const url = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
   const parts = (repo ?? "").split("/");
-  if (parts.length === 3) parts.shift();
-  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[1] : ctx.owner();
+  const host = parts.length === 3 ? parts.shift() : url?.[1];
+  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[2] : ctx.owner();
   if (!ctx.listed(owner)) return null;
   if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
     return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge.");
   if (flags.some((f) => f === "--rebase" || cluster(f, /r/)))
     return rule("deny", "rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
   const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
-  let pr;
   try {
-    pr = ctx.deps.prInfo(args, owner);
+    const pr = ctx.deps.prInfo(args, owner);
     if (!pr || typeof pr.headRefOid !== "string") throw new Error("resposta inválida do gh");
+    const name = (parts.length === 2 ? parts[1] : url?.[3]) ?? ctx.deps.remoteRepo?.(ctx.cwd);
+    const mode = ctx.deps.policyMode?.(owner, name) ?? "aviso";
+    const input = {
+      headSha: pr.headRefOid,
+      labels: pr.labels ?? [],
+      comments: pr.comments ?? [],
+      reviewDecision: pr.reviewDecision,
+    };
+    const legacy = mode !== "valer" ? evaluateMerge({ ...input, mode }) : null;
+    const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
+    if (legacy && pr.body === undefined && pr.mainSha === undefined) return legacyDenial;
+    if (input.labels.includes("no-automerge") && legacyDenial) return legacyDenial;
+
+    const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim();
+    const level = (declaredLevel ?? pr.level)?.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
+    const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
+    let mainSha = pr.mainSha;
+    try {
+      mainSha ??= ctx.deps.mainSha?.(owner, name, host);
+    } catch (error) {
+      if (!legacy) throw error;
+      // In aviso, a missing base shows up in the integrate warning.
+    }
+    const result = evaluateMerge({ ...input, level, requiredGates, mainSha, mode: "valer" });
+    if (result.ok) return legacyDenial;
+    const reasons = result.reasons.join(" ");
+    if (!legacy) return rule("deny", reasons);
+    return { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons}` };
   } catch (e) {
     return rule("deny", `não consegui conferir a revisão (${String(e?.message ?? e).split("\n")[0]}). Rode gh auth status e tente de novo; sem conferência não há merge.`);
   }
-  if ((pr.labels ?? []).includes("no-automerge"))
-    return rule("deny", "o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
-  if (pr.reviewDecision === "APPROVED") return null;
-  const oid = pr.headRefOid.toLowerCase();
-  const re = /^\s*final-review:\s*APPROVE\s+\S+\s+([0-9a-fA-F]{7,40})\s*$/gm;
-  for (const body of pr.comments ?? [])
-    for (const m of String(body).matchAll(re)) if (oid.startsWith(m[1].toLowerCase())) return null;
-  return rule("deny", `sem revisão final válida para o commit ${oid.slice(0, 7)}. Peça o parecer do revisor e registre um comentário no PR com uma linha: ${FORMAT} (sha = início do HEAD atual do PR, 7 a 40 hex). Push novo invalida a aprovação.`);
 }
 
 // ---------- engine ----------
@@ -458,23 +481,33 @@ export function decide({ tool, command, cwd }, deps) {
   };
   const out = [];
   scan(command, ctx, 0, out);
-  return out.find((r) => r.decision === "deny") ?? out.find((r) => r.decision === "ask") ?? null;
+  const decision = out.find((r) => r.decision === "deny") ?? out.find((r) => r.decision === "ask") ?? null;
+  const warnings = out.flatMap((r) => r.warning ? [r.warning] : []);
+  return warnings.length ? { ...decision, warning: warnings.join("\n") } : decision;
 }
 
 // ---------- real dependencies and entry point ----------
 
 function realDeps(cwd, config) {
   const opts = (extra) => ({ encoding: "utf8", timeout: 8000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
+  const origin = (dir) => execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined }));
+  const gh = (args, owner) => {
+    const acct = Object.entries(config.accounts ?? {}).find(([k]) => k.toLowerCase() === String(owner).toLowerCase())?.[1];
+    const env = { ...process.env };
+    if (acct) env.GH_TOKEN = execFileSync("gh", ["auth", "token", "--user", acct], opts()).trim();
+    return execFileSync("gh", args, opts({ env }));
+  };
   return {
     config,
     env: process.env,
     remoteOwner: (dir) => {
       try {
-        return parseOwner(execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined })));
+        return parseOwner(origin(dir));
       } catch {
         return null;
       }
     },
+    remoteRepo: (dir) => parseRepository(origin(dir))?.[2],
     branch: (dir) => {
       try {
         return execFileSync("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
@@ -490,17 +523,28 @@ function realDeps(cwd, config) {
         return false;
       }
     },
+    policyMode: (owner, repo) => {
+      try {
+        const map = JSON.parse(readFileSync(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8"));
+        const key = `${owner}/${repo}`.toLowerCase();
+        return Object.entries(map.repos ?? {}).find(([name]) => name.toLowerCase() === key)?.[1]?.mode ?? "aviso";
+      } catch (error) {
+        if (error.code === "ENOENT") return "aviso";
+        throw error;
+      }
+    },
+    mainSha: (owner, repo, host) => {
+      const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;
+      return gh(["api", ...(host ? ["--hostname", host] : []), "--jq", ".object.sha", "--", path], owner).trim();
+    },
     prInfo: (args, owner) => {
-      const acct = Object.entries(config.accounts ?? {}).find(([k]) => k.toLowerCase() === String(owner).toLowerCase())?.[1];
-      const env = { ...process.env };
-      if (acct) env.GH_TOKEN = execFileSync("gh", ["auth", "token", "--user", acct], opts()).trim();
-      const raw = execFileSync("gh", ["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments"], opts({ env }));
-      const j = JSON.parse(raw);
+      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body"], owner));
       return {
         headRefOid: j.headRefOid,
         reviewDecision: j.reviewDecision,
+        body: j.body,
         labels: (j.labels ?? []).map((l) => l.name),
-        comments: (j.comments ?? []).map((c) => c.body),
+        comments: (j.comments ?? []).map((c) => ({ body: c.body, author: c.author?.login })),
       };
     },
   };
@@ -540,7 +584,10 @@ function main() {
     const r = decide({ tool: input.tool_name, command: input.tool_input?.command, cwd }, realDeps(cwd, config));
     if (r)
       process.stdout.write(
-        JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.reason } }),
+        JSON.stringify({
+          ...(r.warning ? { systemMessage: r.warning } : {}),
+          ...(r.decision ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.reason } } : {}),
+        }),
       );
   } catch (e) {
     console.error(`[guard] erro interno, seguindo sem checar: ${e.message}`);
