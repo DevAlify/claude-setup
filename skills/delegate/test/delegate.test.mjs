@@ -1818,3 +1818,35 @@ test('review inherits the run level when the worktree path differs only by case 
   assert.equal(metaOf(JSON.parse(r.stdout).id).level, 'simples');
   assert.equal(effortOf(calls().at(-1)), 'low');
 });
+
+test('review round 2 never lowers the level: --previous from alta with --level simples stays alta/high', () => {
+  const { base, repo } = sandbox();
+  const calls = recordCodexArgs(base);
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = reviewCli(repo, 'main', '--level', 'alta');
+  assert.equal(first.status, 0, first.stderr);
+  const firstId = JSON.parse(first.stdout).id;
+  const second = reviewCli(repo, 'main', '--previous', firstId, '--level', 'simples');
+  assert.equal(second.status, 0, second.stderr);
+  const meta = metaOf(JSON.parse(second.stdout).id);
+  assert.equal(meta.round, 2);
+  assert.equal(meta.level, 'alta');
+  assert.equal(meta.effort, 'high');
+  assert.equal(effortOf(calls().at(-1)), 'high');
+});
+
+test('review round 2 raises the level: --previous from simples with --level alta becomes alta/high', () => {
+  const { base, repo } = sandbox();
+  const calls = recordCodexArgs(base);
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = reviewCli(repo, 'main', '--level', 'simples');
+  assert.equal(first.status, 0, first.stderr);
+  const firstId = JSON.parse(first.stdout).id;
+  const second = reviewCli(repo, 'main', '--previous', firstId, '--level', 'alta');
+  assert.equal(second.status, 0, second.stderr);
+  const meta = metaOf(JSON.parse(second.stdout).id);
+  assert.equal(meta.round, 2);
+  assert.equal(meta.level, 'alta');
+  assert.equal(meta.effort, 'high');
+  assert.equal(effortOf(calls().at(-1)), 'high');
+});
