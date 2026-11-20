@@ -326,17 +326,25 @@ function pushToMain(rest, dir, deps) {
 
 // ---------- rule 3: merge gate ----------
 
-const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email", "--match-head-commit"]);
+const VAL_FLAGS = new Set(["-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email"]);
+const PR_URL = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+\/?$/i;
+const GH_TIMEOUT = 6_000;
+const MERGE_TIMEOUT = 15_000;
+const accountFor = (config, owner) => Object.entries(config?.accounts ?? {})
+  .find(([key]) => key.toLowerCase() === String(owner).toLowerCase())?.[1];
 
-function mergeRule(tokens, ctx) {
+function mergeRule(tokens, ctx, cwd, warn) {
   const pos = [];
   const flags = [];
   let repo;
+  let matchHead;
   for (let i = 1; i < tokens.length; i++) {
     const t = tokens[i];
     if (t === "-R" || t === "--repo") repo = tokens[++i];
     else if (t.startsWith("--repo=")) repo = t.slice(7);
     else if (t.startsWith("-R=")) repo = t.slice(3);
+    else if (t === "--match-head-commit") matchHead = tokens[++i];
+    else if (t.startsWith("--match-head-commit=")) matchHead = t.slice("--match-head-commit=".length);
     else if (VAL_FLAGS.has(t)) i++;
     else if (t.startsWith("-")) flags.push(t);
     else pos.push(t);
@@ -346,7 +354,7 @@ function mergeRule(tokens, ctx) {
   const url = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
   const parts = (repo ?? "").split("/");
   const host = parts.length === 3 ? parts.shift() : url?.[1];
-  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[2] : ctx.owner();
+  const owner = parts.length === 2 && parts[0] ? parts[0] : url ? url[2] : ctx.owner(cwd);
   if (!ctx.listed(owner)) return null;
   if (flags.some((f) => f === "--squash" || cluster(f, /s/)))
     return rule("deny", "squash merge não é permitido (perde o histórico atômico). Use --merge.");
@@ -354,10 +362,15 @@ function mergeRule(tokens, ctx) {
     return rule("deny", "rebase não é permitido: use gh pr merge --merge (merge commit preserva os commits atômicos e permite reverter o PR inteiro)");
   const args = [...pos.slice(2), ...(repo ? ["-R", repo] : [])];
   try {
-    const pr = ctx.deps.prInfo(args, owner);
+    const pr = ctx.deps.prInfo(args, owner, cwd);
+    ctx.deps.checkMergeDeadline?.();
     if (!pr || typeof pr.headRefOid !== "string") throw new Error("resposta inválida do gh");
-    const name = (parts.length === 2 ? parts[1] : url?.[3]) ?? ctx.deps.remoteRepo?.(ctx.cwd);
-    const mode = ctx.deps.policyMode?.(owner, name) ?? "aviso";
+    const target = PR_URL.exec(pr.url ?? "");
+    if (target && !ctx.listed(target[1])) return null;
+    const baseOwner = target?.[1] ?? owner;
+    const name = target?.[2] ?? (parts.length === 2 ? parts[1] : url?.[3]) ?? ctx.deps.remoteRepo?.(cwd);
+    const mode = ctx.deps.policyMode?.(baseOwner, name, warn) ?? "aviso";
+    ctx.deps.checkMergeDeadline?.();
     const input = {
       headSha: pr.headRefOid,
       labels: pr.labels ?? [],
@@ -369,22 +382,35 @@ function mergeRule(tokens, ctx) {
     if (legacy && pr.body === undefined && pr.mainSha === undefined) return legacyDenial;
     if (input.labels.includes("no-automerge") && legacyDenial) return legacyDenial;
 
+    const reasons = [];
+    if (!legacy) {
+      if (!target) reasons.push("a URL do PR retornada pelo gh não identifica um repositório no GitHub.");
+      if (matchHead !== pr.headRefOid) reasons.push(`use --match-head-commit ${pr.headRefOid} para fixar o HEAD revisado do PR.`);
+      if (target && reasons.length) return rule("deny", reasons.join(" "));
+    }
     const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim();
     const level = (declaredLevel ?? pr.level)?.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
     const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
     const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
     let mainSha = pr.mainSha;
     try {
-      mainSha ??= ctx.deps.mainSha?.(owner, name, host);
+      if (target || legacy) mainSha ??= ctx.deps.mainSha?.(baseOwner, name, target ? "github.com" : host, cwd);
     } catch (error) {
+      ctx.deps.checkMergeDeadline?.();
       if (!legacy) throw error;
       // In aviso, a missing base shows up in the integrate warning.
     }
-    const result = evaluateMerge({ ...input, level, requiredGates, mainSha, mode: "valer" });
+    const argosAuthor = ctx.deps.config?.argosAuthor ?? "argos-bot";
+    const authors = legacy ? {} : {
+      argosAuthor,
+      allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
+    };
+    const result = evaluateMerge({ ...input, ...authors, level, requiredGates, mainSha, mode: "valer" });
+    ctx.deps.checkMergeDeadline?.();
+    reasons.push(...result.reasons);
+    if (!legacy) return reasons.length ? rule("deny", reasons.join(" ")) : null;
     if (result.ok) return legacyDenial;
-    const reasons = result.reasons.join(" ");
-    if (!legacy) return rule("deny", reasons);
-    return { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons}` };
+    return { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons.join(" ")}` };
   } catch (e) {
     return rule("deny", `não consegui conferir a revisão (${String(e?.message ?? e).split("\n")[0]}). Rode gh auth status e tente de novo; sem conferência não há merge.`);
   }
@@ -451,7 +477,7 @@ function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
         }
       }
       if (cmd === "gh" && ctx.env.GUARD_MERGE_GATE !== "off") {
-        const r = mergeRule(tokens, ctx);
+        const r = mergeRule(tokens, ctx, st.cwd, (warning) => out.push({ warning }));
         if (r) out.push(r);
       }
     }
@@ -488,18 +514,45 @@ export function decide({ tool, command, cwd }, deps) {
 
 // ---------- real dependencies and entry point ----------
 
-function realDeps(cwd, config) {
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync, now = () => performance.now() } = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: 8000, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
-  const origin = (dir) => execFileSync("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined }));
-  const gh = (args, owner) => {
-    const acct = Object.entries(config.accounts ?? {}).find(([k]) => k.toLowerCase() === String(owner).toLowerCase())?.[1];
+  const origin = (dir) => exec("git", ["remote", "get-url", "origin"], opts({ cwd: dir || undefined }));
+  const tokens = new Map();
+  const deadline = now() + MERGE_TIMEOUT;
+  const checkMergeDeadline = () => {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) throw new Error("a conferência do merge excedeu o prazo de 15 s");
+    return remaining;
+  };
+  const runGh = (args, env, dir, operation) => {
+    const timeout = Math.min(GH_TIMEOUT, checkMergeDeadline());
+    let output;
+    try {
+      output = exec("gh", args, opts({ env, cwd: dir || undefined, timeout, killSignal: "SIGKILL" }));
+    } catch (error) {
+      checkMergeDeadline();
+      const reason = error.code === "ETIMEDOUT" ? "tempo limite da chamada" : "falha no gh";
+      throw new Error(`${operation}: ${reason}`);
+    }
+    checkMergeDeadline();
+    return output;
+  };
+  const gh = (args, owner, dir, operation) => {
+    const acct = accountFor(config, owner);
     const env = { ...process.env };
-    if (acct) env.GH_TOKEN = execFileSync("gh", ["auth", "token", "--user", acct], opts()).trim();
-    return execFileSync("gh", args, opts({ env }));
+    if (acct) {
+      const key = owner.toLowerCase();
+      if (!tokens.has(key)) tokens.set(key, runGh(["auth", "token", "--user", acct], env, dir, "obter a credencial do GitHub").trim());
+      env.GH_TOKEN = tokens.get(key);
+    }
+    return runGh(args, env, dir, operation);
   };
   return {
     config,
     env: process.env,
+    checkMergeDeadline,
     remoteOwner: (dir) => {
       try {
         return parseOwner(origin(dir));
@@ -510,36 +563,54 @@ function realDeps(cwd, config) {
     remoteRepo: (dir) => parseRepository(origin(dir))?.[2],
     branch: (dir) => {
       try {
-        return execFileSync("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
+        return exec("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
       } catch {
         return null;
       }
     },
     hasCommits: (dir) => {
       try {
-        execFileSync("git", ["rev-parse", "-q", "--verify", "HEAD"], opts({ cwd: dir || undefined }));
+        exec("git", ["rev-parse", "-q", "--verify", "HEAD"], opts({ cwd: dir || undefined }));
         return true;
       } catch {
         return false;
       }
     },
-    policyMode: (owner, repo) => {
+    policyMode: (owner, repo, warn) => {
+      let raw;
       try {
-        const map = JSON.parse(readFileSync(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8"));
-        const key = `${owner}/${repo}`.toLowerCase();
-        return Object.entries(map.repos ?? {}).find(([name]) => name.toLowerCase() === key)?.[1]?.mode ?? "aviso";
+        raw = read(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8");
       } catch (error) {
-        if (error.code === "ENOENT") return "aviso";
-        throw error;
+        if (error.code !== "ENOENT") throw new Error(`não consegui ler gravity-map.json (${error.code ?? "erro de leitura"})`);
+        warn("[guard] gravity-map.json ausente. Política de merge em aviso.");
+        return "aviso";
       }
+      let map;
+      try {
+        map = JSON.parse(raw);
+      } catch {
+        throw new Error("gravity-map.json inválido: JSON malformado");
+      }
+      if (!isRecord(map) || (map.repos !== undefined && !isRecord(map.repos))) {
+        throw new Error("gravity-map.json inválido: esperado um objeto de configuração com repos como objeto");
+      }
+      const repos = Object.entries(map.repos ?? {});
+      for (const [name, entry] of repos) {
+        if (!isRecord(entry) || (entry.mode !== undefined && !["aviso", "valer"].includes(entry.mode))) {
+          throw new Error(`gravity-map.json inválido: configuração ou mode inválido para ${name}`);
+        }
+      }
+      const key = `${owner}/${repo}`.toLowerCase();
+      return repos.find(([name]) => name.toLowerCase() === key)?.[1].mode ?? "aviso";
     },
-    mainSha: (owner, repo, host) => {
+    mainSha: (owner, repo, host, dir) => {
       const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;
-      return gh(["api", ...(host ? ["--hostname", host] : []), "--jq", ".object.sha", "--", path], owner).trim();
+      return gh(["api", ...(host ? ["--hostname", host] : []), "--jq", ".object.sha", "--", path], owner, dir, "consultar o SHA da main").trim();
     },
-    prInfo: (args, owner) => {
-      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body"], owner));
+    prInfo: (args, owner, dir) => {
+      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body,url"], owner, dir, "consultar o PR"));
       return {
+        url: j.url,
         headRefOid: j.headRefOid,
         reviewDecision: j.reviewDecision,
         body: j.body,
