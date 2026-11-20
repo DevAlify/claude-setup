@@ -1,3 +1,6 @@
+// Pass paths from `git diff --name-only -z --no-renames <base>...HEAD`,
+// or use `--name-status` and pass both names for each rename.
+// `loadPolicy` reads the local `origin/main` refs. Callers must fetch first.
 import { execFileSync } from 'node:child_process';
 import { posix, resolve } from 'node:path';
 
@@ -10,9 +13,9 @@ const DEPENDENCY_FILES = new Set([
 ]);
 
 export function normalizeLevel(cardText) {
-  if (/^[ \t]*Risco:[ \t]*alt[oa]\b/im.test(cardText)) return 'alta';
+  if (/^[ \t]*(?:[-+*][ \t]+)?(?:Risco:|\*\*Risco:\*\*)[ \t]*alt[oa]\b/im.test(cardText)) return 'alta';
 
-  const declared = /^[ \t]*Gravidade:[ \t]*([^\s]*)/im.exec(cardText);
+  const declared = /^[ \t]*(?:[-+*][ \t]+)?(?:Gravidade:|\*\*Gravidade:\*\*)[ \t]*([^\s]*)/im.exec(cardText);
   if (!declared) return 'media';
 
   const level = declared[1].toLowerCase().replace('é', 'e');
@@ -109,10 +112,13 @@ export function requiredGates(changedPaths, level, declaredGates = []) {
   if (paths.some((path) => path !== null && DEPENDENCY_FILES.has(posix.basename(path).toLowerCase()))) {
     gates.add('dependencias');
   }
-  if (level === 'alta' || paths.includes(null)) gates.add('seguranca');
+  if (effectiveLevel(level, 'simples') === 'alta' || paths.includes(null)) gates.add('seguranca');
   return [...gates];
 }
 
 export function effectiveLevel(declared, floor) {
-  return LEVELS[Math.max(LEVELS.indexOf(declared), LEVELS.indexOf(floor))];
+  const declaredRank = LEVELS.indexOf(declared);
+  const floorRank = LEVELS.indexOf(floor);
+  if (declaredRank === -1 || floorRank === -1) return 'alta';
+  return LEVELS[Math.max(declaredRank, floorRank)];
 }

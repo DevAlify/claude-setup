@@ -33,6 +33,10 @@ for (const [description, card, expected] of [
   ['fails closed for an invalid level token', 'Gravidade: simples-extra', 'alta'],
   ['accepts accented media', 'Gravidade: média', 'media'],
   ['accepts a level followed by a reason', 'Gravidade: alta (motivo)', 'alta'],
+  ['accepts a bold level label in a list item', '- **Gravidade:** alta (motivo)', 'alta'],
+  ['accepts a bold risk label', '**Risco:** alto', 'alta'],
+  ['accepts a risk label in a list item', '- Risco: alto', 'alta'],
+  ['preserves a simple level in a bold list item', '- **Gravidade:** simples', 'simples'],
 ]) {
   test(`normalizeLevel ${description}`, async () => {
     const { normalizeLevel } = await loadGravity();
@@ -120,6 +124,19 @@ test('effectiveLevel returns the higher of the declared level and floor', async 
   }
 });
 
+for (const [description, declared, floor] of [
+  ['an invalid declared level', 'alto', 'simples'],
+  ['a missing declared level', undefined, 'simples'],
+  ['an invalid floor', 'simples', 'y'],
+  ['a missing floor', 'simples', undefined],
+  ['two invalid levels', 'x', 'y'],
+]) {
+  test(`effectiveLevel returns alta for ${description}`, async () => {
+    const { effectiveLevel } = await loadGravity();
+    assert.equal(effectiveLevel(declared, floor), 'alta');
+  });
+}
+
 const dependencyPaths = ['package.json', 'package-lock.json', 'pnpm-lock.yaml'];
 
 for (const path of [...dependencyPaths, './app\\PACKAGE.JSON', '/app/./package-lock.json']) {
@@ -142,6 +159,11 @@ for (const path of ['', '"infra/caf\\303\\251.tf"', 'docs/../app.js', 'docs\\..\
 test('requiredGates includes seguranca at alta', async () => {
   const { requiredGates } = await loadGravity();
   assert.ok(requiredGates(['app.js'], 'alta', []).includes('seguranca'));
+});
+
+test('requiredGates includes seguranca when the level is missing', async () => {
+  const { requiredGates } = await loadGravity();
+  assert.ok(requiredGates(['app.js'], undefined).includes('seguranca'));
 });
 
 test('requiredGates includes the declared aceite and ux gates', async () => {
