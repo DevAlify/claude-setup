@@ -109,7 +109,10 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
      - No simples, a tarefa sobe para média (a contagem continua) e o `tech-lead` decide.
      - Na média e na alta, quem confere a correção é o fornecedor oposto ao autor dela.
      - Correção do Codex: o `tech-lead` confere e decide na mesma chamada.
-     - Correção do Claude: o Codex confere só o delta com `review <worktree> <SHA-reprovado> --risk alto`, porque a ponte recusa um 3º `--previous`. O `tech-lead` assina a decisão usando os achados anteriores e esse parecer.
+     - Correção do Claude: o Codex confere o delta numa chamada só leitura que recebe o parecer reprovado e a reprodução de cada achado. A ponte recusa um 3º `--previous`, e até a Task 12 levar isso para ela o comando é `codex exec -m gpt-6.2-sol -c model_reasoning_effort=high -s read-only -C <worktree> - < <brief>`.
+       - O brief traz o `review.json` da rodada reprovada, a reprodução e `git diff <SHA-reprovado>..HEAD`.
+       - Ele pede um resultado por achado demonstrado no HEAD corrigido.
+       - O `tech-lead` assina a decisão usando esse parecer.
      - Registre no PR, por SHA, quem conferiu o delta e quem decidiu.
    - **Achado que continua demonstrável depois disso:** `BLOCKED` no `## Status` e no Linear, com a evidência e o dono. Se o PR já estiver aberto, ponha a label `no-automerge` **antes** de comentar os achados.
    - O resto: registre os achados abertos no PR e deixe a revisão final decidir.
@@ -129,7 +132,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 13. **Pós-deploy.** Em repositório com deploy no merge, abra o `release-verifier` (Haiku) depois do merge: ele confere o health check, roda o smoke de um fluxo crítico e comenta o resultado na issue do Linear.
 
 ## Código feito pelo Claude
-Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base] [--risk alto]` em background. Use `--risk alto` na média e na alta, e nenhum `--risk` no simples (até a Fase 2, a ponte só oferece Sol low e medium); outro valor que não `normal` ou `alto` é recusado. A 2ª rodada herda o risco da 1ª e só é aceita depois de uma 1ª com `CHANGES_REQUIRED`. A 2ª rodada é `review <worktree> [base] --previous <id-da-1ª>`: o Codex recebe os achados anteriores e só confere a correção. A 3ª é recusada pela ponte (`max review rounds`). Depois do teto, a conferência do delta de uma correção do Claude é `review <worktree> <SHA-reprovado> --risk alto`, que revisa só o diff desde o SHA reprovado (passo 6). O parecer sai em `<run>/review.json`, com `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`; leia pelo `summary <id>`. Ambos os vereditos retornam código de saída 0; confira o veredito antes de prosseguir.
+Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/delegate/delegate.mjs review <worktree> [base] [--risk alto]` em background. Use `--risk alto` na média e na alta, e nenhum `--risk` no simples (até a Fase 2, a ponte só oferece Sol low e medium); outro valor que não `normal` ou `alto` é recusado. A 2ª rodada herda o risco da 1ª e só é aceita depois de uma 1ª com `CHANGES_REQUIRED`. A 2ª rodada é `review <worktree> [base] --previous <id-da-1ª>`: o Codex recebe os achados anteriores e só confere a correção. A 3ª é recusada pela ponte (`max review rounds`). Depois do teto, a conferência do delta de uma correção do Claude é a chamada só leitura do passo 6. Ela recebe o parecer reprovado, a reprodução e o diff desde o SHA reprovado, e devolve um resultado por achado. O parecer sai em `<run>/review.json`, com `APPROVE` ou `CHANGES_REQUIRED` em `meta.status`; leia pelo `summary <id>`. Ambos os vereditos retornam código de saída 0; confira o veredito antes de prosseguir.
 
 ## Revisão geral do planejamento
 No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan` para revisar em uma rodada o pacote de planejamento reunido em um único PR e registre a aprovação como revisão final desse PR com `final-review: APPROVE codex <sha>`.
