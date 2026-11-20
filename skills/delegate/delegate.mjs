@@ -323,6 +323,11 @@ const fetchOriginBranch = (run, cwd, branch) =>
 function reviewBaseRef(worktree, base) {
   try { git(worktree, 'remote', 'get-url', 'origin'); } catch { return base; }
   const branch = base.replace(/^origin\//, '');
+  const exists = ref => { try { git(worktree, 'rev-parse', '--verify', '--quiet', '--end-of-options', ref); return true; } catch { return false; } };
+  // A commit that is not a branch name (a SHA) is already pinned: nothing to fetch.
+  if (![`refs/heads/${base}`, `refs/remotes/origin/${base}`, `refs/remotes/origin/${branch}`].some(exists) && exists(`${base}^{commit}`)) {
+    return git(worktree, 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`);
+  }
   try {
     fetchOriginBranch(git, worktree, branch);
   } catch (error) {
