@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { normalizeLevel } from './gravity.mjs';
+import { effectiveLevel, normalizeLevel } from './gravity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = join(HERE, 'result.schema.json');
@@ -621,7 +621,10 @@ export async function reviewTask({ worktree, base = 'main', level, risk, plan = 
   if (plan && risk !== undefined) throw new Error('--plan cannot be combined with --risk: plan mode sets the review effort');
   if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
   const legacyLevel = risk === undefined ? undefined : risk === 'alto' ? 'alta' : 'media';
-  level ??= legacyLevel ?? prior?.level ?? (prior?.risk === 'alto' ? 'alta' : latestRunLevel(dir, runs));
+  const priorLevel = prior?.level ?? (prior?.risk === 'alto' ? 'alta' : undefined);
+  level ??= legacyLevel;
+  // round 2 never lowers the level: the higher of the previous round and the explicit one wins
+  level = level && priorLevel ? effectiveLevel(level, priorLevel) : level ?? priorLevel ?? latestRunLevel(dir, runs);
   if (!Object.hasOwn(REVIEW_EFFORT, level)) level = 'alta';
   risk ??= prior?.risk ?? 'normal';
   const planReview = plan && !delta;
