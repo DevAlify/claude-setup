@@ -2,9 +2,13 @@
   "default": [
     { "pattern": "**/migrations/**", "level": "alta" },
     { "pattern": "**/auth/**", "level": "alta" },
-    { "pattern": ".github/workflows/**", "level": "alta" },
-    { "pattern": "**/Dockerfile", "level": "alta" },
-    { "pattern": "infra/**", "level": "alta" },
+    { "pattern": ".github/**", "level": "alta" },
+    { "pattern": "**/Dockerfile*", "level": "alta" },
+    { "pattern": "**/docker-compose*", "level": "alta" },
+    { "pattern": "**/infra/**", "level": "alta" },
+    { "pattern": "**/.npmrc", "level": "alta" },
+    { "pattern": "**/middleware.*", "level": "alta" },
+    { "pattern": "**/next.config.*", "level": "alta" },
     { "pattern": ".claude/gravity.json", "level": "alta" },
     { "pattern": "skills/delegate/gravity-map.json", "level": "alta" }
   ],

@@ -26,6 +26,13 @@ for (const [description, card, expected] of [
   ['converts legacy Risco: normal', 'Risco: normal', 'media'],
   ['defaults to media when both fields are absent', 'Objetivo: update documentation', 'media'],
   ['prefers Gravidade: simples over Risco: normal', 'Risco: normal\nGravidade: simples', 'simples'],
+  ['keeps high legacy risk with a lower level', 'Gravidade: simples\nRisco: alto', 'alta'],
+  ['accepts the feminine form of high risk', 'Risco: alta\nGravidade: media', 'alta'],
+  ['fails closed for an unknown level', 'Gravidade: critical', 'alta'],
+  ['fails closed for a blank level', 'Gravidade: \nObjetivo: docs', 'alta'],
+  ['fails closed for an invalid level token', 'Gravidade: simples-extra', 'alta'],
+  ['accepts accented media', 'Gravidade: média', 'media'],
+  ['accepts a level followed by a reason', 'Gravidade: alta (motivo)', 'alta'],
 ]) {
   test(`normalizeLevel ${description}`, async () => {
     const { normalizeLevel } = await loadGravity();
@@ -39,6 +46,15 @@ for (const [path, expected] of [
   ['.github/workflows/ci.yml', 'alta'],
   ['Dockerfile', 'alta'],
   ['infra/main.tf', 'alta'],
+  ['Migrations/1.sql', 'alta'],
+  ['src/Auth/x.ts', 'alta'],
+  ['apps/payments/infra/main.tf', 'alta'],
+  ['deploy/Dockerfile.prod', 'alta'],
+  ['deploy/docker-compose.prod.yml', 'alta'],
+  ['.github/CODEOWNERS', 'alta'],
+  ['apps/web/.npmrc', 'alta'],
+  ['apps/web/middleware.ts', 'alta'],
+  ['apps/web/next.config.mjs', 'alta'],
   [localPolicyPath, 'alta'],
   [globalMapPath, 'alta'],
   ['docs/a.md', 'simples'],
@@ -52,6 +68,10 @@ for (const [path, expected] of [
 
 for (const [path, expected] of [
   ['hooks/guard.mjs', 'alta'],
+  ['./hooks/guard.mjs', 'alta'],
+  ['/hooks/guard.mjs', 'alta'],
+  ['HOOKS/guard.mjs', 'alta'],
+  ['.\\hooks\\.\\guard.mjs', 'alta'],
   ['skills/delegate/SKILL.md', 'alta'],
   ['CLAUDE.md', 'media'],
   ['agents/x.md', 'media'],
@@ -102,10 +122,20 @@ test('effectiveLevel returns the higher of the declared level and floor', async 
 
 const dependencyPaths = ['package.json', 'package-lock.json', 'pnpm-lock.yaml'];
 
-for (const path of dependencyPaths) {
+for (const path of [...dependencyPaths, './app\\PACKAGE.JSON', '/app/./package-lock.json']) {
   test(`requiredGates includes dependencias for a change to ${path}`, async () => {
     const { requiredGates } = await loadGravity();
     assert.ok(requiredGates([path], 'simples', []).includes('dependencias'));
+  });
+}
+
+for (const path of ['', '"infra/caf\\303\\251.tf"', 'docs/../app.js', 'docs\\..\\app.js']) {
+  test(`ambiguous path ${JSON.stringify(path)} requires the high floor and security gate`, async () => {
+    const { floorLevel, requiredGates } = await loadGravity();
+    assert.deepEqual(
+      [floorLevel([path], { rules: [] }), requiredGates([path], 'simples')],
+      ['alta', ['seguranca']],
+    );
   });
 }
 
@@ -215,4 +245,109 @@ test('loadPolicy uses only global rules and aviso / false defaults without a loc
   assert.deepEqual(rules, [globalRule]);
   assert.equal(mode, 'aviso');
   assert.equal(deploy, false);
+});
+
+test('loadPolicy matches repo identity regardless of case', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const setup = policyRepo(root, 'setup', 'example-org/setup');
+  const repo = policyRepo(root, 'target', 'Example-Org/Target');
+  repo.git('remote', 'set-url', 'origin', 'git@github.com:Example-Org/Target.git');
+  const rule = { pattern: 'repo/**', level: 'alta' };
+  setup.commitJson(globalMapPath, {
+    default: [],
+    repos: { 'example-org/target': { rules: [rule], mode: 'valer', deploy: true } },
+  });
+  setup.git('push', 'origin', 'main');
+  repo.commitJson('fixture.json', {});
+  repo.git('push', 'origin', 'main');
+
+  const { loadPolicy } = await loadGravity();
+  assert.deepEqual(loadPolicy(repo.dir, { setupDir: setup.dir }), {
+    rules: [rule], mode: 'valer', deploy: true,
+  });
+});
+
+test('loadPolicy rejects an origin URL without an owner', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const setup = policyRepo(root, 'setup', 'example-org/setup');
+  const repo = policyRepo(root, 'target', 'target');
+  setup.commitJson(globalMapPath, { default: [] });
+  setup.git('push', 'origin', 'main');
+  repo.commitJson('fixture.json', {});
+  repo.git('push', 'origin', 'main');
+
+  const { loadPolicy } = await loadGravity();
+  assert.throws(() => loadPolicy(repo.dir, { setupDir: setup.dir }), /repository identity/i);
+});
+
+test('loadPolicy rejects invalid levels from each policy source', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const setup = policyRepo(root, 'setup', 'example-org/setup');
+  const identity = 'example-org/target';
+  const repo = policyRepo(root, 'target', identity);
+  const invalidRule = { pattern: 'auth/**', level: 'invalid' };
+  const { loadPolicy } = await loadGravity();
+
+  for (const [source, global, localRules] of [
+    ['default', { default: [invalidRule] }, []],
+    ['repo', { default: [], repos: { [identity]: { rules: [invalidRule] } } }, []],
+    ['local', { default: [] }, [invalidRule]],
+  ]) {
+    await t.test(source, () => {
+      setup.commitJson(globalMapPath, global);
+      setup.git('push', 'origin', 'main');
+      repo.commitJson(localPolicyPath, {
+        rules: [{ pattern: `${source}/**`, level: 'media' }, ...localRules],
+      });
+      repo.git('push', 'origin', 'main');
+      assert.throws(() => loadPolicy(repo.dir, { setupDir: setup.dir }), /invalid.*level/i);
+    });
+  }
+});
+
+test('loadPolicy uses the remote-tracking refs when local origin/main branches exist', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const setup = policyRepo(root, 'setup', 'example-org/setup');
+  const repo = policyRepo(root, 'target', 'example-org/target');
+  const globalRule = { pattern: 'global/**', level: 'alta' };
+  setup.commitJson(globalMapPath, { default: [globalRule] });
+  setup.git('push', 'origin', 'main');
+  setup.commitJson(globalMapPath, { default: [] });
+  setup.git('branch', 'origin/main');
+
+  repo.commitJson('fixture.json', {});
+  repo.git('push', 'origin', 'main');
+  repo.commitJson(localPolicyPath, { rules: [{ pattern: 'local/**', level: 'alta' }] });
+  repo.git('branch', 'origin/main');
+
+  const { loadPolicy } = await loadGravity();
+  assert.deepEqual(loadPolicy(repo.dir, { setupDir: setup.dir }).rules, [globalRule]);
+});
+
+test('loadPolicy ignores Git environment overrides from its parent process', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const setup = policyRepo(root, 'setup', 'example-org/setup');
+  const repo = policyRepo(root, 'target', 'example-org/target');
+  setup.commitJson(globalMapPath, { default: [] });
+  setup.git('push', 'origin', 'main');
+  repo.commitJson('fixture.json', {});
+  repo.git('push', 'origin', 'main');
+
+  const { loadPolicy } = await loadGravity();
+  const keys = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'];
+  const previous = keys.map((key) => process.env[key]);
+  try {
+    for (const key of keys) process.env[key] = join(root, key);
+    assert.deepEqual(loadPolicy(repo.dir, { setupDir: setup.dir }).rules, []);
+  } finally {
+    for (const [index, key] of keys.entries()) {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    }
+  }
 });
