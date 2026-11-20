@@ -8,10 +8,11 @@ import { evaluateMerge } from './merge-policy.mjs';
 
 const MAIN_REF = 'refs/remotes/origin/main';
 const MAIN_FETCH = `+refs/heads/main:${MAIN_REF}`;
-const PR_FIELDS = 'number,state,baseRefName,headRefOid,body,comments,reviews,labels,reviewDecision,isDraft,statusCheckRollup,mergeStateStatus,mergedAt,mergeCommit';
-const DECISION_FIELDS = ['state', 'baseRefName', 'headRefOid', 'body', 'comments', 'reviews', 'labels',
+const PR_FIELDS = 'number,state,author,baseRefName,headRefOid,body,comments,reviews,labels,reviewDecision,isDraft,statusCheckRollup,mergeStateStatus,mergedAt,mergeCommit';
+const DECISION_FIELDS = ['state', 'author', 'baseRefName', 'headRefOid', 'body', 'comments', 'reviews', 'labels',
   'reviewDecision', 'isDraft', 'statusCheckRollup', 'mergeStateStatus'];
 const SHA = /^[a-f0-9]{40}$/i;
+const CROSS_REVIEW = /^cross-review:[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+\S+[ \t]+([a-fA-F0-9]{40})$/;
 const INTEGRATE = /^integrate:[ \t]+(PASS parcial|PASS|FAIL)[ \t]+head=([a-f0-9]{40})[ \t]+base=([a-f0-9]{40})(?:[ \t]+sem:[ \t]+\S.*)?$/i;
 const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+([a-f0-9]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
@@ -274,6 +275,10 @@ async function processQueue({
         result.decisions.pop();
         continue;
       }
+      if (authors.size && !authors.has(pr.author?.login?.toLowerCase())) {
+        decide('BLOCK', 'autor do PR fora de allowedAuthors');
+        continue;
+      }
       if (pr.statusCheckRollup?.some(failedPrCheck)) {
         decide('BLOCK', 'CI falhou no HEAD atual');
         continue;
@@ -316,7 +321,15 @@ async function processQueue({
       const integration = signals(comments, authors, INTEGRATE).findLast((match) =>
         match[2].toLowerCase() === head && match[3].toLowerCase() === base);
       let verdict = integration?.[1].toUpperCase();
-      if (!verdict) verdict = await integrate(head, base);
+      if (!verdict) {
+        const crossReview = signals(comments, authors, CROSS_REVIEW).findLast((match) =>
+          match[2].toLowerCase() === head.toLowerCase());
+        if (crossReview?.[1] !== 'APPROVE') {
+          decide('WAIT', 'integrate aguarda autorização por cross-review no HEAD atual');
+          continue;
+        }
+        verdict = await integrate(head, base);
+      }
       if (verdict === 'FAIL' || !['PASS', 'PARTIAL', 'PASS PARCIAL'].includes(verdict)) {
         decide('BLOCK', 'integrate falhou para o HEAD e a main atuais');
         continue;
