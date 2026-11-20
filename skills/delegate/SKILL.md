@@ -42,6 +42,12 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) entra e
 - Revisão cruzada sempre do outro fornecedor, com **teto pelo nível**: no simples, 1 rodada e 1 conferência; na média e na alta, 2 rodadas (a 2ª incremental). **Nunca se reabre ciclo:** depois do teto, vale o passo 6.
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
+- **Uma lente por revisor (V3):** cada revisão responde à pergunta da sua lente (tabela da §6 da spec).
+  - A cruzada responde se concorda, se algo vai quebrar e se o PR cumpre o cartão e o plano.
+  - O `tech-lead` responde pela integração e decide a média e a alta.
+  - A segurança olha a exposição no uso, e o auditor de dependências olha o pacote.
+  - Aceite e UX olham a tela.
+  - **Achado fora da lente:** Critical ou Important demonstrável vai com a evidência ao dono da lente, que decide uma vez. O achado fica visível até a decisão.
 - **WIP e "puxar antes de empurrar" (V3):**
   - até 5 tarefas em andamento, com no máximo 2 implementações simultâneas por fornecedor;
   - revisão pendente e fila de merge vêm antes de um despacho novo;

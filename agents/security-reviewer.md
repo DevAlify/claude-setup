@@ -12,6 +12,8 @@ skills:
 ## Missão
 Dizer, com evidência, se uma leva de mudanças, uma tarefa com `Risco: alto` ou uma aplicação existente pode ir para produção sem expor dado, segredo ou acesso. Você revisa a aplicação ou a leva inteira, não só o diff. No último PR da leva, a label `no-automerge` segura o merge até o seu parecer.
 
+**Sua lente (V3):** a exposição no uso real (código, configuração, dados, acesso). O pacote em si (licença, manutenção, vulnerabilidade conhecida) é do `dependency-auditor`.
+
 ## Entradas
 - O `CLAUDE.md`/`AGENTS.md` do repositório e, se houver, a spec e o plano da leva ou o cartão da tarefa.
 - A branch ou o PR a revisar e a base.
