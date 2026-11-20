@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { effectiveLevel, normalizeLevel } from './gravity.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = join(HERE, 'result.schema.json');
@@ -496,13 +497,14 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
 
 export async function runTask({ cardPath, usage = null, routing = roles()._routing, claudeUsage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
+  const level = normalizeLevel(card);
   const original = resolveRole(cardField(card, 'Função'), cardField(card, 'Executor'));
   const destination = implementationRoute(original, card, usage, routing, claudeUsage);
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${original.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
   if (destination.executor === 'claude') {
-    const meta = { id, role: original.name, status: 'reserved', executor: 'claude', reason: destination.reservationReason,
+    const meta = { id, role: original.name, level, status: 'reserved', executor: 'claude', reason: destination.reservationReason,
       startedAt: now(), message: destination.reason, usage, ...routingMeta(original, destination) };
     mkdirSync(runDir, { recursive: true });
     save(runDir, meta);
@@ -520,7 +522,7 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
   const prompt = buildPrompt({ agentBody, role, card });
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
-  const meta = { id, role: role.name, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
+  const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
@@ -556,37 +558,101 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   return runCodex({ args, cwd: meta.worktree, prompt, runDir, meta });
 }
 
-export async function reviewTask({ worktree, base = 'main', risk, plan = false, previous = null }) {
-  let prior = null;
-  if (previous) {
-    const priorDir = join(runsDir(), previous);
-    const priorMeta = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
-    if ((priorMeta.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
-    if (priorMeta.status !== 'CHANGES_REQUIRED') throw new Error(`round 1 (${previous}) has no CHANGES_REQUIRED verdict (status ${priorMeta.status}): run a full review`);
-    const findings = JSON.parse(readFileSync(join(priorDir, 'review.json'), 'utf8'));
-    prior = { headSha: priorMeta.headSha, findings, risk: priorMeta.risk };
-    plan ||= priorMeta.mode === 'plan';
+const REVIEW_EFFORT = { simples: 'low', media: 'medium', alta: 'high' };
+
+function latestRunLevel(worktree, runs) {
+  if (!existsSync(runs)) return 'alta';
+  const worktreeKey = path => {
+    const resolved = resolve(path);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const target = worktreeKey(worktree);
+  let latest;
+  let latestAt = -Infinity;
+  // shortcut: Scan all run directories for each implicit review until there is a worktree index.
+  for (const entry of readdirSync(runs, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    let meta;
+    try { meta = JSON.parse(readFileSync(join(runs, entry.name, 'meta.json'), 'utf8')); }
+    catch { return 'alta'; } // Unreadable metadata may belong to this worktree.
+    if (meta?.round != null || ['review', 'plan-review'].includes(meta?.role)) continue;
+    if (meta?.status === 'reserved' && meta.worktree == null) continue;
+    if (typeof meta?.worktree !== 'string' || !meta.worktree.trim()) return 'alta';
+    if (worktreeKey(meta.worktree) !== target) continue;
+    if (typeof meta.startedAt !== 'string') return 'alta';
+    const startedAt = Date.parse(meta.startedAt);
+    if (!Number.isFinite(startedAt)) return 'alta';
+    if (startedAt > latestAt) {
+      latest = meta;
+      latestAt = startedAt;
+    }
   }
+  return Object.hasOwn(REVIEW_EFFORT, latest?.level) ? latest.level : 'alta';
+}
+
+export async function reviewTask({ worktree, base = 'main', level, risk, plan = false, astra = false, ok, previous = null, delta = null }) {
+  if (delta && (previous || astra || plan || level !== undefined || risk !== undefined)) {
+    throw new Error('--delta cannot be combined with --previous, --astra, --plan, --level or --risk');
+  }
+  if (level !== undefined && !Object.hasOwn(REVIEW_EFFORT, level)) throw new Error(`invalid level "${level}": use simples, media or alta`);
+  if (astra && (!ok?.trim() || ok.trimStart().startsWith('--'))) throw new Error('--astra requires --ok "<reason>"');
+
+  const dir = resolve(worktree);
+  const runs = resolve(runsDir());
+  let prior;
+  let findings;
+  const priorId = delta ?? previous;
+  if (priorId) {
+    const priorDir = resolve(runs, priorId);
+    if (dirname(priorDir) !== runs) throw new Error(`invalid review ID: ${priorId}`);
+    prior = JSON.parse(readFileSync(join(priorDir, 'meta.json'), 'utf8'));
+    if (prior.delta) throw new Error(`${priorId} is already a delta review: send to final review`);
+    if (delta) {
+      if (!['APPROVE', 'CHANGES_REQUIRED'].includes(prior.status)) throw new Error(`${delta} has no review verdict (status ${prior.status})`);
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(prior.headSha)) throw new Error(`${delta} has no valid reviewed SHA`);
+    } else {
+      if ((prior.round ?? 1) >= 2) throw new Error(`max review rounds (2) reached for ${previous}: send to final review`);
+      if (prior.status !== 'CHANGES_REQUIRED') throw new Error(`round 1 (${previous}) has no CHANGES_REQUIRED verdict (status ${prior.status}): run a full review`);
+      plan ||= prior.mode === 'plan';
+    }
+    findings = readFileSync(join(priorDir, 'review.json'), 'utf8').trim();
+  }
+
   if (plan && risk !== undefined) throw new Error('--plan cannot be combined with --risk: plan mode sets the review effort');
   if (risk !== undefined && !['normal', 'alto'].includes(risk)) throw new Error(`invalid risk "${risk}": use normal or alto`);
+  const legacyLevel = risk === undefined ? undefined : risk === 'alto' ? 'alta' : 'media';
+  const priorLevel = prior?.level ?? (prior?.risk === 'alto' ? 'alta' : undefined);
+  level ??= legacyLevel;
+  // round 2 never lowers the level: the higher of the previous round and the explicit one wins
+  level = level && priorLevel ? effectiveLevel(level, priorLevel) : level ?? priorLevel ?? latestRunLevel(dir, runs);
+  if (!Object.hasOwn(REVIEW_EFFORT, level)) level = 'alta';
   risk ??= prior?.risk ?? 'normal';
-  const fixed = resolveRole('review');
-  const dir = resolve(worktree);
-  const resolvedBase = reviewBaseRef(dir, base);
-  const role = { ...fixed, effort: plan || risk === 'alto' ? fixed.riskEffort ?? fixed.effort : fixed.effort };
+  const planReview = plan && !delta;
+  const role = resolveRole(planReview ? 'plan-review' : 'review');
+  if (!planReview) role.effort = delta ? 'high' : REVIEW_EFFORT[level];
+  if (astra) Object.assign(role, { model: 'gpt-6.2-astra', effort: 'high' });
+  const resolvedBase = delta ? prior.headSha : reviewBaseRef(dir, base);
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
-  const runDir = join(runsDir(), id);
+  const runDir = join(runs, id);
   mkdirSync(runDir, { recursive: true });
   const headSha = git(dir, 'rev-parse', 'HEAD');
-  const meta = { id, role: role.name, model: role.model, effort: role.effort, ...(plan ? { mode: 'plan' } : { risk }), round: prior ? 2 : 1, previous, headSha, worktree: dir, base: resolvedBase, rounds: 0, startedAt: now() };
+  const meta = { id, role: role.name, model: role.model, effort: role.effort, level, astraOk: astra ? ok : null,
+    ...(planReview ? { mode: 'plan' } : { risk }), ...(delta ? { delta } : {}),
+    round: delta ? prior.round ?? 1 : previous ? 2 : 1, previous, headSha, worktree: dir,
+    base: resolvedBase, rounds: delta ? prior.rounds ?? 0 : 0, startedAt: now() };
   const agentBody = readAgentBody(role.agent);
   const planScope = 'Revisão geral do planejamento. Leia os documentos do diff como um pacote: spec, plano e, quando houver, ADR, brief e relatórios. Aponte só o que impede executar o plano: requisito da spec sem tarefa no plano, tarefa sem Verificação ou sem Arquivos permitidos, contradição entre spec, ADR e plano, decisão sem sustentação, tarefa que não é uma mudança lógica, ou algo fora do escopo aprovado. Não revise estilo nem redação, nem cobre teste de código: não há código neste diff. Uma rodada: aponte tudo agora.';
-  const scope = prior
-    ? `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(prior.findings, null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`
-    : plan
-      ? `Base resolvida: ${resolvedBase}. Diff do planejamento: git diff ${resolvedBase} (inclui mudanças não commitadas).`
-      : `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
-  const prompt = `${agentBody.trim()}\n\n${plan ? `${planScope}\n\n` : ''}${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
+  let scope;
+  if (delta) {
+    scope = `Conferência do delta (só leitura). Parecer anterior no SHA ${prior.headSha}:\n${findings}\nConfira os achados anteriores e examine somente git diff ${prior.headSha}..HEAD. O parecer vale para o SHA ${headSha}.`;
+  } else if (previous) {
+    scope = `Rodada 2 (incremental). Achados da rodada 1, revisada no SHA ${prior.headSha}:\n${JSON.stringify(JSON.parse(findings), null, 2)}\nConfira cada achado no estado atual e mantenha em findings os que não foram corrigidos. Procure defeito novo somente em git diff ${prior.headSha}..HEAD (mais as mudanças não commitadas). Não releia o branch inteiro.`;
+  } else if (planReview) {
+    scope = `Base resolvida: ${resolvedBase}. Diff do planejamento: git diff ${resolvedBase} (inclui mudanças não commitadas).`;
+  } else {
+    scope = `Base resolvida: ${resolvedBase}. Revise o diff inteiro com git diff ${resolvedBase} (inclui mudanças não commitadas) e os commits com git log ${resolvedBase}..HEAD.`;
+  }
+  const prompt = `${agentBody.trim()}\n\n${planReview ? `${planScope}\n\n` : ''}${scope} Devolva o JSON do schema review.schema.json: verdict, summary, findings.`;
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   return runCodex({ args: buildReviewArgs({ role, worktree: dir, runDir }), cwd: dir, prompt, runDir, meta, finalFile: 'review.json' });
 }
@@ -627,9 +693,13 @@ const commands = {
   review: async (args) => {
     const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1] ?? ''; };
     const previous = flag('--previous');
+    const delta = flag('--delta');
     if (previous !== undefined && (!previous.trim() || previous.startsWith('--'))) throw new Error('--previous requires a review ID');
-    const positional = args.filter((a, i) => !a.startsWith('--') && !['--risk', '--previous'].includes(args[i - 1]));
-    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), plan: args.includes('--plan'), previous: previous ?? null });
+    if (delta !== undefined && (!delta.trim() || delta.startsWith('--'))) throw new Error('--delta requires a review ID');
+    const valueFlags = ['--risk', '--level', '--previous', '--delta', '--ok'];
+    const positional = args.filter((a, i) => !a.startsWith('--') && !valueFlags.includes(args[i - 1]));
+    return reviewTask({ worktree: positional[0], base: positional[1], risk: flag('--risk'), level: flag('--level'),
+      plan: args.includes('--plan'), astra: args.includes('--astra'), ok: flag('--ok'), previous, delta });
   },
   integrate: async (args) => {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cmd: { type: 'string' } } });
@@ -660,7 +730,7 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--risk alto | --plan] [--previous <id>] | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | usage [--claude]');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--level simples|media|alta | --risk alto | --plan] [--astra --ok "<reason>"] [--previous <id> | --delta <id>] | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)

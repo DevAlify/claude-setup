@@ -15,6 +15,7 @@
   "performance": {"executor":"codex","model":"gpt-6.2-sol","effort":"medium","agent":"performance-engineer","maxWeekly":70,"fallback":[{"executor":"claude","model":"sonnet","agent":"performance-engineer"}],"skills":[]},
   "docs": {"executor":"codex","model":"gpt-6-luna","effort":"low","agent":"docs-writer","maxWeekly":85,"fallback":[{"executor":"claude","model":"haiku","agent":"docs-writer"}],"skills":[]},
   "review": {"executor":"codex","model":"gpt-6.2-sol","effort":"low","riskEffort":"medium","agent":"cross-reviewer","skills":[]},
+  "plan-review": {"executor":"codex","model":"gpt-6.2-sol","effort":"high","agent":"cross-reviewer","skills":[]},
   "requirements": {"executor":"claude","model":"opus","effort":"medium","agent":"requirements-analyst","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "architect": {"executor":"claude","model":"opus","effort":"high","agent":"architect","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "plan": {"executor":"claude","model":"opus","effort":"medium","agent":"planner","codex":{"model":"gpt-6.2-sol","effort":"high"}},
