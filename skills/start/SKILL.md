@@ -17,6 +17,7 @@ O contexto mora em arquivos, não no chat anterior. Esta skill traz só o necess
    - a fase do ciclo de cada tarefa em andamento. As fases são Início (direção), Meio (execução e revisão), Fim (merge e verificação) e Mudança (nível que subiu, emenda ou `BLOCKED`).
 
    No Linear, a fase vai no label `fase:<início|meio|fim|mudança>`, que o orquestrador mantém. Fora do resumo, aviso imediato ao Alify só para incidente ou decisão dele.
+4b. **Fila de PRs (Task 17).** Nos repositórios com PR pronto, rode `node ~/.claude/skills/delegate/delegate.mjs queue <repo>` em simulação e resuma as decisões em uma linha por PR. Se o repositório estiver como `valer` em `gravity-map.json`, rode com `--apply`. Até a Task 17 entregar o comando, pule este passo com a nota "fila ainda não instalada".
 5. **Modelo.** Se a sessão for de execução e o modelo atual não for Sonnet, avise: "esta sessão é de execução; troque para Sonnet com /model sonnet". Se for de decisão e não for Opus, avise o inverso.
 6. **Siga.** Com o plano identificado, use `superpowers:subagent-driven-development` (despachando pela skill `delegate`, que decide por tarefa entre Codex e Claude; quando ela devolve `reserved`, abra o subagente Claude com o agente indicado) a partir do próximo passo do Status. Um cartão por mudança lógica e um commit por cartão; uma tarefa vira um PR. Ao fim de cada tarefa, atualize `## Status`, o Linear e o label de fase antes de puxar a próxima.
 

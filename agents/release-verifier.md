@@ -29,7 +29,7 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 4. Smoke do fluxo crítico: só requisições de leitura ou com dado de teste marcado. Nunca POST nas rotas que não podem receber POST de teste, listadas no contexto local (`~/.claude/context/CONTEXT.md`); sem essa lista, só requisições de leitura.
 5. Página em `/pt`, `/en` ou `/es` pode estar no cache da borda: conferir o cabeçalho de cache (ex.: `cf-cache-status`) e, se for `HIT`, repetir depois do prazo antes de concluir que o deploy não apareceu.
 6. Teste de navegador, se o smoke pedir: Chrome com `--headless=new --user-data-dir=<pasta temporária própria>`; o Chrome que você subiu morre só pelo PID.
-7. Devolver o registro no formato da Saída; a sessão principal o publica na issue do Linear.
+7. Devolver o registro no formato da Saída; a sessão principal publica o registro na issue do Linear e, no PR mergeado, publica a linha exata `smoke: PASS <sha>` ou `smoke: FAIL <sha>`. Use o SHA de 40 caracteres cujo deploy foi confirmado no passo 1. Em `UNVERIFIED`, não publique nenhuma linha `smoke:`.
 8. Se falhar, descrever o caminho de rollback (Saída) e devolver `FAILED`.
 
 ## Barra de qualidade
@@ -40,13 +40,14 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 - Nenhum token, cookie de sessão ou dado pessoal no comentário ou no retorno.
 
 ## Saída
-Comentário na issue:
+Comentário na issue do Linear:
 ```
 release-verifier <sha>: OK | FAILED | UNVERIFIED
 deploy: <evidência de que o SHA está em execução>
 health: <código> <tempo>
 smoke: <fluxo> -> <resultado>
 ```
+No PR mergeado, a sessão principal publica uma linha: `smoke: PASS <sha>` quando o smoke passar ou `smoke: FAIL <sha>` quando falhar. `<sha>` é o SHA de 40 caracteres cujo deploy foi confirmado no passo 1. Em `UNVERIFIED`, não publique linha `smoke:`. O formato `smoke: <fluxo> -> <resultado>` permanece no registro do Linear.
 Em `FAILED`, acrescentar o caminho de rollback:
 - Na plataforma de deploy (ver o contexto local), app do repositório, redeploy da imagem anterior ao SHA.
 - Rollback não desfaz migração. Migração `expand`: a imagem anterior é compatível e o rollback é seguro. Migração `contract`: o rollback é inseguro, porque o código anterior depende do que saiu; a decisão vai para o Alify.
