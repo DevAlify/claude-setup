@@ -1850,3 +1850,99 @@ test('review round 2 raises the level: --previous from simples with --level alta
   assert.equal(meta.effort, 'high');
   assert.equal(effortOf(calls().at(-1)), 'high');
 });
+
+function receivedReviewPrompt(result) {
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const { id } = JSON.parse(result.stdout);
+  return { id, prompt: readFileSync(join(process.env.AGENT_RUNS_DIR, id, 'received-prompt.txt'), 'utf8') };
+}
+
+test('review card sends the exact card text and records its path in meta.json', () => {
+  const { base, repo } = sandbox();
+  const card = join(base, 'review card.md');
+  const text = '# Review acceptance\n\n- Preserve café and  spacing.\n';
+  writeFileSync(card, text);
+
+  const { id, prompt } = receivedReviewPrompt(reviewCli(repo, 'main', '--level', 'media', '--card', card));
+  assert.ok(prompt.includes(text), 'review prompt is missing the exact card text');
+  assert.equal(metaOf(id).card, card);
+});
+
+test('review card sends repeated --card inputs in CLI order', () => {
+  const { base, repo } = sandbox();
+  const first = join(base, 'a.md');
+  const second = join(base, 'b.md');
+  const firstText = '# Acceptance for Zulu\n- Complete the first change.';
+  const secondText = '# Acceptance for Alpha\n- Complete the next change.';
+  writeFileSync(first, firstText);
+  writeFileSync(second, secondText);
+
+  const forward = reviewCli(repo, 'main', '--level', 'media', '--card', first, '--card', second);
+  const reverse = reviewCli(repo, 'main', '--level', 'media', '--card', second, '--card', first);
+  for (const [result, leadingText, trailingText] of [
+    [forward, firstText, secondText],
+    [reverse, secondText, firstText],
+  ]) {
+    const { prompt } = receivedReviewPrompt(result);
+    const leadingIndex = prompt.indexOf(leadingText);
+    const trailingIndex = prompt.indexOf(trailingText);
+    assert.notEqual(leadingIndex, -1, 'review prompt is missing the first card');
+    assert.notEqual(trailingIndex, -1, 'review prompt is missing the second card');
+    assert.ok(leadingIndex < trailingIndex, 'review prompt must follow the CLI card order');
+  }
+});
+
+test('review card rejects missing or unreadable files before invoking Codex', () => {
+  const { base, repo } = sandbox();
+  const calls = recordCodexArgs(base);
+  const missing = join(base, 'missing.md');
+  const unreadable = join(base, 'directory.md');
+  mkdirSync(unreadable);
+
+  const statuses = [missing, unreadable].map(card => {
+    const result = reviewCli(repo, 'main', '--level', 'media', '--card', card);
+    assert.ifError(result.error);
+    assert.equal(result.signal, null);
+    return result.status;
+  });
+  assert.ok(statuses.every(status => status !== 0),
+    `invalid card paths must be refused (missing: ${statuses[0]}, unreadable: ${statuses[1]}, Codex calls: ${calls().length})`);
+  assert.equal(calls().length, 0, 'Codex received an invalid card request');
+});
+
+test('review card includes the card in the --delta prompt', () => {
+  const { repo, card } = sandbox();
+  const { id: firstId } = receivedReviewPrompt(reviewCli(repo, 'main', '--level', 'media'));
+  commitFile(repo, 'delta-change.txt');
+
+  const { id, prompt } = receivedReviewPrompt(reviewCli(repo, 'main', '--delta', firstId, '--card', card));
+  assert.ok(prompt.includes(readFileSync(card, 'utf8')), 'delta prompt is missing the exact card text');
+  assert.equal(metaOf(id).delta, firstId);
+});
+
+test('review card includes the card in the --previous round-two prompt', () => {
+  const { repo, card } = sandbox();
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = reviewCli(repo, 'main', '--level', 'media');
+  delete process.env.FAKE_CODEX_VERDICT;
+  const { id: firstId } = receivedReviewPrompt(first);
+  assert.equal(metaOf(firstId).status, 'CHANGES_REQUIRED');
+  commitFile(repo, 'round-two-change.txt');
+
+  const { id, prompt } = receivedReviewPrompt(reviewCli(repo, 'main', '--previous', firstId, '--card', card));
+  assert.ok(prompt.includes(readFileSync(card, 'utf8')), 'round-two prompt is missing the exact card text');
+  assert.equal(metaOf(id).round, 2);
+});
+
+test('review card leaves the existing prompt unchanged when --card is omitted', () => {
+  const { repo } = sandbox();
+  const { prompt } = receivedReviewPrompt(reviewCli(repo, 'main', '--level', 'media'));
+
+  assert.equal(prompt, [
+    'REVIEW BODY',
+    '',
+    'Base resolvida: main. Revise o diff inteiro com git diff main (inclui mudanças não commitadas)' +
+      ' e os commits com git log main..HEAD. Devolva o JSON do schema review.schema.json: verdict, summary, findings.',
+  ].join('\n'));
+});
