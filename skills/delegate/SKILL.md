@@ -97,7 +97,10 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 6. **Revisão cruzada (teto pelo nível, sem ciclo reaberto).** Roda uma vez por tarefa, sobre a branch do último cartão, que traz todos os commits.
    - A base da revisão é a base da tarefa (a `Base:` do primeiro cartão), nunca a branch do cartão anterior.
    - Num PR misto, cada fornecedor revisa os commits do outro, pelo registro de autoria.
-   - Para código do Codex, abra um subagente Claude com `subagent_type: cross-reviewer`, apontando para o cartão, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`.
+   - O revisor recebe todos os cartões da tarefa, com os commits de cada um, e confere cada parte pelos critérios e arquivos permitidos do cartão dela.
+     - Até a Task 13 (`--card`), a revisão do Codex sobre uma tarefa do Claude com mais de um cartão roda pela conferência só leitura (abaixo), com todos os cartões no brief.
+     - Tarefa de um cartão segue pela ponte.
+   - Para código do Codex, abra um subagente Claude com `subagent_type: cross-reviewer`, apontando para todos os cartões, a worktree, o diff `git -C <worktree> diff <base-resolvida>` e o histórico `git -C <worktree> log <base-resolvida>..HEAD`. O retorno segue `review.schema.json`.
    - `APPROVE` libera o passo 7.
    - `CHANGES_REQUIRED` exige correção via `resume` e uma conferência incremental: passe ao revisor os achados e o SHA revisado, e peça que confira só esses achados e o diff da correção.
    - **Força pelo nível, até a Fase 2:**
