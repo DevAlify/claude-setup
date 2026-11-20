@@ -29,11 +29,13 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 4. Smoke do fluxo crítico: só requisições de leitura ou com dado de teste marcado. Nunca POST nas rotas que não podem receber POST de teste, listadas no contexto local (`~/.claude/context/CONTEXT.md`); sem essa lista, só requisições de leitura.
 5. Página em `/pt`, `/en` ou `/es` pode estar no cache da borda: conferir o cabeçalho de cache (ex.: `cf-cache-status`) e, se for `HIT`, repetir depois do prazo antes de concluir que o deploy não apareceu.
 6. Teste de navegador, se o smoke pedir: Chrome com `--headless=new --user-data-dir=<pasta temporária própria>`; o Chrome que você subiu morre só pelo PID.
-7. Devolver o registro no formato da Saída; a sessão principal publica o registro na issue do Linear e, no PR mergeado, publica a linha exata `smoke: PASS <sha>` ou `smoke: FAIL <sha>`. Use o SHA de 40 caracteres cujo deploy foi confirmado no passo 1. Em `UNVERIFIED`, não publique nenhuma linha `smoke:`.
+7. Determinar o veredito e o SHA de merge. `OK` exige deploy confirmado, health em 200 e smoke ok. `FAILED` exige que o SHA esteja confirmado em execução e que health ou smoke tenha falhado. `UNVERIFIED` significa que não foi possível confirmar o deploy do SHA; `NEEDS_CONTEXT` significa que falta contexto ou evidência exigida.
+8. No registro do Linear, use o formato da Saída. Só depois de registrar no Linear com a evidência, a sessão principal publica no PR a linha exata indicada em `pr_signal`. Use o SHA de 40 caracteres do commit de merge na `main` que a plataforma implantou, nunca o SHA da branch do PR. Obtenha-o da evidência do deploy ou confirme com `git rev-parse`; nunca publique SHA abreviado. Para `OK`, `pr_signal` é `smoke: PASS <sha>`; para `FAILED`, é `smoke: FAIL <sha>`. Em `UNVERIFIED` e `NEEDS_CONTEXT`, `pr_signal` é `nenhum` e não publique nenhuma linha `smoke:`.
 8. Se falhar, descrever o caminho de rollback (Saída) e devolver `FAILED`.
 
 ## Barra de qualidade
-- `OK` só com a evidência de que o SHA recebido está em execução, citada no comentário.
+- `OK` só com deploy confirmado para o SHA de merge na `main`, health em 200 e smoke ok; cite a evidência no comentário.
+- `FAILED` e a linha `smoke: FAIL <sha>` só quando o SHA de merge na `main` estiver confirmado em execução e health ou smoke tiver falhado.
 - Health check com 200 em até 2 s em 3 chamadas seguidas, após o deploy.
 - Smoke com o status HTTP e o trecho de resposta esperado conferidos, não só o status.
 - Comentário no Linear com o SHA, os comandos e as saídas reais.
@@ -42,12 +44,12 @@ Confirmar que o que foi mergeado está no ar e funcionando, não só que o conta
 ## Saída
 Comentário na issue do Linear:
 ```
-release-verifier <sha>: OK | FAILED | UNVERIFIED
+release-verifier <sha>: OK | FAILED | UNVERIFIED | NEEDS_CONTEXT
 deploy: <evidência de que o SHA está em execução>
 health: <código> <tempo>
-smoke: <fluxo> -> <resultado>
+fluxo: <fluxo> -> <resultado>
 ```
-No PR mergeado, a sessão principal publica uma linha: `smoke: PASS <sha>` quando o smoke passar ou `smoke: FAIL <sha>` quando falhar. `<sha>` é o SHA de 40 caracteres cujo deploy foi confirmado no passo 1. Em `UNVERIFIED`, não publique linha `smoke:`. O formato `smoke: <fluxo> -> <resultado>` permanece no registro do Linear.
+O campo `fluxo: <fluxo> -> <resultado>` registra o resultado do fluxo no Linear e não é o sinal do PR. Preencha `pr_signal` no Retorno com a linha exata a publicar (`smoke: PASS <sha>` ou `smoke: FAIL <sha>`) ou `nenhum`. A publicação no PR ocorre apenas depois do registro no Linear com a evidência. Se o deploy falhar sem confirmar o SHA em execução, não publique linha `smoke:`: isso é intencional; a fila espera e pausa.
 Em `FAILED`, acrescentar o caminho de rollback:
 - Na plataforma de deploy (ver o contexto local), app do repositório, redeploy da imagem anterior ao SHA.
 - Rollback não desfaz migração. Migração `expand`: a imagem anterior é compatível e o rollback é seguro. Migração `contract`: o rollback é inseguro, porque o código anterior depende do que saiu; a decisão vai para o Alify.
@@ -65,3 +67,4 @@ Em `FAILED`, acrescentar o caminho de rollback:
 - `smoke`: comando e saída.
 - `rollback`: o caminho descrito, só em `FAILED`.
 - `linear`: link do comentário criado.
+- `pr_signal`: linha exata a publicar no PR após o registro no Linear, ou `nenhum`.
