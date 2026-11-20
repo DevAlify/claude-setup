@@ -1,9 +1,15 @@
-export function fakeGh(pullRequests, merge) {
+export function fakeGh(pullRequests, merge, checkRuns = () => []) {
   const calls = [];
 
   function gh(args) {
     calls.push([...args]);
     const [subject, command, number] = args;
+    if (subject === 'api') {
+      const match = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/check-runs(?:\?.*)?$/.exec(String(command));
+      if (!match) throw new Error(`Unexpected gh call: ${args.join(' ')}`);
+      const runs = checkRuns(match[1]);
+      return JSON.stringify({ total_count: runs.length, check_runs: runs });
+    }
     if (subject !== 'pr') throw new Error(`Unexpected gh call: ${args.join(' ')}`);
 
     if (command === 'list') {

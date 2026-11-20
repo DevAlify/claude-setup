@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -99,17 +99,25 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge } = {}) {
     return pr;
   }
 
+  const hooks = { beforeLsRemote: undefined, mergeError: false };
+  const checkRuns = new Map();
   const github = fakeGh(prs, (pr) => {
+    if (hooks.mergeError) throw new Error('merge rejected by fake gh');
     beforeMerge?.(advance);
     const oid = mergeCommit(text('rev-parse', MAIN), pr.headRefOid);
     setMain(oid);
     return { state: 'MERGED', mergedAt: MERGED, mergeCommit: { oid } };
-  });
+  }, (sha) => checkRuns.get(sha) ?? []);
 
   const gitCalls = [];
   function git(args) {
     gitCalls.push([...args]);
     if (args[0] === 'fetch') return '';
+    if (args[0] === 'ls-remote') {
+      const hook = hooks.beforeLsRemote;
+      hooks.beforeLsRemote = undefined;
+      hook?.();
+    }
     if (args[0] === 'ls-remote') return text('rev-parse', MAIN) + '\trefs/heads/main\n';
     assert.ok(
       ['diff', 'rev-parse', 'show', 'rev-list', 'remote', 'merge-base', 'merge-tree', 'cat-file', 'log', 'ls-tree'].includes(args[0]),
@@ -138,7 +146,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge } = {}) {
   }
 
   return {
-    addPr, advance, base, commit, github, gitCalls, local, mergeCommit, repoDir, run, setMain,
+    addPr, advance, base, checkRuns, commit, github, gitCalls, hooks, local, mergeCommit, repoDir, run, setMain,
     stateFile: join(stateDir, 'example-owner-queue-fixture.json'),
   };
 }
@@ -277,7 +285,7 @@ test('apply in aviso leaves approved PRs unmerged', async (t) => {
   finalReview(pr);
   const result = await run({ apply: true });
 
-  assert.equal(result.decisions.find(({ number }) => number === 1)?.merged, false);
+  decision(result, 1, 'MERGE');
   assert.deepEqual(github.mergeCalls(), []);
 });
 
@@ -296,6 +304,18 @@ test('apply in valer waits when main advances during integrate', async (t) => {
 
   assert.deepEqual(calls, [[pr.headRefOid, base]]);
   decision(result, 1, 'WAIT');
+  assert.deepEqual(github.mergeCalls(), []);
+});
+
+test('apply in valer waits without merging or rerunning integrate when main advances after a reused PASS', async (t) => {
+  const { addPr, advance, hooks, run, github } = fixture(t);
+  addPr(1);
+  hooks.beforeLsRemote = () => advance('docs/raced-after-capture.md');
+  const calls = [];
+  const result = await run({ apply: true, integrate: (...args) => { calls.push(args); return 'PASS'; } });
+
+  decision(result, 1, 'WAIT');
+  assert.deepEqual(calls, []);
   assert.deepEqual(github.mergeCalls(), []);
 });
 
@@ -464,4 +484,135 @@ test('valer without allowedAuthors blocks every PR and issues no merge', async (
   const result = await run({ apply: true, allowedAuthors: undefined });
   for (const number of [1, 2]) decision(result, number, 'BLOCK', /allowedAuthors ausente/i);
   assert.deepEqual(github.mergeCalls(), []);
+});
+
+for (const conclusion of ['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required']) {
+  test('broken main CI (' + conclusion + ') pauses a repository without deploy and every PR waits', async (t) => {
+    const { addPr, checkRuns, local, run, github, stateFile } = fixture(t);
+    addPr(1);
+    addPr(2);
+    checkRuns.set(local('rev-parse', MAIN).trim(), [
+      { name: 'lint', status: 'completed', conclusion: 'success' },
+      { name: 'ci', status: 'completed', conclusion },
+    ]);
+
+    const result = await run({ apply: true });
+    assertPaused(result, stateFile, /main/i);
+    for (const number of [1, 2]) decision(result, number, 'WAIT');
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+for (const [name, runs] of [['empty', []], ['pending only', [{ name: 'ci', status: 'in_progress', conclusion: null }]]]) {
+  test('main CI with ' + name + ' check-runs is not broken and the PR merges', async (t) => {
+    const { addPr, checkRuns, local, run, github, stateFile } = fixture(t);
+    const pr = addPr(1);
+    checkRuns.set(local('rev-parse', MAIN).trim(), runs);
+
+    const result = await run({ apply: true });
+    assert.equal(result.paused, false);
+    decision(result, 1, 'MERGE', undefined, true);
+    assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+    assert.equal(existsSync(stateFile), false);
+  });
+}
+
+for (const [name, fields] of [
+  ['pending check', { statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] }],
+  ['blocked merge state', { mergeStateStatus: 'BLOCKED' }],
+]) {
+  test('stalled CI (' + name + ') needs final-review on the current HEAD', async (t) => {
+    const { addPr, run } = fixture(t);
+    const pr = addPr(1, fields);
+
+    decision(await run(), 1, 'BLOCK', /final-review/i);
+    pr.comments.push(comment('final-review: APPROVE tech-lead ' + OLD_SHA));
+    decision(await run(), 1, 'BLOCK', /final-review/i);
+    finalReview(pr);
+    decision(await run(), 1, 'MERGE');
+  });
+}
+
+// Lock file contract: <stateFile>.lock holds JSON { pid, since } (since in epoch ms).
+function deadPid() {
+  return spawnSync(process.execPath, ['-e', '']).pid;
+}
+
+for (const [name, owner] of [
+  ['a dead owner', () => ({ pid: deadPid(), since: NOW - 60_000 })],
+  ['an owner older than 2 hours', () => ({ pid: process.pid, since: NOW - 3 * 3_600_000 })],
+]) {
+  test('queue resumes a lock left by ' + name, async (t) => {
+    const { addPr, run, github, stateFile } = fixture(t);
+    const lockFile = stateFile + '.lock';
+    writeFileSync(lockFile, JSON.stringify(owner()));
+    const pr = addPr(1);
+
+    decision(await run({ apply: true }), 1, 'MERGE', undefined, true);
+    assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+    assert.equal(existsSync(lockFile), false);
+  });
+}
+
+test('queue fails clearly naming the pid when the lock owner is alive and recent', async (t) => {
+  const { addPr, run, github, stateFile } = fixture(t);
+  const lockFile = stateFile + '.lock';
+  const lock = JSON.stringify({ pid: process.pid, since: NOW - 60_000 });
+  writeFileSync(lockFile, lock);
+  addPr(1);
+
+  await assert.rejects(run({ apply: true }), (error) => error.message.includes(String(process.pid)));
+  assert.deepEqual(github.mergeCalls(), []);
+  assert.equal(readFileSync(lockFile, 'utf8'), lock);
+});
+
+for (const [name, body, author] of [
+  ['plain', 'BLOCKED: unresolved finding', OWNER],
+  ['marker from any author', '<!-- queue-marker -->\nBLOCKED: unresolved finding', 'untrusted-example'],
+]) {
+  test('a ' + name + ' BLOCKED comment blocks the PR', async (t) => {
+    const { addPr, run, github } = fixture(t);
+    const pr = addPr(1);
+    pr.comments.push(comment(body, { author: { login: author } }));
+
+    decision(await run({ apply: true }), 1, 'BLOCK', /BLOCKED/);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+for (const [name, check] of [
+  ['failed CheckRun', { __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
+  ['StatusContext FAILURE', { __typename: 'StatusContext', context: 'ci', state: 'FAILURE' }],
+  ['StatusContext ERROR', { __typename: 'StatusContext', context: 'ci', state: 'ERROR' }],
+]) {
+  test('PR CI failure (' + name + ') blocks the PR even with final-review', async (t) => {
+    const { addPr, run, github } = fixture(t);
+    const pr = addPr(1, { statusCheckRollup: [check] });
+    finalReview(pr);
+
+    decision(await run({ apply: true }), 1, 'BLOCK', /CI/);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+test('a failing gh pr merge on an unchanged OPEN PR waits without pausing the repository', async (t) => {
+  const { addPr, hooks, run, github, stateFile } = fixture(t);
+  const pr = addPr(1);
+  hooks.mergeError = true;
+
+  const result = await run({ apply: true });
+  assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+  decision(result, 1, 'WAIT', /merge/i);
+  assert.equal(result.paused, false);
+  assert.equal(existsSync(stateFile), false);
+});
+
+test('a dependency whose gh pr view fails only holds the dependent PR', async (t) => {
+  const { addPr, run } = fixture(t);
+  addPr(1, { body: 'Gravidade: simples\nDepende de #99', createdAt: '2026-01-01T10:00:00Z' });
+  addPr(2, { createdAt: '2026-01-01T10:01:00Z' });
+
+  const result = await run();
+  decision(result, 1, 'WAIT', /depend/i);
+  decision(result, 2, 'MERGE');
 });
