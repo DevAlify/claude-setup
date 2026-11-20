@@ -419,11 +419,8 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
 | §12 O que sai | 3, 20, 23 |
 
 ## Status
-- **Feito:**
-  - spec v3 e este plano, mergeados no PR #71 (19/11/2026), com a revisão `--plan` e a decisão do `tech-lead`;
-  - coleta de linha de base;
-  - Onda 1: Tasks 1 a 10 commitadas no branch `feat/v3-fase-1`.
-- **Em andamento:** revisão e merge da Onda 1.
-- **Travado:** nada.
-- **Condição** (decisão do `tech-lead` no #71): se alguma tarefa da Onda 1 tivesse saído pela ponte, os commits dela receberiam a cruzada do `cross-reviewer` (effort high). Não aconteceu: o Claude fez toda a Onda 1.
-- **Próximo passo:** merge da Onda 1 e `sync-codex`. Depois, as Tasks 11 e 15 em paralelo, cada uma com o `test-engineer` antes.
+- **Feito:** spec e plano (#71, #73); Onda 1 mergeada no #74 (20/11/2026), com a V3 Fase 1 em vigor e o `sync-codex` feito; memória da prioridade por impacto (#75).
+- **Em andamento:** Task 11 em revisão final (#76); Task 15 no cartão do guard.
+- **Nota:** a Task 5 foi cumprida pela conferência do delta só leitura (`codex exec`, Sol alto, com o parecer anterior), e não pelo `review <SHA>` da ponte, que não leva o parecer.
+- **Minor pendente** (próxima mudança da skill `delegate`, até a Task 20): exigir `APPROVE` do Argos sem achado Critical ou Important antes de registrar `final-review: APPROVE argos <sha>`.
+- **Próximo passo** (ordem por impacto, memória `feedback-prioridade-impacto`): Task 15, depois a fila (Tasks 17a e 17), e então as Tasks 12, 13, 14 e 16.
