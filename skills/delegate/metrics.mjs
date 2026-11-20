@@ -1,0 +1,275 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { normalizeLevel } from './gravity.mjs';
+
+const HOUR = 3600e3;
+const LEVELS = ['simples', 'media', 'alta'];
+const RECORD = /^review-record:[ \t]+(.*)$/;
+const SMOKE = /^smoke:[ \t]+(?:PASS|FAIL)[ \t]+([a-f0-9]{40})$/i;
+const READY_APPROX = 'Pronto para revisão é aproximado pelo horário do último commit do cartão; vale a abertura do PR quando o PR está sem último commit ou quando o último commit veio depois da primeira revisão.';
+
+// Lines of a comment body outside fenced code, quotes and HTML comments (same rule as queue.mjs, which does not export it).
+function lines(body) {
+  let fence;
+  const out = [];
+  for (const raw of String(body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, '').split(/\r\n?|\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence) { if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined; }
+    else if (marker) fence = marker[1];
+    else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(raw)) out.push(raw.trim());
+  }
+  return out;
+}
+
+const matches = (comments, re) => comments.flatMap((c) => lines(c.body).map((l) => re.exec(l)).filter(Boolean).map((m) => ({ m, at: Date.parse(c.createdAt) })));
+const hours = (from, to) => {
+  const a = typeof from === 'number' ? from : Date.parse(from), b = typeof to === 'number' ? to : Date.parse(to);
+  return Number.isFinite(a) && Number.isFinite(b) ? (b - a) / HOUR : undefined;
+};
+// Nearest-rank: index ceil(p*n)-1 of the sorted list.
+const pct = (values, p) => values.length ? [...values].sort((x, y) => x - y)[Math.ceil(p * values.length) - 1] : null;
+const stat = (values) => ({ median: pct(values, 0.5), p90: pct(values, 0.9) });
+
+// Same rule as the queue: an allowed author and a comment never edited after its creation.
+const trusted = (c, allowed) => allowed.has(c.author?.login?.toLowerCase())
+  && !(c.lastEditedAt && Date.parse(c.lastEditedAt) !== Date.parse(c.createdAt));
+
+function describe(pr, allowed) {
+  const comments = pr.comments ?? [];
+  const records = matches(comments, RECORD).sort((a, b) => a.at - b.at).map(({ m }) =>
+    Object.fromEntries(m[1].split(/\s+/).map((kv) => kv.split(/=(.*)/s).slice(0, 2))));
+  const last = records.at(-1);
+  const calls = { codex: 0, claude: 0 };
+  let soFinal = 0;
+  for (const r of records) {
+    soFinal += Number(r['so-final']) || 0;
+    for (const part of (r.chamadas ?? '').split(',')) {
+      const [k, v] = part.split(':');
+      if (k in calls) calls[k] += Number(v) || 0;
+    }
+  }
+  return {
+    pr, soFinal, calls, initial: last?.['nivel-inicial'],
+    level: LEVELS.includes(last?.nivel) ? last.nivel : normalizeLevel(pr.body ?? ''),
+    hasRecord: records.length > 0,
+    issue: /^Issue:[ \t]+(\S+)/im.exec(pr.body ?? '')?.[1],
+    fixes: /^Corrige[ \t]+#(\d+)/im.exec(pr.body ?? '')?.[1],
+    crosses: matches(comments, /^cross-review:[ \t]/).map((x) => x.at).sort((a, b) => a - b),
+    approvals: matches(comments, /^final-review:[ \t]+APPROVE[ \t]+\S+[ \t]+([a-f0-9]{40})$/i)
+      .filter(({ m }) => m[1].toLowerCase() === pr.headRefOid?.toLowerCase()).map((x) => x.at).sort((a, b) => a - b),
+    verified: matches(comments.filter((c) => trusted(c, allowed)), SMOKE).some(({ m, at }) => m[1].toLowerCase() === pr.mergeCommit?.oid?.toLowerCase() && at > Date.parse(pr.mergedAt)),
+  };
+}
+
+export function aggregate({ prs = [], metas = [], issues = [], now = Date.now(), allowedAuthors = [] }) {
+  const allowed = new Set(allowedAuthors.map((a) => a.toLowerCase()));
+  const created = new Map(issues.map((i) => [i.id, i.createdAt]));
+  const all = prs.map((p) => describe(p, allowed));
+  const merged = all.filter((d) => d.pr.mergedAt);
+  const acc = {};
+  const keep = (list, v) => v !== undefined && list.push(v);
+  for (const d of merged) {
+    const { pr } = d;
+    const cell = ((acc[pr.repo] ??= {})[d.level] ??= { n: 0, records: 0, lead: [], commit: [], review: [], merge: [], soFinal: 0, calls: { codex: 0, claude: 0 }, escapes: 0, simplesCandidates: 0, simplesPromoted: 0 });
+    cell.n++;
+    keep(cell.lead, created.has(d.issue) ? hours(created.get(d.issue), pr.mergedAt) : undefined);
+    keep(cell.commit, hours(pr.firstCommitAt, pr.mergedAt));
+    // Ready is approximated by the last commit; if it came after the first review, the PR opening is used instead.
+    const last = Date.parse(pr.lastCommitAt ?? pr.createdAt);
+    const ready = last > d.crosses[0] ? Date.parse(pr.createdAt) : last;
+    const cross = d.crosses.find((t) => t >= ready);
+    keep(cell.review, cross === undefined ? undefined : (cross - ready) / HOUR);
+    const approved = d.approvals.filter((t) => t <= Date.parse(pr.mergedAt)).at(-1);
+    keep(cell.merge, approved === undefined ? undefined : hours(approved, pr.mergedAt));
+    if (d.hasRecord) cell.records++;
+    cell.soFinal += d.soFinal;
+    cell.calls.codex += d.calls.codex;
+    cell.calls.claude += d.calls.claude;
+    if (d.initial === 'simples') {
+      cell.simplesCandidates++;
+      if (d.level !== 'simples') cell.simplesPromoted++;
+    }
+  }
+  // An escape counts at the level of its merged origin (Corrige #n, same repo); the escape label without an origin is reported apart.
+  const escapesUnlinked = {};
+  for (const d of all) {
+    const o = d.fixes && merged.find((x) => x.pr.repo === d.pr.repo && String(x.pr.number) === d.fixes);
+    if (o) acc[o.pr.repo][o.level].escapes++;
+    else if ((d.pr.labels ?? []).includes('escape')) escapesUnlinked[d.pr.repo] = (escapesUnlinked[d.pr.repo] ?? 0) + 1;
+  }
+  const byRepoLevel = {};
+  for (const [repo, levels] of Object.entries(acc)) {
+    byRepoLevel[repo] = {};
+    for (const [level, c] of Object.entries(levels)) {
+      byRepoLevel[repo][level] = { count: c.n, leadTimeHours: stat(c.lead), commitToMergeHours: stat(c.commit),
+        reviewWaitHours: stat(c.review), mergeWaitHours: stat(c.merge), soFinal: c.soFinal, calls: c.calls, deliveriesWithRecord: c.records,
+        callsPerDelivery: { codex: c.records ? c.calls.codex / c.records : 0, claude: c.records ? c.calls.claude / c.records : 0 },
+        escapes: c.escapes, simplesCandidates: c.simplesCandidates, simplesPromoted: c.simplesPromoted };
+    }
+  }
+  // A delivery is a merged PR linked (branch) to a DONE non-review meta; tokens average over the deliveries that carry usage.
+  const tally = { codex: { deliveries: 0, withUsage: 0, tokens: 0 }, claude: { deliveries: 0, withUsage: 0, tokens: 0 } };
+  for (const d of merged) {
+    const m = metas.find((x) => x.branch === d.pr.headRefName && x.status === 'DONE' && x.role !== 'review' && x.role !== 'plan-review');
+    const who = m && tally[m.routedTo?.executor ?? m.executor];
+    if (!who) continue;
+    who.deliveries++;
+    if (m.usage) { who.withUsage++; who.tokens += (m.usage.input_tokens ?? 0) + (m.usage.output_tokens ?? 0); }
+  }
+  const verified = merged.filter((d) => d.verified);
+  const fixed = verified.filter((v) => merged.some((f) => f.fixes === String(v.pr.number) && f.pr.repo === v.pr.repo
+    && Date.parse(f.pr.mergedAt) > Date.parse(v.pr.mergedAt)));
+  return {
+    readyForReviewApprox: READY_APPROX,
+    byRepoLevel,
+    escapesUnlinked,
+    open: all.filter((d) => !d.pr.mergedAt).map((d) => ({ repo: d.pr.repo, number: d.pr.number, ageHours: hours(d.pr.createdAt, now) })),
+    byProvider: Object.fromEntries(Object.entries(tally).map(([k, v]) =>
+      [k, { deliveries: v.deliveries, tokensPerDelivery: v.withUsage ? v.tokens / v.withUsage : 0 }])),
+    deploys: { verified: verified.length, withHotfixOrRollback: fixed.length, fraction: verified.length ? fixed.length / verified.length : 0 },
+  };
+}
+
+const fmt = (s) => (s.median === null ? '-' : `${s.median.toFixed(1)}/${s.p90.toFixed(1)}`);
+
+export function render(out) {
+  const rows = [];
+  for (const [repo, levels] of Object.entries(out.byRepoLevel)) {
+    for (const [l, c] of Object.entries(levels)) {
+      rows.push(`metrics: ${repo} ${l} n=${c.count} lead=${fmt(c.leadTimeHours)} commit=${fmt(c.commitToMergeHours)} revisao=${fmt(c.reviewWaitHours)} merge=${fmt(c.mergeWaitHours)} so-final=${c.soFinal} chamadas/entrega=codex:${c.callsPerDelivery.codex},claude:${c.callsPerDelivery.claude} (n=${c.deliveriesWithRecord}) escapes=${c.escapes} simples=${c.simplesCandidates},${c.simplesPromoted}`);
+    }
+  }
+  for (const [repo, n] of Object.entries(out.escapesUnlinked ?? {})) rows.push(`metrics: ${repo} escapes-sem-vinculo=${n}`);
+  rows.push(`metrics: abertos=${out.open.length}${out.open.map((o) => ` ${o.repo}#${o.number}(${o.ageHours.toFixed(1)}h)`).join('')}`);
+  for (const [k, v] of Object.entries(out.byProvider)) rows.push(`metrics: ${k} entregas=${v.deliveries} tokens/entrega=${Math.round(v.tokensPerDelivery)}`);
+  rows.push(`metrics: deploys verificados=${out.deploys.verified} com-hotfix-ou-rollback=${out.deploys.withHotfixOrRollback} fracao=${out.deploys.fraction.toFixed(2)}`);
+  rows.push(`metrics: ${out.readyForReviewApprox}`);
+  return rows;
+}
+
+const run = (bin, args, env) => execFileSync(bin, args, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
+
+const PAGE = 30;
+
+export async function collect({ gh, linear, since, repos }) {
+  const prs = [];
+  const warnings = [];
+  for (const repo of repos) {
+    try {
+      const raw = [];
+      for (let page = 1; ; page++) {
+        const batch = await gh.mergedPrs({ repo, since, page });
+        if (!batch.length) break;
+        raw.push(...batch);
+      }
+      if (raw.length >= 1000) warnings.push(`gh: ${repo} a busca atingiu o limite de 1.000 mergeados; o resultado pode estar truncado`);
+      try {
+        raw.push(...(await gh.openPrs({ repo })).filter((p) => p.mergedAt || p.state !== 'CLOSED'));
+      } catch (error) {
+        warnings.push(`gh: ${repo} consulta de abertos falhou (${error.code ?? error.status ?? 'erro'}); só os mergeados entram`);
+      }
+      for (const p of raw) {
+        if (p.commentsPageInfo?.hasNextPage) warnings.push(`gh: ${repo}#${p.number} tem mais de 100 comentários; só os primeiros foram lidos`);
+        prs.push({ number: p.number, repo, headRefOid: p.headRefOid, headRefName: p.headRefName, body: p.body, labels: (p.labels ?? []).map((l) => l.name),
+          createdAt: p.createdAt, mergedAt: p.mergedAt ?? null, mergeCommit: p.mergeCommit, firstCommitAt: p.commits?.[0]?.committedDate,
+          lastCommitAt: p.commits?.at(-1)?.committedDate, comments: (p.comments ?? []).map(({ body, createdAt, lastEditedAt, author }) => ({ body, createdAt, lastEditedAt, author })) });
+      }
+    } catch (error) {
+      warnings.push(`gh: ${repo} ignorado (${error.code ?? error.status ?? 'erro'})`);
+    }
+  }
+  const issues = [];
+  const ids = [...new Set(prs.map((p) => /^Issue:[ \t]+([A-Z]+-\d+)/im.exec(p.body ?? '')?.[1]).filter(Boolean))];
+  for (const id of ids) {
+    try {
+      const createdAt = await linear.issueCreatedAt(id);
+      if (createdAt) issues.push({ id, createdAt });
+    } catch (error) {
+      warnings.push(`linear: ${id} sem data de abertura (${error.code ?? error.status ?? 'erro'})`);
+    }
+  }
+  return { prs, issues, warnings };
+}
+
+const QUERY = `query($q: String!, $after: String) { search(query: $q, type: ISSUE, first: ${PAGE}, after: $after) {
+  pageInfo { hasNextPage endCursor }
+  nodes { ... on PullRequest { number headRefName body createdAt mergedAt state headRefOid mergeCommit { oid }
+    labels(first: 20) { nodes { name } }
+    first: commits(first: 1) { nodes { commit { committedDate } } }
+    last: commits(last: 1) { nodes { commit { committedDate } } }
+    comments(first: 100) { pageInfo { hasNextPage } nodes { body createdAt lastEditedAt author { login } } } } } } }`;
+
+// Real gh: GraphQL search with 30 PRs per page, so the node limit holds; each repo keeps its cursor between pages.
+function realGh(envFor) {
+  const cursors = new Map();
+  const fetchPage = (repo, q, after) => {
+    const args = ['api', 'graphql', '-f', `query=${QUERY}`, '-f', `q=${q}`];
+    if (after) args.push('-f', `after=${after}`);
+    const { search } = JSON.parse(run('gh', args, envFor(repo))).data;
+    const prs = search.nodes.filter((n) => n.number).map((n) => ({ ...n, labels: n.labels.nodes,
+      commits: [n.first.nodes[0]?.commit, n.last.nodes[0]?.commit].filter(Boolean), comments: n.comments.nodes, commentsPageInfo: n.comments.pageInfo }));
+    return { prs, next: search.pageInfo.hasNextPage ? search.pageInfo.endCursor : undefined };
+  };
+  return {
+    async mergedPrs({ repo, since, page }) {
+      if (page > 1 && !cursors.get(repo)) return [];
+      const { prs, next } = fetchPage(repo, `repo:${repo} is:pr is:merged merged:>=${since}`, page === 1 ? undefined : cursors.get(repo));
+      cursors.set(repo, next);
+      return prs;
+    },
+    async openPrs({ repo }) {
+      const all = [];
+      for (let after; ;) {
+        const { prs, next } = fetchPage(repo, `repo:${repo} is:pr is:open`, after);
+        all.push(...prs);
+        if (!next) return all;
+        after = next;
+      }
+    },
+  };
+}
+
+const realLinear = {
+  async issueCreatedAt(id) {
+    return JSON.parse(run('linear', ['issue', 'view', id, '--json', '--no-pager'], process.env)).createdAt;
+  },
+};
+
+export async function main(args, { runsDir }) {
+  const { values } = parseArgs({ args, options: { since: { type: 'string' } } });
+  const since = values.since ?? new Date(Date.now() - 30 * 24 * HOUR).toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Uso: delegate.mjs metrics [--since AAAA-MM-DD]');
+  let config = {};
+  try { config = JSON.parse(readFileSync(join(homedir(), '.claude', 'context', 'config.json'), 'utf8')); } catch { /* no local context: no owners */ }
+  const warnings = [];
+  const envs = new Map();
+  const allowedAuthors = [config.argosAuthor];
+  const repos = [];
+  for (const owner of config.owners ?? []) {
+    const account = Object.entries(config.accounts ?? {}).find(([n]) => n.toLowerCase() === owner.toLowerCase())?.[1];
+    try {
+      const env = { ...process.env };
+      if (account) env.GH_TOKEN = run('gh', ['auth', 'token', '--user', account], process.env).trim();
+      envs.set(owner.toLowerCase(), env);
+      allowedAuthors.push(account);
+      for (const { nameWithOwner } of JSON.parse(run('gh', ['repo', 'list', owner, '--no-archived', '--limit', '200', '--json', 'nameWithOwner'], env))) repos.push(nameWithOwner);
+    } catch (error) {
+      warnings.push(`metrics: aviso: dono ${owner} ignorado (${error.code ?? error.status ?? 'erro'}).`);
+    }
+  }
+  const { prs, issues, warnings: found } = await collect({ gh: realGh((repo) => envs.get(repo.split('/')[0].toLowerCase())), linear: realLinear, since, repos });
+  warnings.push(...found.filter((w) => !w.startsWith('linear:')).map((w) => `metrics: aviso: ${w}.`));
+  const noLinear = found.filter((w) => w.startsWith('linear:')).length;
+  if (noLinear) warnings.push(`metrics: aviso: linear CLI indisponível ou falhou em ${noLinear} issue(s); sem leadTimeHours nelas.`);
+  const metas = [];
+  const dir = runsDir();
+  if (existsSync(dir)) {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      try { if (e.isDirectory()) metas.push(JSON.parse(readFileSync(join(dir, e.name, 'meta.json'), 'utf8'))); } catch { /* run without readable meta */ }
+    }
+  }
+  return { lines: [...warnings, ...render(aggregate({ prs, metas, issues, now: Date.now(), allowedAuthors: allowedAuthors.filter(Boolean) }))], status: 'completed' };
+}
