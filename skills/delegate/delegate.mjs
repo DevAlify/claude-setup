@@ -702,6 +702,7 @@ const commands = {
       plan: args.includes('--plan'), astra: args.includes('--astra'), ok: flag('--ok'), previous, delta });
   },
   queue: async (args) => (await import('./queue.mjs')).main(args, { integrate, runsDir }),
+  metrics: async (args) => (await import('./metrics.mjs')).main(args, { runsDir }),
   integrate: async (args) => {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { cmd: { type: 'string' } } });
     const [worktree, base = 'origin/main'] = positionals;
@@ -731,7 +732,7 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--level simples|media|alta | --risk alto | --plan] [--astra --ok "<reason>"] [--previous <id> | --delta <id>] | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | usage [--claude]');
+    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--level simples|media|alta | --risk alto | --plan] [--astra --ok "<reason>"] [--previous <id> | --delta <id>] | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | metrics [--since AAAA-MM-DD] | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)
