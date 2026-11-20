@@ -2,7 +2,8 @@ Issue: ABC-00 https://linear.app/<workspace>/issue/ABC-00
 Função: backend
 Repositório: <caminho absoluto do checkout>
 Base: main
-Risco: normal | alto (alto = dinheiro, segurança, auth, migração; revisão do Codex com Sol medium)
+Gravidade: simples | media | alta (motivo; no simples, responda: quem é afetado, como percebemos o erro, como desfazemos)
+Risco: normal | alto (transição para a V3: alta = alto; simples e media = normal)
 Requer: <opcional: mcp, internet, navegador, separados por vírgula; deixe vazio se não precisar>
 Executor: <opcional; só "codex": roda no Codex uma função de executor Claude que tenha equivalente Codex no roles.json; vazio = roteamento normal>
 Spec/plano: <caminho do arquivo aprovado, ou "nenhum" para tarefa mecânica>
