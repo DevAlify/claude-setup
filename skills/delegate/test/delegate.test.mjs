@@ -1697,3 +1697,124 @@ test('review --delta checks the delta against any previous verdict in sol/high r
     assert.ok(prompt.includes(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'review.json'), 'utf8').trim()));
   }
 });
+
+// --- Task 12, round 2: delta on round 2, alias, fail-closed records, refusals ---
+
+const gitIn = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim();
+const commitFile = (dir, name) => { writeFileSync(join(dir, name), `${name}\n`); gitIn(dir, 'add', name); gitIn(dir, 'commit', '-m', name); };
+const runWithGravity = async (card, gravity) => {
+  writeFileSync(card, readFileSync(card, 'utf8') + `Gravidade: ${gravity}\n`);
+  return runTask({ cardPath: card });
+};
+
+test('review --delta after a round 2 CHANGES_REQUIRED uses the round 2 SHA and review.json, keeps its round, and sends sol/high in argv', async () => {
+  const { base, card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree, base: 'main' });
+  commitFile(worktree, 'fix-one.txt');
+  const second = await reviewTask({ worktree, previous: first.id });
+  assert.equal(second.round, 2);
+  assert.notEqual(second.headSha, first.headSha);
+  const secondReview = join(process.env.AGENT_RUNS_DIR, second.id, 'review.json');
+  writeFileSync(secondReview, JSON.stringify({ verdict: 'CHANGES_REQUIRED', summary: 'round two', findings: [{ severity: 'Important', message: 'SECOND-ROUND-FINDING' }] }));
+  commitFile(worktree, 'fix-two.txt');
+  delete process.env.FAKE_CODEX_VERDICT;
+  const calls = recordCodexArgs(base);
+  const r = reviewCli(worktree, 'main', '--delta', second.id);
+  assert.equal(r.status, 0, r.stderr);
+  const delta = metaOf(JSON.parse(r.stdout).id);
+  const prompt = readFileSync(join(process.env.AGENT_RUNS_DIR, delta.id, 'received-prompt.txt'), 'utf8');
+  assert.ok(prompt.includes(`git diff ${second.headSha}..HEAD`));
+  assert.ok(prompt.includes('SECOND-ROUND-FINDING'));
+  assert.ok(!prompt.includes(`git diff ${first.headSha}..HEAD`));
+  assert.equal(delta.round, second.round);
+  assert.equal(delta.rounds, second.rounds);
+  const args = calls().at(-1);
+  assert.equal(argOf(args, '-m'), 'gpt-6.2-sol');
+  assert.equal(effortOf(args), 'high');
+  assert.equal(argOf(args, '-s'), 'read-only');
+});
+
+test('review --risk alto on a run recorded as simples escalates to alta and sends high effort', async () => {
+  const { base, card } = sandbox();
+  const { worktree } = await runWithGravity(card, 'simples');
+  const calls = recordCodexArgs(base);
+  const plain = reviewCli(worktree, 'main');
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(metaOf(JSON.parse(plain.stdout).id).level, 'simples');
+  assert.equal(effortOf(calls().at(-1)), 'low');
+  const alto = reviewCli(worktree, 'main', '--risk', 'alto');
+  assert.equal(alto.status, 0, alto.stderr);
+  const meta = metaOf(JSON.parse(alto.stdout).id);
+  assert.equal(meta.level, 'alta');
+  assert.equal(meta.effort, 'high');
+  assert.equal(effortOf(calls().at(-1)), 'high');
+});
+
+test('review --risk normal is --level media with medium effort', () => {
+  const { base, repo } = sandbox();
+  const calls = recordCodexArgs(base);
+  const r = reviewCli(repo, 'main', '--risk', 'normal');
+  assert.equal(r.status, 0, r.stderr);
+  const meta = metaOf(JSON.parse(r.stdout).id);
+  assert.equal(meta.level, 'media');
+  assert.equal(meta.effort, 'medium');
+  assert.equal(effortOf(calls().at(-1)), 'medium');
+});
+
+for (const [name, content] of [
+  ['truncated', '{"id":"broken","role":"backend","worktree":'],
+  ['unreadable (not JSON)', 'not json at all'],
+  ['invalid startedAt', ({ worktree }) => JSON.stringify({ id: 'bad-time', role: 'backend', level: 'simples', worktree, startedAt: 'not-a-date' })],
+]) {
+  test(`review without flags fails closed to alta/high when a newer run meta.json is ${name}`, async () => {
+    const { base, card } = sandbox();
+    const { worktree } = await runWithGravity(card, 'simples');
+    await new Promise(done => setTimeout(done, 30));
+    const badDir = join(process.env.AGENT_RUNS_DIR, 'zz-newer-bad-run');
+    mkdirSync(badDir, { recursive: true });
+    writeFileSync(join(badDir, 'meta.json'), typeof content === 'function' ? content({ worktree }) : content);
+    const calls = recordCodexArgs(base);
+    const r = reviewCli(worktree, 'main');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(metaOf(JSON.parse(r.stdout).id).level, 'alta');
+    assert.equal(effortOf(calls().at(-1)), 'high');
+  });
+}
+
+test('review --delta and --previous are refused when the previous run is already a delta, and --delta rejects --level/--risk/--plan', async () => {
+  const { base, card } = sandbox();
+  const { worktree } = await runTask({ cardPath: card });
+  process.env.FAKE_CODEX_VERDICT = 'CHANGES_REQUIRED';
+  const first = await reviewTask({ worktree, base: 'main' });
+  const deltaRun = reviewCli(worktree, 'main', '--delta', first.id);
+  assert.equal(deltaRun.status, 0, deltaRun.stderr);
+  const delta = metaOf(JSON.parse(deltaRun.stdout).id);
+  assert.equal(delta.status, 'CHANGES_REQUIRED');
+  const calls = recordCodexArgs(base);
+  const refused = [
+    ['--delta', delta.id],
+    ['--previous', delta.id],
+    ['--delta', first.id, '--level', 'alta'],
+    ['--delta', first.id, '--risk', 'alto'],
+    ['--delta', first.id, '--plan'],
+  ];
+  for (const flags of refused) {
+    const r = reviewCli(worktree, 'main', ...flags);
+    assert.notEqual(r.status, 0, flags.join(' '));
+  }
+  assert.equal(calls().length, 0);
+});
+
+test('review inherits the run level when the worktree path differs only by case (win32)', { skip: process.platform !== 'win32' }, async () => {
+  const { base, card } = sandbox();
+  const { worktree } = await runWithGravity(card, 'simples');
+  const flipped = worktree[0] === worktree[0].toLowerCase() ? worktree[0].toUpperCase() + worktree.slice(1) : worktree[0].toLowerCase() + worktree.slice(1);
+  assert.notEqual(flipped, worktree);
+  const calls = recordCodexArgs(base);
+  const r = reviewCli(flipped, 'main');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(metaOf(JSON.parse(r.stdout).id).level, 'simples');
+  assert.equal(effortOf(calls().at(-1)), 'low');
+});
