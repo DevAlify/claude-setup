@@ -39,6 +39,7 @@ function expectMerge(ok, overrides = {}) {
       (reason) => typeof reason === 'string' && reason.trim(),
     ), 'denials must return an explanatory reason');
   }
+  return result.reasons;
 }
 
 test('example 1: valer allows simple PR with current cross-review and integrate and no required gates', () => {
@@ -216,4 +217,90 @@ test('Argos authorship: the configured author replaces the default bot', () => {
   const body = `final-review: APPROVE argos ${HEAD}`;
   expectMerge(false, { ...options, comments: [...ready, comment(body, 'argos-bot')] });
   expectMerge(true, { ...options, comments: [...ready, comment(body, 'custom-argos-bot')] });
+});
+
+for (const blocker of ['BLOCKED', 'BLOCKED: achado demonstrado']) {
+  test(`blocker: ${blocker} holds an otherwise ready merge`, () => {
+    expectMerge(false, { comments: [...ready, comment(blocker)] });
+  });
+}
+
+test('a later UNBLOCKED with a SHA and reason clears all earlier blockers', () => {
+  const unblock = comment(`UNBLOCKED ${HEAD} regression reviewed`);
+  const blocked = [...ready, comment('BLOCKED'), comment(`BLOCKED ${OLD} pending review`)];
+  expectMerge(false, { comments: [...blocked, comment(`UNBLOCKED ${HEAD}`)] });
+  expectMerge(false, { comments: [...blocked, comment(`    ${unblock.body}`)] });
+  expectMerge(true, { comments: [...blocked, unblock] });
+  expectMerge(false, { comments: [...blocked, unblock, comment('BLOCKED: new finding')] });
+});
+
+for (const level of ['alta (decide quem libera)', 'alto', undefined, 'unrecognized']) {
+  test(`level ${level} requires a security gate`, () => {
+    const reasons = expectMerge(false, { level, comments: mediumReady });
+    assert.ok(reasons.some((reason) => reason.includes('gate seguranca')));
+    expectMerge(true, { level, comments: [...mediumReady, gate('seguranca', 'PASS')] });
+  });
+}
+
+test('the first recognized level word determines the requirements', () => {
+  expectMerge(true, { level: 'Nível: média (revisão alta)', comments: mediumReady });
+  expectMerge(true, { level: 'simples (ajuste direto)' });
+});
+
+const ignoredApprovalBlocks = {
+  backticks: (body) => `\`\`\`text\n${body}\n\`\`\``,
+  tildes: (body) => `~~~\n${body}\n~~~`,
+  indentation: (body) => body.replace(/^/gm, '    '),
+  quote: (body) => body.replace(/^/gm, '> '),
+};
+
+for (const [style, wrap] of Object.entries(ignoredApprovalBlocks)) {
+  test(`approvals inside ${style} do not count`, () => {
+    const approvals = [...mediumReady, gate('seguranca', 'PASS')].map(({ body }) => body).join('\n');
+    const comments = [comment(wrap(approvals))];
+    const reasons = expectMerge(false, { level: 'alta', comments });
+    for (const check of ['cross-review', 'integrate', 'final-review', 'gate seguranca']) {
+      assert.ok(reasons.some((reason) => reason.includes(check)), check);
+    }
+    expectMerge(false, { mode: 'aviso', comments });
+  });
+}
+
+test('only a matching fence closes a code block', () => {
+  const approvals = mediumReady.map(({ body }) => body).join('\n');
+  expectMerge(false, { comments: [comment(`\`\`\`\`\n~~~\n\`\`\`\n${approvals}\n\`\`\`\``)] });
+  expectMerge(true, { level: 'media', comments: [comment(`~~~\nexample\n~~~\n${approvals}`)] });
+});
+
+test('empty gate placeholders impose no requirements', () => {
+  expectMerge(true, { requiredGates: ['-', 'nenhum', 'none'] });
+});
+
+test('an unknown required gate has an explicit denial reason', () => {
+  const reasons = expectMerge(false, { requiredGates: ['compliance'] });
+  assert.ok(reasons.some((reason) => reason.includes('gate desconhecido') && reason.includes('compliance')));
+});
+
+test('valer counts only policy lines from configured authors', () => {
+  const approvals = [...mediumReady, gate('seguranca', 'PASS')];
+  const options = { level: 'alta', allowedAuthors: ['reviewer'] };
+  for (const [index, check] of ['cross-review', 'integrate', 'final-review', 'gate seguranca'].entries()) {
+    const comments = approvals.map((entry, i) => i === index ? comment(entry.body, 'outsider') : entry);
+    const reasons = expectMerge(false, { ...options, comments });
+    assert.ok(reasons.some((reason) => reason.includes(check)), check);
+  }
+  expectMerge(true, { ...options, comments: approvals });
+  expectMerge(false, { allowedAuthors: [], comments: ready.map(({ body }) => body) });
+});
+
+test('a recheck from outside the allowed authors cannot replace a cross-review', () => {
+  const approval = recheck('APPROVE');
+  expectMerge(false, { allowedAuthors: ['reviewer'], comments: [integrate, comment(approval.body, 'outsider')] });
+  expectMerge(true, { allowedAuthors: ['reviewer'], comments: [integrate, approval] });
+});
+
+test('the configured Argos bot can post its final review without being in the owner list', () => {
+  const options = { level: 'media', allowedAuthors: ['reviewer'], argosAuthor: 'custom-argos-bot' };
+  expectMerge(true, { ...options, comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, options.argosAuthor)] });
+  expectMerge(false, { ...options, comments: [...ready, comment(final.body, options.argosAuthor)] });
 });

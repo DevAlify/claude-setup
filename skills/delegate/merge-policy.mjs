@@ -1,24 +1,56 @@
 const AUTHORIZING = new Set(["APPROVE", "APPROVE_WITH_NOTES", "PASS"]);
-const FINAL_REVIEW = /^\s*final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})\s*$/gm;
+const GATE_NAMES = new Set(["aceite", "ux", "dependencias", "seguranca"]);
+const EMPTY_GATES = new Set(["", "-", "nenhum", "none"]);
+const LEVELS = new Map([["simples", "simples"], ["media", "media"], ["alta", "alta"], ["alto", "alta"]]);
+const FINAL_REVIEW = /^final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})$/;
+
+function normalizeLevel(level) {
+  const words = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}_]+/u);
+  return LEVELS.get(words.find((word) => LEVELS.has(word))) ?? "alta";
+}
+
+function* policyLines(rawLines) {
+  let fence;
+  for (const rawLine of rawLines) {
+    if (/^(?: {4}| {0,3}\t|\s*>)/.test(rawLine)) continue;
+    const line = rawLine.trim();
+    const marker = /^(?:`{3,}|~{3,})/.exec(line)?.[0];
+    if (fence) {
+      if (marker && marker.startsWith(fence) && marker === line) fence = undefined;
+    } else if (marker) {
+      fence = marker;
+    } else {
+      yield line;
+    }
+  }
+}
 
 export function evaluateMerge({
-  level = "media", headSha, mainSha, comments = [], labels = [], reviewDecision,
-  requiredGates = [], mode = "aviso", argosAuthor = "argos-bot",
+  level, headSha, mainSha, comments = [], labels = [], reviewDecision,
+  requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
 }) {
   const reasons = [];
   const head = headSha.toLowerCase();
   const matchesHead = (sha) => head.startsWith(sha.toLowerCase());
-  const entries = comments.map((comment) => typeof comment === "string" ? { body: comment } : comment);
+  const entries = comments.map((comment) => {
+    const { body, author } = typeof comment === "string" ? { body: comment } : comment;
+    const rawLines = String(body).split(/\r\n?|\n/);
+    return { author, firstLine: rawLines[0], lines: Array.from(policyLines(rawLines)) };
+  });
+  const authors = allowedAuthors === undefined ? null : new Set(allowedAuthors);
+  const isAllowedAuthor = (author) => !authors || authors.has(author);
 
   if (labels.includes("no-automerge")) {
     reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
   }
 
-  const hasFinalReview = (legacy) => entries.some(({ body, author }) =>
-    Array.from(String(body).matchAll(FINAL_REVIEW)).some(([, reviewer, sha]) =>
-      matchesHead(sha) && (legacy || reviewer === "tech-lead" || (reviewer === "argos" && author === argosAuthor)),
-    ),
-  );
+  const hasFinalReview = (legacy) => entries.some(({ lines, author }) => lines.some((line) => {
+    const approval = FINAL_REVIEW.exec(line);
+    if (!approval || !matchesHead(approval[2])) return false;
+    const reviewer = approval[1];
+    return legacy || (reviewer === "tech-lead" && isAllowedAuthor(author)) ||
+      (reviewer === "argos" && author === argosAuthor);
+  }));
 
   if (mode !== "valer") {
     if (!reasons.length && reviewDecision !== "APPROVED" && !hasFinalReview(true)) {
@@ -30,24 +62,20 @@ export function evaluateMerge({
   const crossReviews = new Map();
   const gates = new Map();
   const rechecks = new Map();
-  const blockers = new Set();
+  const effectiveLevel = normalizeLevel(level);
+  let blocked = false;
   let integrated = false;
 
-  for (const { body } of entries) {
-    const lines = String(body).trim().split(/\r?\n/);
-    const status = /^(BLOCKED|UNBLOCKED)[ \t]+([0-9a-fA-F]{7,40})(?:[ \t]+(.*))?$/.exec(lines[0].trimEnd());
-    if (status) {
-      const [, action, sha, reason] = status;
-      if (action === "BLOCKED") blockers.add(sha.toLowerCase());
-      else if (reason) blockers.delete(sha.toLowerCase());
-    }
+  for (const { firstLine, lines, author } of entries) {
+    if (firstLine.startsWith("BLOCKED")) blocked = true;
+    else if (/^UNBLOCKED[ \t]+[0-9a-fA-F]{7,40}[ \t]+\S/.test(firstLine)) blocked = false;
+    if (!isAllowedAuthor(author)) continue;
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
+    for (const line of lines) {
       const cross = /^cross-review:\s+([A-Z_]+)\s+(\S+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
       if (cross && matchesHead(cross[3])) crossReviews.set(cross[2], cross[1]);
-      const gate = /^gate:\s+(aceite|ux|dependencias|seguranca)\s+([A-Z_]+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
-      if (gate && matchesHead(gate[3])) gates.set(gate[1], gate[2]);
+      const gate = /^gate:\s+(\S+)\s+([A-Z_]+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
+      if (gate && GATE_NAMES.has(gate[1]) && matchesHead(gate[3])) gates.set(gate[1], gate[2]);
       const recheck = /^recheck:\s+(\S+)\s+(APPROVE|CHANGES_REQUIRED)\s+([0-9a-fA-F]{7,40})$/.exec(line);
       if (recheck && matchesHead(recheck[3])) rechecks.set(recheck[1], recheck[2]);
       const integrate = /^integrate:\s+PASS\s+head=([0-9a-fA-F]{40})\s+base=([0-9a-fA-F]{40})$/.exec(line);
@@ -57,7 +85,7 @@ export function evaluateMerge({
     }
   }
 
-  if (blockers.size) reasons.push("há um BLOCKED sem UNBLOCKED posterior para o mesmo SHA.");
+  if (blocked) reasons.push("há um BLOCKED sem UNBLOCKED posterior com SHA e motivo.");
   for (const [lens, verdict] of rechecks) {
     if (verdict === "CHANGES_REQUIRED") reasons.push(`recheck de ${lens} pede alterações no HEAD atual.`);
   }
@@ -65,12 +93,14 @@ export function evaluateMerge({
   const correctionApproved = ["cross-reviewer", "tech-lead"].some((lens) => rechecks.get(lens) === "APPROVE");
   if (!crossApproved && !correctionApproved) reasons.push("falta cross-review APPROVE no HEAD atual.");
   if (!integrated) reasons.push("falta integrate PASS para o HEAD e a main atuais.");
-  if (level !== "simples" && !hasFinalReview(false)) reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
+  if (effectiveLevel !== "simples" && !hasFinalReview(false)) reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
 
-  const triggeredGates = new Set([...requiredGates, ...gates.keys()]);
-  if (level === "alta") triggeredGates.add("seguranca");
+  const triggeredGates = new Set([...requiredGates.map((name) => String(name).trim()), ...gates.keys()]);
+  if (effectiveLevel === "alta") triggeredGates.add("seguranca");
   for (const name of triggeredGates) {
-    if (!AUTHORIZING.has(gates.get(name))) reasons.push(`gate ${name} sem resultado que autorize no HEAD atual.`);
+    if (EMPTY_GATES.has(name.toLowerCase())) continue;
+    if (!GATE_NAMES.has(name)) reasons.push(`gate desconhecido: ${name}.`);
+    else if (!AUTHORIZING.has(gates.get(name))) reasons.push(`gate ${name} sem resultado que autorize no HEAD atual.`);
   }
   return { ok: reasons.length === 0, reasons };
 }
