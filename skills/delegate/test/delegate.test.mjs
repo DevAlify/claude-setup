@@ -2039,3 +2039,27 @@ test('review fetch: an unreachable remote refuses the review, names the fetch an
   assert.match(r.stderr, /fetch/i);
   assert.equal(calls().length, 0);
 });
+
+// A commit SHA is already pinned: with origin configured it must not be fetched as a branch.
+for (const [label, short] of [['full', false], ['abbreviated', true]]) {
+  test(`review fetch: a ${label} commit SHA base with origin is accepted without fetching and pinned in full`, t => {
+    const { base: sandboxBase } = sandbox();
+    const { repo, originalBase } = integrationRepo(t);
+    const calls = recordCodexArgs(sandboxBase);
+    const r = reviewCli(repo, short ? originalBase.slice(0, 7) : originalBase, '--level', 'media');
+    assert.equal(r.status, 0, r.stderr);
+    const id = JSON.parse(r.stdout).id;
+    assert.equal(calls().length, 1);
+    assert.equal(metaOf(id).base, originalBase);
+    assert.ok(promptOf(id).includes(`git diff ${originalBase}`));
+  });
+}
+
+test('review fetch: a SHA that does not exist is refused before Codex', t => {
+  const { base: sandboxBase } = sandbox();
+  const { repo } = integrationRepo(t);
+  const calls = recordCodexArgs(sandboxBase);
+  const r = reviewCli(repo, 'deadbeef'.repeat(5), '--level', 'media');
+  assert.notEqual(r.status, 0);
+  assert.equal(calls().length, 0);
+});
