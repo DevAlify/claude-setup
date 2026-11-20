@@ -118,7 +118,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
      - Quem confere é o fornecedor oposto ao autor do delta, na força do nível (depois do teto, Sol alto). O resultado vale para o SHA novo, sem contar rodada nova.
      - **Pelo Codex, até a Task 12:** `codex exec -m gpt-6.2-sol -c model_reasoning_effort=<low|medium|high> -s read-only -C <worktree> -`, com o brief na entrada padrão.
        - No bash ou no cmd: `... - < <brief>`.
-       - No PowerShell: `Get-Content -Raw -LiteralPath <brief> | codex exec ... -`.
+       - No PowerShell: chame pelo cmd, `cmd /c "codex exec ... - < <brief>"`. O pipe do PowerShell 5.1 corrompe os acentos do brief ao passá-lo a um processo nativo.
      - O brief traz o último parecer (aprovado ou reprovado), a reprodução de cada achado quando houver, `git diff <SHA-anterior>..HEAD` e os cartões. Ele pede um resultado por achado e um veredito para o HEAD.
      - **Pelo Claude:** `cross-reviewer` com o SHA anterior, o parecer e o delta.
    - **Achado que continua demonstrável depois disso:** `BLOCKED` no `## Status` e no Linear, com a evidência e o dono. Se o PR já estiver aberto, ponha a label `no-automerge` **antes** de comentar os achados.
