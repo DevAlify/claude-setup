@@ -38,7 +38,7 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) entra e
 ## Regras fixas
 - Subagente Claude sempre com o agente da casa do cartão (`agent` no `roles.json`), nunca `general-purpose` no lugar dele.
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro. Resultado de execução vem de `node ~/.claude/skills/delegate/delegate.mjs summary <id>` (até 12 linhas).
-- O Astra só roda em `mockup` (no Plus: de 5 a 45 mensagens por 5 horas).
+- O Astra só roda em `mockup` e, por exceção com o ok do Alify, como revisor do plano (seção "Revisão geral do planejamento"). No Plus, são de 5 a 45 mensagens por 5 horas.
 - Revisão cruzada sempre do outro fornecedor, com **teto pelo nível**: no simples, 1 rodada e 1 conferência; na média e na alta, 2 rodadas (a 2ª incremental). **Nunca se reabre ciclo:** depois do teto, vale o passo 6.
 - Higgsfield (vídeo ou imagem para mockup animado) roda pelo MCP do Claude: consulte o saldo (`balance`) e informe o custo antes de cada geração. Por padrão, o mockup é HTML com animação de scroll, sem Higgsfield.
 - Nada de segredo no cartão. Processos só morrem pelo `pid` do `meta.json`.
@@ -132,7 +132,14 @@ Para revisar com o Codex o que um subagente Claude fez: `node ~/.claude/skills/d
 ## Revisão geral do planejamento
 No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan` para revisar em uma rodada o pacote de planejamento reunido em um único PR e registre a aprovação como revisão final desse PR com `final-review: APPROVE codex <sha>`.
 
-`CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`. Se a 2ª rodada terminar com pendência, o `tech-lead` decide numa chamada. Nos repositórios do revisor automático descrito no contexto local, a revisão dele é a revisão geral.
+`CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`. Se a 2ª rodada terminar com pendência, o `tech-lead` decide numa chamada.
+
+**Única revisão de desenho (V3).**
+- É a revisão do plano que discute o desenho. Na implementação, a cruzada confere o PR contra o plano e não rediscute o desenho.
+- Lacuna de desenho achada tarde vira emenda do plano, com dono, e suspende os PRs afetados.
+- Plano que mexe em revisão, merge ou guard traz exemplos do que a regra libera e do que bloqueia. Eles são os casos de teste da regra e a base da cruzada.
+- **Por exceção, o Astra:** quando o plano muda o processo da casa ou traz decisão alta difícil de reverter, a revisão do plano é do Astra, com o ok do Alify registrado no PR.
+- **Até a Fase 2** (função `plan-review` com Sol alto e o `--astra` da ponte): `review --plan` roda em Sol médio, e o Astra roda à mão (`codex exec -m gpt-6.2-astra -c model_reasoning_effort=high -s read-only`). Nos repositórios do revisor automático descrito no contexto local, a revisão dele é a revisão geral.
 
 ## Mudou um agente, uma skill de design ou o CLAUDE.md?
 Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele gera também o `~/.codex/AGENTS.md`, com a instrução de ler a preferência de trabalho ao vivo em `~/.claude/memory/` (e uma cópia do índice como reserva) e de guardar fato de empresa, infra, contas ou projeto em `~/.claude/context/memory/`.
