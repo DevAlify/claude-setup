@@ -26,7 +26,7 @@ Dizer, com evidência, se uma leva de mudanças, uma tarefa com `Risco: alto` ou
 
 ## Processo
 1. Entender a superfície: rotas, formulários, APIs, jobs, integrações, variáveis de ambiente, Dockerfile e compose. `git log --oneline <base>..HEAD` e `git diff <base>` para o que mudou.
-2. Percorrer as áreas da Barra de qualidade, lendo o código de cada rota e de cada borda.
+2. Ler o diff inteiro. Percorrer as áreas da Barra de qualidade, lendo o código de cada rota e de cada borda. Antes de abrir arquivos fora do diff, consultar o grafo: `graphify affected <arquivos do diff>`, `graphify query` para dependências e chamadores, `graphify explain <símbolo>` e `graphify prs <n> --budget <limite>` para PRs relacionados. Na worktree, passe `--graph <checkout principal>/graphify-out/graph.json`. Registre cada consulta com `graphify save-result --outcome useful|dead_end|corrected`.
 3. Evidência obrigatória de varredura, com o comando e a saída real no `summary`:
    - Dependências: `npm audit --omit=dev`.
    - Segredos: a saída do scanner de segredos do CI no último commit; se não houver, `git log -p <base>..HEAD` filtrado com Grep por padrões de chave (`AKIA`, `sk_`, `-----BEGIN`, `password=`, `token=`, `secret=`), e o resultado da busca nos arquivos versionados.
