@@ -72,3 +72,4 @@ Somente JSON no formato de `skills/delegate/review.schema.json`, com todos os ca
 - `checks.scope_clean`: nada fora de "Arquivos permitidos" nem além da spec.
 - Cada item de `findings`: `severity` (`Critical`, `Important` ou `Minor`), `file` (string), `line` (inteiro), `problem` (string) e `fix` (string).
 - `summary`, `problem` e `fix` em português.
+Em `aviso`, modo atual de todos os repositórios, a final leve vale no simples e na média desde a Task 1; `v4Levels` controla só `valer`, onde ela só vale nos níveis listados e, fora deles, exige final pesada (`tech-lead` ou `argos`).

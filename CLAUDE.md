@@ -16,7 +16,7 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 
 ## Superpowers dentro da casa
 Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
-- **Revisão:** uma revisão do Claude por PR, com teto de rodadas pelo nível. O Codex executa; o Claude orquestra e revisa. Se o Codex atingir o teto semanal, a execução passa ao Claude como fallback. Nunca os revisores do subagent-driven-development junto.
+- **Revisão:** uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude), com teto de rodadas pelo nível. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela. O Codex executa; o Claude orquestra, com fallback de execução no Claude ao atingir o teto semanal. Nunca os revisores do subagent-driven-development junto.
 - **Plano:** o builder check do brainstorming e o pre-flight scan não rodam. Antes da aprovação da spec, o brief do `requirements-analyst` (e o `verifier`, no Fluxo 1) levanta as perguntas; depois, a revisão geral do Codex (`review --plan`) confere o pacote e os conflitos entre tarefas. Única revisão de desenho; por exceção, o Astra, com o ok do Alify.
 - **Integração:** PR, revisão final e merge pela skill `delegate`, sem o menu do finishing-a-development-branch e sem merge local na `main`.
 - **Cartão:** uma mudança lógica, um commit; tarefas pequenas não se juntam num despacho. Modelo vem do agente ou do `roles.json`, nunca escolhido na hora.
@@ -36,11 +36,11 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 - Toda proposta de agente traz o modelo do Claude e o equivalente do Codex (`roles.json`). Agente novo segue `docs/agent-template.md`. Especialista lê a fonte da área (seção no radar da stack, doc oficial, versão instalada) antes de agir; vale a fonte, não a lembrança. Papel do núcleo sem ganho em quatro semanas de medição sai do núcleo. `pentester` só com escopo assinado.
 
 ## Claude e Codex implementam
-- O Claude orquestra; o Codex executa as funções de implementação pela skill `delegate`. Se o Codex atingir o teto semanal, o Claude executa como fallback. `roles.json` é a fonte única de função, modelo, esforço, teto e paralelismo.
-- Uma revisão do Claude por PR, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2). Depois do teto, o Codex confere correções feitas pelo Claude; vale a regra de fallback da skill `delegate`. O que continuar demonstrado vira `BLOCKED` e trava o merge.
+- O Claude orquestra; o Codex executa as funções de implementação pela skill `delegate`. Se o Codex atingir o teto semanal, o Claude executa como fallback. `roles.json` é a fonte única de função, modelo, esforço e teto. A execução inclui worktree por tarefa, `integrate`, gates, PR, revisão, merge, `release-verifier` e Linear.
+- Uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude), com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2). Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela. O que continuar demonstrado vira `BLOCKED` e trava o merge.
 - **Gravidade (V3, em fases):** toda tarefa é simples, média ou alta, pelo pior efeito, alcance e recuperação; tamanho pede divisão. A força da revisão cresce com o nível, e cada revisor tem uma lente (transição na skill `delegate`).
   - **Alta** (dinheiro, segurança, auth, dado pessoal, migração, infra de produção, regra de revisão ou merge): teste de aceitação antes, cruzada mais forte, segurança e `tech-lead`.
-- O `tech-lead` (ou o revisor automático do contexto local) decide o merge da média e da alta, registrado como `final-review: APPROVE <revisor> <sha>`. Na Fase 1, ele revisa todo merge; o simples só fica com a cruzada na Fase 3. Sem aprovação registrada, não há merge. Exceção: PR só de texto pequeno, sem código nem regra de revisão ou merge, usa o `APPROVE` do Codex na cruzada como final (condições na skill `delegate`).
+- A final leve (`cross-reviewer` no código do Codex, `codex` no do Claude) decide o merge do simples e da média em `aviso`; o `tech-lead` decide a alta e o PR misto fora de nível liberado, e o revisor automático decide nos repositórios que cobre. Sem aprovação registrada, não há merge. Exceção: PR só de texto pequeno usa o `APPROVE` do Codex na cruzada como final, nas condições da skill `delegate`.
 - No Windows, o Codex edita texto com acento por apply_patch, nunca por script inline no PowerShell 5.1 (corrompe acentos).
 - Depois de cada pull que mude agentes, skills, regras ou o índice da memória: `node ~/.claude/skills/delegate/sync-codex.mjs`.
 

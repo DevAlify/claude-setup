@@ -9,7 +9,8 @@ Regras de economia aprovadas pelo Alify em 08/10/2026, com a condição explíci
 
 **O que fica (são as proteções que pegam erro real):**
 - TDD obrigatório em dinheiro, segurança, regra de negócio e correção de bug; no resto, um teste por lógica não trivial (regra do `CLAUDE.md`).
-- Uma revisão do Claude por PR, com teto pelo nível e as assinaturas da skill `delegate`.
+- Uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude), com teto pelo nível e as assinaturas da skill `delegate`. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela.
+- Exceção do PR só de texto pequeno: o `APPROVE` do Codex na cruzada vale como final nas condições completas da skill `delegate`.
 - Suíte completa e build antes do merge.
 
 **O que muda (era repetição):**

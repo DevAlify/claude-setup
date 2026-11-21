@@ -1,6 +1,6 @@
 ---
 name: fluxo-de-sessoes
-description: Decisão de 21/10/2026: sessão de decisão em Opus medium e chat novo por etapa, contexto em arquivos; na execução V4, Claude orquestra e Codex executa, com fallback no Claude ao atingir o teto semanal; uma revisão do Claude por PR e teto pelo nível; até 5 tarefas, 5 execuções Codex e 2 do Claude no fallback.
+description: Decisão de 21/10/2026: sessão de decisão em Opus medium e chat novo por etapa, contexto em arquivos; na execução V4, Claude orquestra e Codex executa, com fallback no Claude ao atingir o teto semanal; revisão pelo fornecedor que não executou e teto pelo nível; até 5 tarefas, 5 execuções Codex e 2 do Claude no fallback.
 metadata:
   type: feedback
 ---
@@ -10,7 +10,8 @@ Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de o
 - **Sessão de decisão** (brainstorm, spec, plano, BLOCKED de spec): Opus medium, chat novo. Termina com spec, plano e `## Status` em disco.
 - **Sessão de execução** (cartões, despachos, PR, Linear): Sonnet, chat novo, aberto com a skill `start`. Claude orquestra e Codex executa; se o Codex atingir o teto semanal, Claude assume como fallback. Até 5 tarefas em andamento, 5 execuções simultâneas Codex e 2 do Claude no fallback (V4). Nunca `--resume`.
 - O orquestrador não lê código, diff, log nem `meta.json` inteiro: subagentes e `delegate.mjs summary` devolvem a conclusão.
-- **Revisão V4:** uma revisão do Claude por PR, teto pelo nível: simples, 1 rodada e 1 conferência; média e alta, 2 rodadas. Nunca se reabre ciclo. O Codex confere correções feitas pelo Claude conforme a skill `delegate`.
+- **Revisão V4:** uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude), teto pelo nível: simples, 1 rodada e 1 conferência; média e alta, 2 rodadas. Nunca se reabre ciclo. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela, conforme a skill `delegate`.
+- Exceção do PR só de texto pequeno: condições completas na skill `delegate`; o `APPROVE` do Codex na cruzada vale como final quando elegível.
 - `security-reviewer` (Sonnet) uma vez por leva grande e sob demanda.
 - Plano B nunca em Opus; mockup espera o reinício semanal.
 - `delegate.mjs usage --claude` no início de cada sessão e resumo semanal no Linear. Linha de base (08 a 22/10/2026): `main:opus` 75% do consumo, 2,14 bi de cache lido em 14 dias.
