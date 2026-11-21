@@ -260,6 +260,8 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env,
 }).trimEnd();
 const git = (cwd, ...args) => runGit(cwd, args);
+/** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
+const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/.test(k)));
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -348,7 +350,7 @@ async function integrationCommand(cwd, command, logPath, env) {
   const log = openSync(logPath, 'w');
   let failure;
   try {
-    execSync(command, { cwd, env, stdio: ['ignore', log, log] });
+    execSync(command, { cwd, env: cleanEnv(env), stdio: ['ignore', log, log] });
     return null;
   } catch (error) {
     failure = error.code ?? error.signal ?? error.status;
@@ -472,7 +474,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
       const command = meta.verification ?? cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Verificação');
       try {
         if (!command.trim()) throw new Error('empty verification command');
-        execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
+        execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
         delete meta.verifyError;
       } catch (error) {
         meta.status = 'failed';
