@@ -1,5 +1,5 @@
 # graphify
-- **Grafo primeiro.** Em repositório com `graphify-out/graph.json` (a lista fica no contexto local), rode `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` antes de abrir arquivos, e abra só o que o grafo apontou. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
+- **Grafo para dependências.** Leia sempre o diff inteiro. Em repositório com `graphify-out/graph.json` (a lista fica no contexto local), use `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` para localizar dependências e limitar a leitura complementar. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
 - O hook de commit refaz o grafo (só AST); depois de `git pull` no checkout principal, rode `graphify update .`. Grafo novo: `graphify extract . --code-only` e `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`. Modo que chama LLM só com aviso de custo.
 
 # Como trabalhamos (Alify)
@@ -16,11 +16,11 @@ Vale em todos os repositórios. A meta é **1 pedido = 1 acerto**: qualidade, no
 
 ## Superpowers dentro da casa
 Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
-- **Revisão:** por tarefa, a cruzada do outro fornecedor; no fim, a revisão final da casa. Nunca os revisores do subagent-driven-development junto. O teto de rodadas vem do nível, e nunca são cinco.
+- **Revisão:** uma revisão do Claude por PR, com teto de rodadas pelo nível. O Codex executa; o Claude orquestra e revisa. Se o Codex atingir o teto semanal, a execução passa ao Claude como fallback. Nunca os revisores do subagent-driven-development junto.
 - **Plano:** o builder check do brainstorming e o pre-flight scan não rodam. Antes da aprovação da spec, o brief do `requirements-analyst` (e o `verifier`, no Fluxo 1) levanta as perguntas; depois, a revisão geral do Codex (`review --plan`) confere o pacote e os conflitos entre tarefas. Única revisão de desenho; por exceção, o Astra, com o ok do Alify.
 - **Integração:** PR, revisão final e merge pela skill `delegate`, sem o menu do finishing-a-development-branch e sem merge local na `main`.
 - **Cartão:** uma mudança lógica, um commit; tarefas pequenas não se juntam num despacho. Modelo vem do agente ou do `roles.json`, nunca escolhido na hora.
-- **Paralelismo:** uma tarefa é um PR (cartões encadeados na mesma branch); até 5 tarefas em andamento e duas implementações simultâneas de cada lado. Revisões e gates podem rodar juntos.
+- **Paralelismo:** uma tarefa é um PR (cartões encadeados na mesma branch); até 5 tarefas em andamento, com até 5 execuções simultâneas do Codex e até 2 do Claude no fallback. Revisões e gates podem rodar juntos.
 - **Progresso** no `## Status` do plano e no Linear, não em registro do superpowers. BLOCKED que muda a spec vai ao Alify; dentro da spec, o orquestrador decide e registra no `## Status`.
 
 ## Sessões
@@ -36,8 +36,8 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 - Toda proposta de agente traz o modelo do Claude e o equivalente do Codex (`roles.json`). Agente novo segue `docs/agent-template.md`. Especialista lê a fonte da área (seção no radar da stack, doc oficial, versão instalada) antes de agir; vale a fonte, não a lembrança. Papel do núcleo sem ganho em quatro semanas de medição sai do núcleo. `pentester` só com escopo assinado.
 
 ## Claude e Codex implementam
-- Plano aprovado é executado pela skill `delegate`, que divide o trabalho entre os dois fornecedores (roteamento, teto, reserva de revisão, worktree por tarefa, cruzada, `integrate`, gates, PR, revisão final, merge, `release-verifier` e Linear). `roles.json` é a fonte única de função, modelo, esforço, teto e proporção.
-- Revisão cruzada sempre do outro fornecedor, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2) e nunca um ciclo reaberto. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela, e o `tech-lead` decide. O que continuar demonstrado vira `BLOCKED` e trava o merge.
+- O Claude orquestra; o Codex executa as funções de implementação pela skill `delegate`. Se o Codex atingir o teto semanal, o Claude executa como fallback. `roles.json` é a fonte única de função, modelo, esforço, teto e paralelismo.
+- Uma revisão do Claude por PR, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2). Depois do teto, o Codex confere correções feitas pelo Claude; vale a regra de fallback da skill `delegate`. O que continuar demonstrado vira `BLOCKED` e trava o merge.
 - **Gravidade (V3, em fases):** toda tarefa é simples, média ou alta, pelo pior efeito, alcance e recuperação; tamanho pede divisão. A força da revisão cresce com o nível, e cada revisor tem uma lente (transição na skill `delegate`).
   - **Alta** (dinheiro, segurança, auth, dado pessoal, migração, infra de produção, regra de revisão ou merge): teste de aceitação antes, cruzada mais forte, segurança e `tech-lead`.
 - O `tech-lead` (ou o revisor automático do contexto local) decide o merge da média e da alta, registrado como `final-review: APPROVE <revisor> <sha>`. Na Fase 1, ele revisa todo merge; o simples só fica com a cruzada na Fase 3. Sem aprovação registrada, não há merge. Exceção: PR só de texto pequeno, sem código nem regra de revisão ou merge, usa o `APPROVE` do Codex na cruzada como final (condições na skill `delegate`).
