@@ -136,13 +136,15 @@
 - **Gravidade:** alta (regra de merge).
 - **Bloqueia:** a Onda 3 da V3 (`valer`).
 - **Objetivo:**
-  - o guard e a fila leem do corpo do PR as linhas `Fluxo:` e `Executor:` e as passam ao avaliador, junto com os níveis liberados do repositório (`v4Levels` no `gravity-map.json`, ao lado do `mode`);
-  - para `Fluxo: V4`, a política valida as três regras da spec §5:
+  - **Leitura:**
+    - o guard e a fila leem do corpo do PR as linhas `Fluxo:`, `Executor:` e `Cartões:` e as passam ao avaliador, junto com os níveis liberados do repositório (`v4Levels` no `gravity-map.json`, ao lado do `mode`);
+    - o executor vem dos `Cartões:`: cartões dos dois fornecedores fazem o PR misto. Um `Executor:` que diverge dos `Cartões:` bloqueia.
+  - **Para `Fluxo: V4`, a política valida:**
     - a cruzada sempre do fornecedor oposto ao executor de cada parte, com as duas cruzadas no PR misto;
-    - a final pela tabela: na alta, `tech-lead` ou `argos`, inclusive na alta feita pelo Claude e no PR misto; no simples e na média, o revisor da tabela para aquele executor;
-    - fora disso, nenhuma final do fornecedor que executou;
-  - a final V4 de simples ou de média por `cross-reviewer` ou por `codex` só vale se aquele nível estiver em `v4Levels` do repositório. Fora deles, ela exige `tech-lead` ou `argos`;
-  - sem `Fluxo: V4`, valem as regras da V3.
+    - a final pesada (`tech-lead` ou `argos`), aceita em qualquer nível e para qualquer executor, desde que a cruzada esteja certa;
+    - a final leve (`cross-reviewer` ou `codex`), aceita só no simples e na média, só do fornecedor oposto ao executor e só se o nível estiver em `v4Levels`;
+    - na alta, só a final pesada.
+  - **Sem `Fluxo: V4`:** valem as regras da V3.
 - **Arquivos permitidos:**
   - `skills/delegate/merge-policy.mjs`
   - `skills/delegate/test/merge-policy.test.mjs`
@@ -164,7 +166,9 @@
      - PR misto com uma só cruzada: bloqueia.
   3. Na alta, `cross-reviewer` como final bloqueia, e `tech-lead` libera.
   4. Uma média V4 com final `cross-reviewer` num repositório sem a média em `v4Levels` bloqueia, e com `tech-lead` libera.
-  5. Os exemplos de libera e bloqueia do plano da V3 continuam passando.
+  5. Uma média feita pelo Claude, fora de `v4Levels`, com cruzada `codex` e final `tech-lead`: libera.
+  6. `Executor: codex` com `Cartões:` dos dois fornecedores bloqueia, e o mesmo PR com `Executor: misto` e as duas cruzadas libera.
+  7. Os exemplos de libera e bloqueia do plano da V3 continuam passando.
 
 ### Task 7: a revisão sombra na medição
 - **Função:** backend
@@ -172,13 +176,15 @@
 - **Bloqueia:** a Onda 3 da V3.
 - **Objetivo:**
   - `metrics` conta as linhas `shadow-review:` por repositório e nível: cobertura (PRs com sombra), achados e janela, à parte do `so-final`;
-  - PR sem sombra fica fora da amostra.
+  - PR sem sombra fica fora da amostra;
+  - a amostra de cada nível recomeça depois do último PR com `achados>0`: só contam os PRs com sombra mergeados depois dele, e o achado antigo não bloqueia para sempre.
 - **Arquivos permitidos:** `skills/delegate/metrics.mjs`, `skills/delegate/test/metrics.test.mjs`
 - **Verificação:** a suíte.
 - **Critérios de aceite:** teste de aceitação antes.
   1. Um PR com sombra e `achados=0` no SHA mergeado conta como observado sem achado.
   2. Um PR sem sombra não conta.
   3. Uma sombra de um SHA diferente do HEAD mergeado não conta.
+  4. Numa série com um achado no meio, só contam os PRs com sombra depois dele. A amostra volta a ficar limpa quando completa 10 PRs em pelo menos 5 dias.
 
 ### Task 4: o graphify inteiro
 - **Função:** devops

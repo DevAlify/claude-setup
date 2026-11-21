@@ -88,11 +88,10 @@
   - hoje, em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média;
   - a Task 6 faz o guard e a fila passarem ao avaliador o `Fluxo:` e o `Executor:` do corpo do PR e os níveis liberados do repositório (`v4Levels` no `gravity-map.json`);
   - a final V4 de simples ou de média por `cross-reviewer` ou por `codex` só vale num nível liberado. Fora dele, ela exige `tech-lead` ou `argos`, mesmo em `valer`;
-  - a política passa a validar as combinações desta tabela:
-    - a cruzada sempre do fornecedor oposto ao executor de cada parte;
-    - a final pela tabela, o que inclui o `tech-lead` na alta feita pelo Claude e no PR misto, porque lá a cruzada do Codex é obrigatória;
-    - fora isso, nenhuma final do fornecedor que executou;
-    - as duas cruzadas no PR misto;
+  - a política passa a validar as combinações desta tabela, com o executor tirado da linha `Cartões:` (um `Executor:` divergente bloqueia):
+    - a cruzada sempre do fornecedor oposto ao executor de cada parte, com as duas cruzadas no PR misto;
+    - a final pesada (`tech-lead` ou `argos`) aceita em qualquer nível e para qualquer executor, desde que a cruzada esteja certa;
+    - a final leve (`cross-reviewer` ou `codex`) aceita só no simples e na média, do fornecedor oposto ao executor e num nível liberado;
     - as regras da V3 para PR sem `Fluxo: V4`.
   - A Task 6 bloqueia a Onda 3.
 - **Depois do teto:**
@@ -160,7 +159,7 @@ A V4 entra por partes, cada uma no merge da sua tarefa:
 | Merge | O que passa a valer | Até lá |
 |---|---|---|
 | Task 1 (texto) | a revisão única com as assinaturas; o paralelismo e o freio, com os números no texto; as linhas `Fluxo: V4` e `Executor:` no corpo do PR; a conferência manual sem id; o `review` com base em SHA, condicionado ao `fetch` | V3 |
-| Task 3b (ambiente), a primeira tarefa de código, junto da Task 1 | Verificação e `integrate` sem tokens nem `DELEGATE_*` | exceção registrada: o `integrate` da Task 1 (texto) e o da própria 3b rodam com o prefixo `GH_TOKEN`. Os comandos de verificação deles são `node -e` sobre texto e a nossa suíte revisada; nenhum outro PR entra antes da 3b. A Task 4 pode correr junto, mas o `integrate` e o merge dela esperam a 3b. |
+| Task 3b (ambiente), a primeira tarefa de código, junto da Task 1 | Verificação e `integrate` sem tokens nem `DELEGATE_*` | o `integrate` da Task 1 e o da própria 3b são feitos à mão: `fetch` autenticado, worktree temporária com o merge da base sem commit, e a verificação rodada com `env -u GH_TOKEN -u GITHUB_TOKEN`. O orquestrador registra a linha `integrate: PASS head=<sha> base=<sha>`. Nenhum outro PR entra antes da 3b; a Task 4 pode correr junto, mas o `integrate` e o merge dela esperam a 3b. |
 | Task 2 (roteamento) | sem reserva por proporção; os números do paralelo vêm de `roles.json`; a skill `start` deixa de ler `_routing.share` | uma reserva por proporção é contornada com `DELEGATE_IGNORE_RESERVE=1`, com o motivo "V4, Task 2 pendente" |
 | Task 3 (reserva) | a ponte cria a worktree na reserva; `settle` registra a entrega; a cadeia de `Base:` liga o PR misto | worktree à mão |
 | Tasks 6 e 7 (política e sombra) | as assinaturas da V4 valem em `valer`; a amostra da sombra é medida | só `aviso` |
