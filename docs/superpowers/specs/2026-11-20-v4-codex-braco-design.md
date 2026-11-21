@@ -19,7 +19,7 @@
 
 1. **O Codex executa.** Implementação e testes vão para o Codex, que toca uma frente com os subagentes dele, seguindo o setup. O limite de execuções simultâneas sobe (seção 4).
 2. **O Claude orquestra e revisa.** Em toda sessão, o Claude orquestra, revisa e cuida de segurança, pesquisa e texto. Quando o Codex bate o teto, o Claude executa entre os subagentes.
-3. **Uma revisão do Claude por PR**, em vez de duas.
+3. **Uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude)**, em vez de duas.
 4. **Ficam sempre:** o `integrate` em todo PR e a segurança na alta.
 5. **Teto do Codex:** o Claude executa e o Codex revisa, para quem fez não aprovar.
 6. **Economia da revisão:** o grafo vira requisito dos revisores, e as skills que barateiem a revisão são pesquisadas no skills.sh (seção 7).
@@ -87,7 +87,7 @@
   - em `aviso`, o guard aceita a linha `final-review` de qualquer revisor, como hoje;
   - hoje, em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média;
   - a Task 6 faz o guard e a fila passarem ao avaliador o `Fluxo:` e o `Executor:` do corpo do PR e os níveis liberados do repositório (`v4Levels` no `gravity-map.json`);
-  - a final V4 de simples ou de média por `cross-reviewer` ou por `codex` só vale num nível liberado. Fora dele, ela exige `tech-lead` ou `argos`, mesmo em `valer`;
+  - em `aviso`, a final leve de simples e média vale desde a Task 1; `v4Levels` (`gravity-map.json`, Task 6) controla só o `valer`, onde a final leve só vale num nível liberado. Fora dele, exige `tech-lead` ou `argos`;
   - a política passa a validar as combinações desta tabela, com o executor tirado da linha `Cartões:` (um `Executor:` divergente bloqueia):
     - a cruzada sempre do fornecedor oposto ao executor de cada parte, com as duas cruzadas no PR misto;
     - a final pesada (`tech-lead` ou `argos`) aceita em qualquer nível e para qualquer executor, desde que a cruzada esteja certa;
