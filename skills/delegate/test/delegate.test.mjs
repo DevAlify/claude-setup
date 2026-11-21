@@ -2102,7 +2102,7 @@ const GATE_SCRIPT = '#!/bin/sh\n[ -n "$GH_TOKEN" ] || { echo "token missing" >&2
 const gateRemote = (dir, git) => {
   const gate = join(dir, 'gate.sh');
   writeFileSync(gate, GATE_SCRIPT, { mode: 0o755 });
-  git('config', 'remote.origin.uploadpack', gate.replaceAll(String.fromCharCode(92), '/'));
+  git('config', 'remote.origin.uploadpack', `"${gate.replaceAll(String.fromCharCode(92), '/')}"`);
 };
 
 test('integrate fetch of origin/main still receives the parent GH_TOKEN token and is refused without it', t => {
