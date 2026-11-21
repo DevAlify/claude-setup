@@ -49,7 +49,8 @@
   - `agents/tech-lead.md`
   - `agents/security-reviewer.md`
 - **Verificação:** `node -e` que confere:
-  - na skill: `Fluxo: V4`, `Executor:`, `cross-reviewer <sha>`, `codex <sha>`, `argos <sha>`, "conferência manual", `shadow-review:` e o `fetch ... &&` antes do `review`;
+  - na skill: `Fluxo: V4`, `Executor:`, `Cartões:`, `cross-reviewer <sha>`, `codex <sha>`, `argos <sha>`, "conferência manual" e `shadow-review:`;
+  - numa mesma linha da skill, o `fetch`, o `rev-parse` e o `review` encadeados por `&&`, com a frase de que o `review` nunca roda em comando separado do `fetch`;
   - nos três agentes: "graphify", "diff inteiro" e `save-result`;
   - na skill: nenhuma linha com `GH_TOKEN` na frente do `review`.
 - **Critérios de aceite:**
@@ -175,7 +176,7 @@
   - **Grafo do `claude-setup`:** `graphify extract . --code-only` e `cluster-only . --no-label` no checkout `~/.claude`, com `graphify-out/` em `.git/info/exclude`; acrescentar o `claude-setup` à lista do `CONTEXT.md` (repositório `claude-context`).
   - **`.graphifyrc`** com `query_budget` e `query_depth` nos repositórios com grafo, para limitar os tokens de cada consulta.
   - **Hook `--strict`** (`graphify claude install --strict`) nos repositórios com grafo: nega o primeiro Read e Grep da sessão até uma consulta ao grafo. Ele grava uma seção no `CLAUDE.md` do projeto, então entra por PR em cada repositório. O primeiro é o `claude-setup`; nos outros, um cartão por repositório, com o mesmo texto.
-  - **`graphify prs <n>`** e `prs --conflicts` no fluxo de revisão e na fila, sem o `--triage`, que chama LLM pago.
+  - **`graphify prs <n>`** e `prs --conflicts`, rodados pelo orquestrador e pelos revisores (texto do cartão 1a), sem integração na `queue.mjs` e sem o `--triage`, que chama LLM pago.
   - **`graphify benchmark`** antes e depois, para medir a redução de tokens; e `reflect` periódico sobre o `save-result`, gerando o `LESSONS.md` local.
 - **Arquivos permitidos:**
   - `CONTEXT.md` (no `claude-context`)
