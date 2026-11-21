@@ -419,8 +419,29 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
 | §12 O que sai | 3, 20, 23 |
 
 ## Status
-- **Feito:** spec e plano (#71, #73); Onda 1 mergeada no #74 (20/11/2026), com a V3 Fase 1 em vigor e o `sync-codex` feito; memória da prioridade por impacto (#75).
-- **Em andamento:** Task 11 em revisão final (#76); Task 15 no cartão do guard.
-- **Nota:** a Task 5 foi cumprida pela conferência do delta só leitura (`codex exec`, Sol alto, com o parecer anterior), e não pelo `review <SHA>` da ponte, que não leva o parecer.
+- **Feito (18 de 24):**
+  - spec e plano (#71, #73);
+  - Onda 1 (#74);
+  - memória da prioridade por impacto (#75);
+  - Task 11 (#76), Task 15 (#78) e Task 17a (#79, #80);
+  - prioridade no `start` e no `planner` (#81);
+  - Task 12 (#82), com a skill alinhada no #83;
+  - Task 17, a fila de merge (#84);
+  - Task 13 (#85);
+  - Task 16, a medição (#86);
+  - Task 14 (#87).
+- **Em andamento:** nada. A V4 (`2026-11-20-v4-codex-braco.md`) muda quem executa e a revisão, e as Tasks 18, 19 e 20 e a Onda 3 seguem por ela.
+- **Notas:**
+  - A Task 5 foi cumprida pela conferência do delta só leitura, que desde o #82 é o `review --delta` da ponte.
+  - A fila está instalada e em `aviso`.
+  - A medição não serve de base para decisão antes da UMB-249 (condição do `tech-lead` no #86).
+- **Bloqueiam o `valer`:**
+  - UMB-244: health check do `release-verifier`;
+  - UMB-245: aprovação por prefixo de 7 hex;
+  - UMB-246: Minor da fila;
+  - UMB-248: `--resume` e a cadeia depois do merge, que entram na Task 19;
+  - UMB-249: precisão da medição.
+
+  A UMB-247 junta os Minor das Tasks 12, 13, 14 e 16.
 - **Minor pendente** (próxima mudança da skill `delegate`, até a Task 20): exigir `APPROVE` do Argos sem achado Critical ou Important antes de registrar `final-review: APPROVE argos <sha>`.
-- **Próximo passo** (ordem por impacto, memória `feedback-prioridade-impacto`): Task 15, depois a fila (Tasks 17a e 17), e então as Tasks 12, 13, 14 e 16.
+- **Próximo passo:** o plano da V4. Depois, as Tasks 19 (com a UMB-248), 18 e 20 pela ordem de impacto.
