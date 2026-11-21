@@ -85,7 +85,10 @@
 - **`review-record:`:** `cruzada` e `final` vêm das revisões registradas, e `chamadas` conta as chamadas de revisão de cada fornecedor.
 - **Compatibilidade:**
   - em `aviso`, o guard aceita a linha `final-review` de qualquer revisor, como hoje;
-  - em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média. A Task 6 faz o guard e a fila passarem ao avaliador o `Fluxo:` e o `Executor:` do corpo do PR, e faz a política validar as combinações desta tabela:
+  - hoje, em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média;
+  - a Task 6 faz o guard e a fila passarem ao avaliador o `Fluxo:` e o `Executor:` do corpo do PR e os níveis liberados do repositório (`v4Levels` no `gravity-map.json`);
+  - a final V4 de simples ou de média por `cross-reviewer` ou por `codex` só vale num nível liberado. Fora dele, ela exige `tech-lead` ou `argos`, mesmo em `valer`;
+  - a política passa a validar as combinações desta tabela:
     - a cruzada sempre do fornecedor oposto ao executor de cada parte;
     - a final pela tabela, o que inclui o `tech-lead` na alta feita pelo Claude e no PR misto, porque lá a cruzada do Codex é obrigatória;
     - fora isso, nenhuma final do fornecedor que executou;
@@ -136,13 +139,13 @@
 - **Evidência para a ativação (substitui o `so-final = 0` da V3 na Onda 3).**
   - Os 10 primeiros PRs simples e os 10 primeiros de média da V4 ganham também uma revisão sombra do `tech-lead`, sem poder de veto.
   - Depois deles, 1 de cada 5.
-  - Cada sombra concluída é registrada no PR como `shadow-review: APPROVE|CHANGES_REQUIRED tech-lead <sha> achados=<n>`, onde `n` é o número de Critical e Important que só ela achou.
+  - Cada sombra concluída é registrada no PR como `shadow-review: APPROVE|CHANGES_REQUIRED tech-lead <sha> achados=<n>`, onde `n` é o número de Critical e Important que só ela achou. Só conta a sombra cujo `<sha>` é igual ao HEAD mergeado.
   - A medição conta as sombras à parte do `so-final` (Task 7). PR sem sombra não entra na amostra; PR com sombra e `achados=0` entra como observado sem achado.
   - **O cartão de ativação da Onda 3 só libera um nível quando:**
     - a amostra daquele nível tem pelo menos 10 PRs com sombra, numa janela de pelo menos 5 dias;
     - a sombra não achou nenhum Critical nem Important que a revisão única deixou passar.
 
-    Um achado zera a contagem daquele nível, e a final dele volta ao `tech-lead` até uma nova amostra limpa. A conferência vem depois da UMB-249.
+    Liberar um nível é pôr esse nível em `v4Levels` do repositório. Um achado zera a contagem daquele nível e o tira de `v4Levels`, então a final volta ao `tech-lead` com o repositório ainda em `valer`, até uma nova amostra limpa. A conferência vem depois da UMB-249.
 - **Escape.** O orquestrador:
   - atribui o escape na issue dele, registrando o PR de origem e se a revisão única deixou passar;
   - aciona a volta do `tech-lead` como final da média quando a atribuição é à revisão única;
@@ -157,7 +160,7 @@ A V4 entra por partes, cada uma no merge da sua tarefa:
 | Merge | O que passa a valer | Até lá |
 |---|---|---|
 | Task 1 (texto) | a revisão única com as assinaturas; o paralelismo e o freio, com os números no texto; as linhas `Fluxo: V4` e `Executor:` no corpo do PR; a conferência manual sem id; o `review` com base em SHA, condicionado ao `fetch` | V3 |
-| Task 3b (ambiente), a primeira tarefa de código, junto da Task 1 | Verificação e `integrate` sem tokens nem `DELEGATE_*` | exceção registrada: o `integrate` da Task 1 (texto) e o da própria 3b rodam com o prefixo `GH_TOKEN`. Os comandos de verificação deles são `node -e` sobre texto e a nossa suíte revisada; nenhum outro PR entra antes da 3b. |
+| Task 3b (ambiente), a primeira tarefa de código, junto da Task 1 | Verificação e `integrate` sem tokens nem `DELEGATE_*` | exceção registrada: o `integrate` da Task 1 (texto) e o da própria 3b rodam com o prefixo `GH_TOKEN`. Os comandos de verificação deles são `node -e` sobre texto e a nossa suíte revisada; nenhum outro PR entra antes da 3b. A Task 4 pode correr junto, mas o `integrate` e o merge dela esperam a 3b. |
 | Task 2 (roteamento) | sem reserva por proporção; os números do paralelo vêm de `roles.json`; a skill `start` deixa de ler `_routing.share` | uma reserva por proporção é contornada com `DELEGATE_IGNORE_RESERVE=1`, com o motivo "V4, Task 2 pendente" |
 | Task 3 (reserva) | a ponte cria a worktree na reserva; `settle` registra a entrega; a cadeia de `Base:` liga o PR misto | worktree à mão |
 | Tasks 6 e 7 (política e sombra) | as assinaturas da V4 valem em `valer`; a amostra da sombra é medida | só `aviso` |

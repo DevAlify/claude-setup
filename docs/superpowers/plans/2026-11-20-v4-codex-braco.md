@@ -14,7 +14,7 @@
 1. **Task 1 (texto) e Task 3b (ambiente), em paralelo.**
    - A 1 corta uma camada de revisão e libera o paralelo.
    - A 3b é a primeira tarefa de código e fecha o token no ambiente da suíte.
-2. **Task 4 (graphify inteiro).** Barateia toda revisão seguinte e corre em paralelo com o resto.
+2. **Task 4 (graphify inteiro).** Barateia toda revisão seguinte e corre em paralelo com o resto, mas o `integrate` e o merge dela esperam o merge da 3b.
 3. **Tasks 2 e 3, em série depois da 3b**, porque mexem no mesmo `delegate.mjs`.
 4. **Tasks 6 e 7:** precisam estar prontas antes da Onda 3 e bloqueiam o `valer`.
 5. **Task 5:** o relatório já entrou neste PR. Os testes das duas candidatas vêm depois da Task 4, para medir contra o graphify atualizado.
@@ -136,25 +136,34 @@
 - **Gravidade:** alta (regra de merge).
 - **Bloqueia:** a Onda 3 da V3 (`valer`).
 - **Objetivo:**
-  - o guard e a fila leem do corpo do PR as linhas `Fluxo:` e `Executor:` e as passam ao avaliador;
-  - para `Fluxo: V4`, a política valida as combinações da spec §5:
-    - a final por nível (simples e média: `cross-reviewer`, `codex`, `tech-lead` ou `argos`; alta: `tech-lead` ou `argos`);
-    - nenhuma final do fornecedor que executou;
-    - as duas cruzadas no PR misto;
+  - o guard e a fila leem do corpo do PR as linhas `Fluxo:` e `Executor:` e as passam ao avaliador, junto com os níveis liberados do repositório (`v4Levels` no `gravity-map.json`, ao lado do `mode`);
+  - para `Fluxo: V4`, a política valida as três regras da spec §5:
+    - a cruzada sempre do fornecedor oposto ao executor de cada parte, com as duas cruzadas no PR misto;
+    - a final pela tabela: na alta, `tech-lead` ou `argos`, inclusive na alta feita pelo Claude e no PR misto; no simples e na média, o revisor da tabela para aquele executor;
+    - fora disso, nenhuma final do fornecedor que executou;
+  - a final V4 de simples ou de média por `cross-reviewer` ou por `codex` só vale se aquele nível estiver em `v4Levels` do repositório. Fora deles, ela exige `tech-lead` ou `argos`;
   - sem `Fluxo: V4`, valem as regras da V3.
 - **Arquivos permitidos:**
   - `skills/delegate/merge-policy.mjs`
   - `skills/delegate/test/merge-policy.test.mjs`
+  - `skills/delegate/gravity-map.json` (só o campo `v4Levels`, vazio em todo repositório)
+  - `skills/delegate/gravity.mjs` (a leitura de `v4Levels`)
+  - `skills/delegate/test/gravity.test.mjs`
   - `hooks/guard.mjs`
   - `hooks/test/guard.test.mjs`
   - `skills/delegate/queue.mjs`
   - `skills/delegate/test/queue.test.mjs`
 - **Verificação:** a suíte, incluindo `hooks/test`.
 - **Critérios de aceite:** teste de aceitação antes, em `valer`.
-  1. O mesmo PR de média com `final-review: APPROVE cross-reviewer <HEAD>` é liberado quando marcado V4 e bloqueado sem a marca.
-  2. Uma final do fornecedor que executou bloqueia.
-  3. Um PR misto com uma só cruzada bloqueia, e com as duas e a final libera.
-  4. Na alta, `cross-reviewer` como final bloqueia, e `tech-lead` libera.
+  1. O mesmo PR de média com `final-review: APPROVE cross-reviewer <HEAD>`, com a média em `v4Levels`, é liberado quando marcado V4 e bloqueado sem a marca.
+  2. Os casos de fornecedor:
+     - Codex executou uma média, com final `codex`: bloqueia;
+     - Claude executou um simples, com final `cross-reviewer`: bloqueia;
+     - Claude executou uma alta, com cruzada `codex` e final `tech-lead`: libera;
+     - PR misto com as cruzadas `codex` e do revisor do Claude, mais a final da tabela: libera;
+     - PR misto com uma só cruzada: bloqueia.
+  3. Na alta, `cross-reviewer` como final bloqueia, e `tech-lead` libera.
+  4. Uma média V4 com final `cross-reviewer` num repositório sem a média em `v4Levels` bloqueia, e com `tech-lead` libera.
   5. Os exemplos de libera e bloqueia do plano da V3 continuam passando.
 
 ### Task 7: a revisão sombra na medição
@@ -166,7 +175,10 @@
   - PR sem sombra fica fora da amostra.
 - **Arquivos permitidos:** `skills/delegate/metrics.mjs`, `skills/delegate/test/metrics.test.mjs`
 - **Verificação:** a suíte.
-- **Critérios de aceite:** teste de aceitação antes. Um PR com sombra e `achados=0` conta como observado sem achado, e um PR sem sombra não conta.
+- **Critérios de aceite:** teste de aceitação antes.
+  1. Um PR com sombra e `achados=0` no SHA mergeado conta como observado sem achado.
+  2. Um PR sem sombra não conta.
+  3. Uma sombra de um SHA diferente do HEAD mergeado não conta.
 
 ### Task 4: o graphify inteiro
 - **Função:** devops
