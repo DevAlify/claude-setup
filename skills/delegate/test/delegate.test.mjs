@@ -2063,3 +2063,59 @@ test('review fetch: a SHA that does not exist is refused before Codex', t => {
   assert.notEqual(r.status, 0);
   assert.equal(calls().length, 0);
 });
+
+const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'DELEGATE_IGNORE_RESERVE'];
+const DUMP_CMD = `node -e "require('fs').writeFileSync(process.env.ENV_DUMP, Object.keys(process.env).join(String.fromCharCode(10)))"`;
+
+function withSecretEnv(extra, fn) {
+  const saved = Object.fromEntries([...SECRET_ENV, 'ENV_DUMP'].map(k => [k, process.env[k]]));
+  Object.assign(process.env, extra);
+  const restore = () => {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  };
+  let out;
+  try { out = fn(); } catch (e) { restore(); throw e; }
+  return out instanceof Promise ? out.finally(restore) : (restore(), out);
+}
+
+const leaked = dump => SECRET_ENV.filter(k => readFileSync(dump, 'utf8').split('\n').includes(k));
+
+test('run verification command does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', async () => {
+  const { base, card } = sandbox();
+  const dump = join(base, 'env-run.txt');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, `Verificação: ${DUMP_CMD}`));
+  const meta = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y', ENV_DUMP: dump }, () => runTask({ cardPath: card }));
+  assert.equal(meta.status, 'DONE', meta.verifyError);
+  assert.deepEqual(leaked(dump), []);
+});
+
+test('integrate --cmd does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', t => {
+  const { run, head, base } = integrationRepo(t);
+  const dump = join(mkdtempSync(join(tmpdir(), 'delegate-envdump-')), 'env-integrate.txt');
+  t.after(() => fs.rmSync(dirname(dump), { recursive: true, force: true }));
+  const result = withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y', ENV_DUMP: dump }, () => run('main', '--cmd', DUMP_CMD));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+  assert.deepEqual(leaked(dump), []);
+});
+
+test('integrate fetch still receives the parent GH_TOKEN token', t => {
+  const { repo, git, run, head, base } = integrationRepo(t);
+  const gate = join(dirname(repo), 'gate.sh');
+  writeFileSync(gate, '#!/bin/sh\n[ -n "$GH_TOKEN" ] || { echo "token missing" >&2; exit 1; }\nexec git-upload-pack "$@"\n', { mode: 0o755 });
+  git('config', 'remote.origin.uploadpack', gate.replaceAll(String.fromCharCode(92), '/'));
+  const result = withSecretEnv({ GH_TOKEN: 'x' }, () => run('main', '--cmd', 'node verify.cjs'));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+});
+
+test('integrate without token env variables in the parent passes and leaves the command env clean', t => {
+  const { run, head, base } = integrationRepo(t);
+  const dump = join(mkdtempSync(join(tmpdir(), 'delegate-envdump-')), 'env-clean.txt');
+  t.after(() => fs.rmSync(dirname(dump), { recursive: true, force: true }));
+  const saved = Object.fromEntries(SECRET_ENV.map(k => [k, process.env[k]]));
+  SECRET_ENV.forEach(k => delete process.env[k]);
+  try {
+    const result = withSecretEnv({ ENV_DUMP: dump }, () => run('main', '--cmd', DUMP_CMD));
+    assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+    assert.deepEqual(leaked(dump), []);
+  } finally { for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v; }
+});
