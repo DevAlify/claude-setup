@@ -29,7 +29,7 @@
 | Quem | Faz |
 |---|---|
 | Claude, orquestrador (todas as sessões) | Divide, escreve cartões, despacha, decide dentro da spec, publica as linhas de parecer no PR e cuida do Linear e do `## Status`. Não lê código nem diff. |
-| Codex, o braço | As funções de execução do `roles.json`: implementação, testes, mecânica, texto de código e mockup (Astra, como hoje). Usa os papéis sincronizados pelo `sync-codex`. |
+| Codex, o braço | As funções de execução do `roles.json`: implementação, testes, mecânica e texto de código. Usa os papéis sincronizados pelo `sync-codex`. O mockup segue no Codex (Astra), como hoje, até a decisão do Alify, porque a recomendação de 20/11 o listou no Claude sem mudar o roteamento atual. |
 | Agentes do Claude | Revisão (`cross-reviewer`, `tech-lead`), `security-reviewer`, pesquisa e o que pedir internet, navegador ou skill só do Claude (`Requer:`). |
 | Claude, fallback | Executa só quando o Codex está no teto. Agente e modelo vêm do `roles.json` (`routedTo`): Sonnet nas funções de código e de teste, Haiku em `mechanical` e `docs`, como hoje. |
 
@@ -40,8 +40,9 @@
   - O teto semanal por função (`maxWeekly`) continua: acima dele, a ponte reserva a execução para o Claude (motivo `ceiling`).
 - **Paralelismo:**
   - até 5 tarefas em andamento;
-  - o Codex com até 5 execuções simultâneas, no número que fica em `roles.json` (`_routing.parallel.codex`);
+  - o Codex com até 5 execuções simultâneas;
   - o Claude, no fallback, com até 2.
+  - Os números valem pelo texto da skill desde a Task 1. Depois da Task 2, passam a vir de `roles.json` (`_routing.parallel`).
   - Tarefas que disputam o mesmo arquivo continuam em série.
 - **Freio do teto:** com o uso semanal do Codex acima de 60%, o orquestrador baixa o paralelo do Codex para 3.
 - **Fallback:** quando a ponte devolve `reserved`:
@@ -52,6 +53,10 @@
   - os cartões seguem em série na mesma branch;
   - cada parte é revisada pelo fornecedor que não a escreveu;
   - a final é a do revisor do Claude da tabela da seção 5 pelo nível do PR, sobre o HEAD, depois de as duas revisões aprovarem.
+- **Registro do executor:**
+  - o corpo de todo PR da V4 traz `Fluxo: V4` e `Executor: codex|claude|misto`, escritos pelo orquestrador a partir dos `meta.json` dos cartões;
+  - a política de merge lê as duas linhas (Task 6);
+  - a medição conta um PR misto como uma entrega `misto`, ligando os cartões pela cadeia de `Base:` gravada no `meta.json` (Task 3).
 
 ## 5. Revisão
 
@@ -74,13 +79,17 @@
 | Codex executou (alta) | `tech-lead <sha>` | `tech-lead <sha>` |
 | Claude executou (simples, média) | `codex <sha>` (o `headSha` do parecer da ponte é o HEAD) | `codex <sha>` |
 | Claude executou (alta) | `codex <sha>` | `tech-lead <sha>` |
-| Partes dos dois | `codex <sha>` e o revisor do Claude | o revisor do Claude da tabela |
-| Repositório do Argos | o revisor do fornecedor oposto | `argos <sha>`, só com `APPROVE` do Argos sem Critical ou Important no HEAD |
+| Partes dos dois | duas linhas no HEAD: `codex <sha>` e o revisor do Claude | o revisor do Claude da tabela |
+| Repositório do Argos | o revisor do fornecedor oposto (no PR misto, as duas linhas) | em `aviso`, o orquestrador registra `argos <sha>` citando o parecer, só com `APPROVE` do Argos sem Critical ou Important no HEAD; em `valer`, quem publica é o próprio Argos (Task 18 da V3), e a final dele prevalece |
 
 - **`review-record:`:** `cruzada` e `final` vêm das revisões registradas, e `chamadas` conta as chamadas de revisão de cada fornecedor.
 - **Compatibilidade:**
   - em `aviso`, o guard aceita a linha `final-review` de qualquer revisor, como hoje;
-  - em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média. A Task 6 faz a política aceitar as assinaturas desta tabela, e ela bloqueia a Onda 3.
+  - em `valer`, a política de merge (`merge-policy.mjs`) só aceita `tech-lead` ou Argos como final de média. A Task 6 faz o guard e a fila passarem ao avaliador o `Fluxo:` e o `Executor:` do corpo do PR, e faz a política validar as combinações desta tabela:
+    - nenhuma final do próprio fornecedor que executou;
+    - as duas cruzadas no PR misto;
+    - as regras da V3 para PR sem `Fluxo: V4`.
+  - A Task 6 bloqueia a Onda 3.
 - **Depois do teto:**
   - a correção é conferida pelo fornecedor oposto ao autor dela;
   - quando o Codex confere e existe o id de um parecer da ponte, é `review --delta <id>`;
@@ -120,13 +129,14 @@
 | O limite de 5 horas do Opus pesa mais. | O `tech-lead` só na alta, o grafo antes de abrir arquivos fora do diff e uma chamada por rodada. |
 | Uma camada a menos no simples e na média. | A revisão sombra (abaixo) e a medição de escapes por nível. |
 | O mesmo executor em quase tudo concentra os pontos cegos dele. | A revisão é sempre do outro fornecedor, e os gates seguem com lente própria. |
-| O token da conta no ambiente do Codex ou da Verificação. | O `review` recebe a base como SHA, depois de um `fetch` autenticado à parte. A Task 3b tira os tokens e as variáveis `DELEGATE_*` do ambiente da Verificação e do comando do `integrate`. |
+| O token da conta no ambiente do Codex ou da Verificação. | O `review` recebe a base como SHA, depois de um `fetch` autenticado à parte, e só roda se esse `fetch` passou. A Task 3b, a primeira tarefa de código, tira os tokens (`GH_TOKEN`, `GITHUB_TOKEN`) e as variáveis `DELEGATE_*` do ambiente da Verificação e do comando do `integrate`. |
 
 - **Evidência para a ativação (substitui o `so-final = 0` da V3 na Onda 3).**
   - Os 10 primeiros PRs simples e os 10 primeiros de média da V4 ganham também uma revisão sombra do `tech-lead`, sem poder de veto.
   - Depois deles, 1 de cada 5.
-  - O `so-final` passa a contar os Critical e Important que só a sombra achou.
-  - O critério de ativação da Onda 3 usa essa amostra, depois da UMB-249.
+  - Cada sombra concluída é registrada no PR como `shadow-review: APPROVE|CHANGES_REQUIRED tech-lead <sha> achados=<n>`, onde `n` é o número de Critical e Important que só ela achou.
+  - A medição conta as sombras à parte do `so-final` (Task 7). PR sem sombra não entra na amostra; PR com sombra e `achados=0` entra como observado sem achado.
+  - O cartão de ativação da Onda 3 confere a cobertura (pelo menos 10 simples e 10 de média com sombra), a janela e o resultado, depois da UMB-249.
 - **Escape.** O orquestrador:
   - atribui o escape na issue dele, registrando o PR de origem e se a revisão única deixou passar;
   - aciona a volta do `tech-lead` como final da média quando a atribuição é à revisão única;
@@ -140,11 +150,11 @@ A V4 entra por partes, cada uma no merge da sua tarefa:
 
 | Merge | O que passa a valer | Até lá |
 |---|---|---|
-| Task 1 (texto) | a revisão única com as assinaturas, o paralelismo e o freio, a linha `Fluxo: V4` no corpo do PR e a conferência manual sem id | V3 |
-| Task 2 (roteamento) | sem reserva por proporção; a skill `start` deixa de ler `_routing.share` | uma reserva por proporção é contornada com `DELEGATE_IGNORE_RESERVE=1`, com o motivo "V4, Task 2 pendente" |
-| Task 3b (ambiente) | Verificação e `integrate` sem tokens nem `DELEGATE_*` | o `review` recebe a base como SHA depois de um `fetch` autenticado à parte; o `integrate` segue com o prefixo `GH_TOKEN` |
-| Task 3 (reserva) | a ponte cria a worktree na reserva; `settle` registra a entrega | worktree à mão |
-| Task 6 (política) | as assinaturas da V4 valem em `valer` | só `aviso` |
+| Task 1 (texto) | a revisão única com as assinaturas; o paralelismo e o freio, com os números no texto; as linhas `Fluxo: V4` e `Executor:` no corpo do PR; a conferência manual sem id; o `review` com base em SHA, condicionado ao `fetch` | V3 |
+| Task 3b (ambiente), a primeira tarefa de código, junto da Task 1 | Verificação e `integrate` sem tokens nem `DELEGATE_*` | só entram a Task 1 (texto) e a própria 3b, cujos comandos de verificação são do nosso código revisado; o `integrate` segue com o prefixo `GH_TOKEN` |
+| Task 2 (roteamento) | sem reserva por proporção; os números do paralelo vêm de `roles.json`; a skill `start` deixa de ler `_routing.share` | uma reserva por proporção é contornada com `DELEGATE_IGNORE_RESERVE=1`, com o motivo "V4, Task 2 pendente" |
+| Task 3 (reserva) | a ponte cria a worktree na reserva; `settle` registra a entrega; a cadeia de `Base:` liga o PR misto | worktree à mão |
+| Tasks 6 e 7 (política e sombra) | as assinaturas da V4 valem em `valer`; a amostra da sombra é medida | só `aviso` |
 
 - **PR em trânsito:** segue a regra da sua abertura. PR sem a linha `Fluxo: V4` no corpo segue a V3.
 - **Da V3, já estão na `main`:** a Onda 1 e as Tasks 11, 12, 13, 14, 15, 16, 17 e 17a (PRs #74 a #87). As Tasks 18, 19 e 20 e a Onda 3 seguem no plano da V3, executadas pelo fluxo da V4.
