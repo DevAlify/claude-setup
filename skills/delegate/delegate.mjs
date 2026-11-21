@@ -261,7 +261,7 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
 }).trimEnd();
 const git = (cwd, ...args) => runGit(cwd, args);
 /** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
-const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/.test(k)));
+const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/i.test(k)));
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -490,7 +490,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
 function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' }) {
   return new Promise((done, fail) => {
     const [cmd, argv] = codexCommand(args);
-    const child = spawn(cmd, argv, { cwd });
+    const child = spawn(cmd, argv, { cwd, env: cleanEnv() });
     const out = [], err = [];
     child.on('error', error => {
       meta.status = 'failed';
