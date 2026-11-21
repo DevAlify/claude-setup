@@ -2,7 +2,7 @@
 
 > **Para quem executa:** use a skill `delegate`. Cada parte da V4 entra em vigor no merge da sua tarefa (spec §9); até lá, vale a regra anterior.
 
-**Objetivo:** instalar a V4. O Codex executa e o Claude orquestra e revisa, com uma revisão do Claude por PR, mais execuções do Codex em paralelo, o Claude como fallback quando o Codex bate o teto e o graphify inteiro a serviço da revisão.
+**Objetivo:** instalar a V4. O Codex executa e o Claude orquestra e revisa, com uma revisão por PR, do fornecedor que não executou, mais execuções do Codex em paralelo, o Claude como fallback quando o Codex bate o teto e o graphify inteiro a serviço da revisão.
 
 **Spec:** `docs/superpowers/specs/2026-11-20-v4-codex-braco-design.md`.
 - Decisões confirmadas pelo Alify em 20/11/2026 ("Confirmo a V4").
