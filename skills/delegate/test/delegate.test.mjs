@@ -2462,3 +2462,19 @@ test('Task 3 security: settle tells the operator which stale lock file to remove
   assert.ok(result.stderr.includes(lockPath), 'settle must identify the stale lock by path');
   assert.match(result.stderr, /\b(?:remove|delete|remova|apague)\b/i);
 });
+
+test('a mockup reserved above the ceiling does not count as a Claude decision', () => {
+  sandbox();
+  routingRecord('mockup-claude', { role: 'mockup', executor: 'claude', status: 'reserved', reason: 'ceiling' });
+  assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 0, claude: 0 });
+});
+
+test('fable appears only in the mockup fallback and in the mockup-designer agent', () => {
+  const inRoles = Object.entries(routingRoles).filter(([, r]) => JSON.stringify(r).includes('fable')).map(([name]) => name);
+  assert.deepEqual(inRoles, ['mockup']);
+  assert.ok(!JSON.stringify({ ...routingRoles.mockup, fallback: undefined }).includes('fable'));
+  const agentsDir = join(TEST_DIR, '..', '..', '..', 'agents');
+  const withFable = fs.readdirSync(agentsDir).filter(f => f.endsWith('.md')
+    && /^model:\s*fable\s*$/m.test(readFileSync(join(agentsDir, f), 'utf8').split(/^---\s*$/m)[1] ?? ''));
+  assert.deepEqual(withFable, ['mockup-designer.md']);
+});
