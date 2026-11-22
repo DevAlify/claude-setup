@@ -141,7 +141,7 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
 |---|---|---|---|---|---|
 | `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
-| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Claude Fable (mockup-designer); sem Fable, o melhor modelo no esforço máximo |
+| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Claude Fable (mockup-designer), acima do teto, por `Requer:` ou com o Astra indisponível; sem Fable, o melhor modelo no esforço máximo |
 | `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
 | `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | mechanical; ponytail | 85% | o outro fornecedor |
@@ -152,7 +152,7 @@ O `roles.json` descreve o time inteiro em três tipos de função: executor Code
 
 **Quem implementa cada tarefa**, nesta ordem: o campo `Requer:` do cartão manda para o Claude; o fornecedor acima do teto cede ao outro; o restante vai para o Codex. O paralelismo segue `_routing.parallel` no `roles.json`: até 5 execuções do Codex e 2 do Claude, respeitadas pelo orquestrador.
 
-Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify; indisponível, o papel roda em `opus`.
+Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify, exceto o `mockup-designer`, no plano B do mockup (autorização de 22/11/2026); indisponível, o papel roda em `opus`.
 
 ## Travas automáticas
 

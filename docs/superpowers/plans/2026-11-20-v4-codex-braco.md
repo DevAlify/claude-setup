@@ -225,8 +225,25 @@
 - Bloqueiam o `valer`: a UMB-244, a UMB-245, a UMB-246 e a UMB-249.
 
 ## Status
-- **Autorização do `DELEGATE_IGNORE_RESERVE` nesta leva:** Alify, 22/11/2026: 'o limite do codex tá aqui, pode despachar'; vale para os cartões dos Minor da V4.
-- **Feito:** Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #95).
-- **Em andamento:** este PR.
-- **Decidido pelo Alify em 22/11/2026:** o mockup fica no Codex (gpt-6.2-astra high), com plano B no Claude Fable sem pedir ok; com o Astra e o Fable indisponíveis pelo plano, o melhor modelo disponível no esforço máximo.
-- **Próximo passo:** os cartões de teste de adoção da Task 5 (`fallow-review` e `code-review-graph`) e os Minor deixados nos PRs #92, #93 e #95: validar `requireV4` booleano e testar sua ligação no guard e na fila antes de qualquer `valer`; fazer corte de comentários forçar `clean=false`; fallback do reflog; `cleanEnv` na worktree da reserva; PR empilhado na medição.
+- **Feito:**
+  - Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #96);
+  - os Minor da V4 nos PRs #97 (`requireV4`), #98 (medição), #99 (mockup e texto) e #100 (reserva);
+  - este PR, de fechamento.
+- **Decidido pelo Alify em 22/11/2026:**
+  - o mockup roda no Codex com gpt-6.2-astra high;
+  - sempre que vai ao Claude (acima do teto, por `Requer:` ou com o Astra indisponível por `rate_limited` ou `model_unavailable`), roda em Fable, sem pedir ok;
+  - com o Astra e o Fable indisponíveis pelo plano, vai ao melhor modelo disponível no esforço máximo.
+- **Antes de qualquer `valer`:**
+  - `mode` e `v4Levels` ainda falham abertos no `loadPolicy` e no guard, como o `requireV4` antes do #97;
+  - a `policy` injetada na fila pula o `loadPolicy`;
+  - o guard lê o mapa do checkout vivo, e o `loadPolicy` lê de `origin/main`;
+  - com `v4Levels: []`, o aviso do guard em `aviso` ainda mostra o texto V3 para PR V4 médio (decisão de spec).
+- **Minor aceitos:**
+  - a cadeia de `base` na medição só reconhece PRs mergeados dentro da janela coletada (afeta tokens, nunca o `clean`);
+  - o `unedited()` aceita edição no mesmo segundo da criação;
+  - o `settle` de `rate_limited` sem `resume` aceita um commit parcial do Codex (só contagem);
+  - execuções do Codex anteriores ao #100 não têm `baseSha` e só fecham com `settle BLOCKED`.
+- **Próximo:**
+  - retirar o motivo `share` de `readRoutingDecisions` depois de 28/11/2026;
+  - os cartões de teste de adoção da Task 5 (`fallow-review` e `code-review-graph`);
+  - os itens de "Antes de qualquer `valer`".
