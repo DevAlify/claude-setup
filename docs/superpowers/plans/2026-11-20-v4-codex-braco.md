@@ -26,7 +26,7 @@
 **Cartão 1a: skill e agentes**
 - **Objetivo:**
   - **`skills/delegate/SKILL.md`:**
-    - o roteamento da spec §4 (as funções de execução no Codex, o `Requer:`, o teto e, até a Task 2, o contorno da reserva por proporção);
+    - o roteamento da spec §4 (as funções de execução no Codex, o `Requer:`, o teto e o paralelismo);
     - o paralelismo com os números no texto: até 5 tarefas, o Codex com até 5 execuções, o Claude com até 2 no fallback, e o freio para 3 acima de 60% semanal. A nota diz que, depois da Task 2, os números vêm de `_routing.parallel`.
     - a revisão única com a tabela da spec §5;
     - as assinaturas por caso, incluindo o PR misto e o Argos (em `aviso`, `argos <sha>` registrado pelo orquestrador só com `APPROVE` sem Critical ou Important; em `valer`, publicado pelo próprio Argos);
@@ -225,9 +225,7 @@
 - Bloqueiam o `valer`: a UMB-244, a UMB-245, a UMB-246, a UMB-249 e as Tasks 6 e 7.
 
 ## Status
-- **Feito:**
-  - spec, plano e relatório da Task 5 da V4 (este PR);
-  - V3 até a Task 17a (PRs #74 a #87).
-- **Em andamento:** nada além deste PR.
+- **Feito:** Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #95).
+- **Em andamento:** este PR.
 - **Decisão pendente do Alify:** o mockup fica no Codex (Astra), como hoje, ou passa para o Claude.
-- **Próximo passo:** com este PR mergeado, as Tasks 1, 3b e 4 em paralelo; depois a 2, a 3, a 6 e a 7; e os cartões de teste da Task 5.
+- **Próximo passo:** os cartões de teste de adoção da Task 5 (`fallow-review` e `code-review-graph`) e os Minor deixados nos PRs #92, #93 e #95: validar `requireV4` booleano e testar sua ligação no guard e na fila antes de qualquer `valer`; fazer corte de comentários forçar `clean=false`; fallback do reflog; `cleanEnv` na worktree da reserva; PR empilhado na medição.

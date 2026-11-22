@@ -148,9 +148,9 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | `review` | o fornecedor que não implementou | gpt-6.2-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude | Opus | tech-lead | | |
 
-O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude (entram na proporção), executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
+O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude, executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
 
-**Quem implementa cada tarefa**, nesta ordem: o campo `Requer:` do cartão (MCP, internet ou navegador) manda para o Claude; fornecedor acima do teto cede para o outro; as demais seguem a proporção de `_routing.share` no `roles.json` (40% Claude e 60% Codex), contada por tarefas despachadas nos últimos sete dias. O teto do Claude é em tokens (`claudeWeeklyTokenCap`) e fica desligado até a medição de linha de base definir o número.
+**Quem implementa cada tarefa**, nesta ordem: o campo `Requer:` do cartão manda para o Claude; o fornecedor acima do teto cede ao outro; o restante vai para o Codex. O paralelismo segue `_routing.parallel` no `roles.json`: até 5 execuções do Codex e 2 do Claude, respeitadas pelo orquestrador.
 
 Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify; indisponível, o papel roda em `opus`.
 

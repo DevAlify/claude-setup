@@ -7,7 +7,7 @@ metadata:
 
 O setup de agentes do Alify é o repositório `DevAlify/claude-setup`, que é a pasta `~/.claude`. Desde 12/11/2026 está na V2 (PR 41) e na V2.1. Ele é genérico: só ferramentas, time de agentes, skills, plugins, a ponte Claude↔Codex e as preferências de trabalho.
 
-**Fonte de verdade, nesta ordem:** `README.md` (visão geral e instalação), `CLAUDE.md` (regras), `skills/delegate/roles.json` (o time inteiro: função, executor, modelo do Claude, equivalente do Codex, teto e proporção), `docs/agent-template.md` (molde dos agentes) e `docs/superpowers/specs/2026-11-11-setup-v2-design.md` (desenho).
+**Fonte de verdade, nesta ordem:** `README.md` (visão geral e instalação), `CLAUDE.md` (regras), `skills/delegate/roles.json` (o time inteiro: função, executor, modelo do Claude, equivalente do Codex, teto e paralelo), `docs/agent-template.md` (molde dos agentes) e `docs/superpowers/specs/2026-11-11-setup-v2-design.md` (desenho).
 
 **Contexto local:** empresa, infra, contas, projetos, radar da stack e configuração da máquina ficam em `~/.claude/context/` (repositório privado `DevAlify/claude-context`, fora do git do setup). O `CLAUDE.md` importa `~/.claude/context/CONTEXT.md` quando existe (e ele importa o índice da memória de lá); o hook e o doctor leem `~/.claude/context/config.json`. Sem essa pasta, o setup funciona igual, só que sem contexto.
 
