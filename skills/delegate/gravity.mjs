@@ -66,6 +66,10 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
 
   const repo = Object.entries(global.repos ?? {})
     .find(([name]) => name.toLowerCase() === identity)?.[1];
+  const requireV4 = repo?.requireV4;
+  if (requireV4 !== undefined && typeof requireV4 !== 'boolean') {
+    throw new Error('Invalid requireV4 in gravity policy for ' + identity + ': expected a boolean');
+  }
   const local = readPolicy(repoDir, '.claude/gravity.json', true);
   const rules = [...global.default, ...(repo?.rules ?? []), ...(local.rules ?? [])];
   if (rules.some((rule) => !LEVELS.includes(rule?.level))) {
@@ -76,7 +80,7 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
     rules,
     mode: repo?.mode ?? 'aviso',
     v4Levels: repo?.v4Levels ?? [],
-    requireV4: repo?.requireV4 === true,
+    requireV4: requireV4 ?? false,
     deploy: repo?.deploy ?? false,
   };
 }
