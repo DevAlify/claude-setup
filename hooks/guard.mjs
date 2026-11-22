@@ -378,7 +378,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
     } catch (error) {
       return rule("deny", `${String(error?.message ?? error).split("\n")[0]}. Confira o arquivo de configuração da política de merge.`);
     }
-    const { mode = "aviso", v4Levels = [] } = policy;
+    const { mode = "aviso", v4Levels = [], requireV4 = false } = policy;
     ctx.deps.checkMergeDeadline?.();
     const input = {
       headSha: pr.headRefOid,
@@ -419,6 +419,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
     const result = evaluateMerge({
       ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
       flow: legacy ? undefined : input.flow,
+      requireV4: !legacy && requireV4,
     });
     ctx.deps.checkMergeDeadline?.();
     reasons.push(...result.reasons);

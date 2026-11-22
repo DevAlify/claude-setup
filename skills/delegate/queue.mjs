@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { effectiveLevel, floorLevel, loadPolicy, normalizeLevel, requiredGates } from './gravity.mjs';
-import { evaluateMerge, parsePrFlow } from './merge-policy.mjs';
+import { evaluateMerge, maskHtmlComments, parsePrFlow } from './merge-policy.mjs';
 
 const MAIN_REF = 'refs/remotes/origin/main';
 const MAIN_FETCH = `+refs/heads/main:${MAIN_REF}`;
@@ -64,8 +64,7 @@ function paths(git, range) {
 function commentLines(body) {
   let fence;
   const lines = [];
-  const text = String(body ?? '').replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
-    comment.split(/\r\n?|\n/).map(() => '\uFFFC').join('\n'));
+  const text = maskHtmlComments(body);
   for (const raw of text.split(/\r\n?|\n/)) {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
     if (fence) {
@@ -361,7 +360,7 @@ async function processQueue({
         labels: (pr.labels ?? []).map((label) => label.name ?? label), reviewDecision: pr.reviewDecision,
         requiredGates: requiredGates(changed, level, declared?.split(/[\s,]+/).filter(Boolean)),
         mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
-        ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels,
+        ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels, requireV4: currentPolicy.requireV4,
       });
       decide(evaluation.ok ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
       if (!evaluation.ok || !apply || result.mode !== 'valer') continue;

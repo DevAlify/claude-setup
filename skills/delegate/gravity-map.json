@@ -16,6 +16,7 @@
     "DevAlify/claude-setup": {
       "mode": "aviso",
       "v4Levels": [],
+      "requireV4": false,
       "deploy": false,
       "rules": [
         { "pattern": "hooks/**", "level": "alta" },
@@ -27,6 +28,7 @@
     "DevAlify/claude-context": {
       "mode": "aviso",
       "v4Levels": [],
+      "requireV4": false,
       "deploy": false
     }
   }

@@ -76,6 +76,7 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
     rules,
     mode: repo?.mode ?? 'aviso',
     v4Levels: repo?.v4Levels ?? [],
+    requireV4: repo?.requireV4 === true,
     deploy: repo?.deploy ?? false,
   };
 }

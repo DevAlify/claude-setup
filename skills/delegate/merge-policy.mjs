@@ -26,8 +26,13 @@ function* policyLines(rawLines) {
   }
 }
 
+export function maskHtmlComments(body) {
+  return String(body ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
+    comment.split(/\r\n?|\n/).map(() => "\uFFFC").join("\n"));
+}
+
 export function parsePrFlow(body) {
-  const lines = Array.from(policyLines(String(body ?? "").replace(/<!--[\s\S]*?-->/g, "").split(/\r\n?|\n/)));
+  const lines = Array.from(policyLines(maskHtmlComments(body).split(/\r\n?|\n/)));
   const field = (name) => lines.find((line) => line.startsWith(name))?.slice(name.length).trim();
   const cards = (field("Cartões:") ?? "").split(",").map((card) => {
     const match = /^(\S+)\s+(codex|claude)$/.exec(card.trim());
@@ -43,7 +48,7 @@ export function parsePrFlow(body) {
 export function evaluateMerge({
   level, headSha, mainSha, comments = [], labels = [], reviewDecision,
   requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
-  flow, executor, cards = [], v4Levels = [],
+  flow, executor, cards = [], v4Levels = [], requireV4 = false,
 }) {
   const reasons = [];
   const head = headSha.toLowerCase();
@@ -62,6 +67,9 @@ export function evaluateMerge({
 
   if (labels.includes("no-automerge")) {
     reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
+  }
+  if (enforcing && requireV4 === true && flow !== "V4") {
+    reasons.push("este repositório exige a linha Fluxo: V4 no corpo do PR.");
   }
 
   const hasFinalReview = (legacy, lightReviewer) => entries.some(({ lines, author }) => lines.some((line) => {
