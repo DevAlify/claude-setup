@@ -20,9 +20,9 @@ O Claude orquestra; as funções de execução vão sempre para o Codex, salvo `
 
 Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. As funções de execução (frontend, backend, migration, devops, test, docs, ai, integration, mobile, performance, mechanical e outras de execução) vão sempre para o Codex, com fallback no Claude quando o Codex atinge o teto semanal (`maxWeekly`).
 - O `Requer:` do cartão continua mandando: tarefa que precisa de internet, navegador ou skill só do Claude vai para o Claude.
-- `DELEGATE_IGNORE_RESERVE=1` fura somente o teto do Codex, nunca um `Requer:`. Use apenas com autorização do Alify registrada.
+- `DELEGATE_IGNORE_RESERVE=1` fura somente o teto do Codex, nunca um `Requer:`. Use apenas com autorização do Alify para furar o teto. Antes do despacho, o orquestrador registra no `## Status` do plano a data, o escopo e a frase do Alify; a frase registrada é a que autoriza furar o teto. Passe a variável só no comando (`DELEGATE_IGNORE_RESERVE=1 node ~/.claude/skills/delegate/delegate.mjs run <card>`), nunca com `export`.
 - O teto semanal por função continua; acima dele, a ponte reserva a execução para o Claude (motivo `ceiling`).
-- O mockup segue no Codex (Astra), como hoje. As funções Claude sem equivalente Codex continuam no Claude.
+- O mockup roda no Codex (gpt-6.2-astra high). Quando vai ao Claude (acima do teto da função, por `Requer:` ou com o Astra indisponível), roda em Fable, o equivalente do Astra, com o agente `mockup-designer`. O `mockup-designer` no Claude só é despachado por esse plano B, porque o frontmatter `model: fable` vale em qualquer despacho direto. As funções Claude sem equivalente Codex continuam no Claude.
 - **PR misto:** cartões em série na mesma branch; cada parte é revisada pelo fornecedor que não a escreveu. A revisão final segue a regra de PR misto na tabela de assinaturas.
 
 ## Paralelismo V4
@@ -31,7 +31,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. As funções de
 - Codex: até 5 execuções simultâneas.
 - Claude no fallback: até 2 execuções simultâneas.
 - Se o uso semanal do Codex passar de 60%, o orquestrador reduz o paralelo do Codex para 3.
-- Os números vêm de `_routing.parallel` em `roles.json`.
+- Os limites do Codex e do Claude vêm de `_routing.parallel` em `roles.json`.
 - Tarefas que disputam o mesmo arquivo continuam em série.
 
 ## Revisão V4
@@ -66,6 +66,8 @@ Num PR misto simples ou médio, em `aviso` a final leve é `cross-reviewer` com 
 - `review-record:` registra nível, cruzadas, final, rodadas, `so-final` e chamadas.
 - A revisão sombra do `tech-lead` não tem veto. Os 10 primeiros PRs simples e os 10 primeiros de média de cada repositório da V4 recebem sombra; depois, 1 de cada 5. Registre `shadow-review: APPROVE|CHANGES_REQUIRED tech-lead <sha> achados=<n>`; só conta se o SHA for o HEAD mergeado. O orquestrador é dono da atribuição de escape: registra o PR de origem, se a revisão única deixou passar, aciona a volta do `tech-lead` como final da média quando aplicável e avisa o Alify.
 
+Nos PRs sorteados para a sombra, o merge espera a linha `shadow-review:` do HEAD.
+
 ## Fluxo por gravidade (V3)
 A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) define os níveis, o piso e o teto. As regras V4 de execução e revisão estão descritas acima.
 - **`Gravidade:` e `Risco:` convivem no cartão.**
@@ -76,6 +78,8 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) define 
 - **Continuam as proteções e exceções de hoje:** a exceção do PR só de texto (passo 9) e a trava de segurança do último PR da leva (passo 10).
 - A revisão final segue a tabela V4; onde o Argos cobre PRs, valem as assinaturas da tabela de revisão.
 - **PR em trânsito** segue a regra da sua abertura ou migra de forma explícita.
+
+Na V4, a linha `recheck:` só confere uma correção depois do teto; ela não substitui a revisão única do fornecedor oposto.
 
 ## Regras fixas
 - Subagente Claude sempre com o agente da casa do cartão (`agent` no `roles.json`), nunca `general-purpose` no lugar dele.
@@ -99,7 +103,7 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) define 
 - **Reserva de revisão (decisão do Alify, 05/10/2026, A + C; plano B sem Opus desde 21/10/2026).**
   - **Uma coleta por onda:** a saída de `node ~/.claude/skills/delegate/delegate.mjs usage --claude` que a skill `start` mostra (inclui os limites do Codex) vale para a onda inteira; a ponte confere o uso sozinha a cada despacho. Rode de novo só se a capacidade mudar no meio (`rate_limited`, `waiting` ou `reserved` por teto).
   - **Teto semanal por função:** mockup 40%, frontend/backend 70%, mechanical 85%. Revisão sempre liberada.
-  - **Plano B ordenado, nunca em Opus:** mockup vai para Sol medium até 70% e depois para `wait` (fica na fila até o reinício semanal; `waiting` na saída); frontend/backend vão para Claude Sonnet com o mesmo agente (`reserved`); mechanical vai para Claude Haiku. Para uma reserva `reserved`, o subagente Claude trabalha na worktree e na branch `agent/<id>` criada pela ponte (`meta.worktree`, visível em `delegate.mjs summary <id>`), sem criar outra worktree à mão. Ao terminar, o orquestrador roda `node ~/.claude/skills/delegate/delegate.mjs settle <id> DONE --commit <sha>` ou `node ~/.claude/skills/delegate/delegate.mjs settle <id> BLOCKED`. `settle DONE` exige um commit novo sobre a base. Sem `settle`, a reserva não conta na medição nem como parte de um PR `misto`.
+  - **Plano B ordenado, nunca em Opus (exceção: o mockup, quando o Fable também está indisponível):** mockup vai para Claude Fable com o `mockup-designer` (`reserved`), sem pedir ok ao Alify (autorização de 22/11/2026). Com o Fable também indisponível pelo plano contratado, o orquestrador usa o melhor modelo disponível no esforço máximo (hoje Opus, `max`); frontend/backend vão para Claude Sonnet com o mesmo agente (`reserved`); mechanical vai para Claude Haiku. Para uma reserva `reserved`, o subagente Claude trabalha na worktree e na branch `agent/<id>` criada pela ponte (`meta.worktree`, visível em `delegate.mjs summary <id>`), sem criar outra worktree à mão. Ao terminar, o orquestrador roda `node ~/.claude/skills/delegate/delegate.mjs settle <id> DONE --commit <sha>` ou `node ~/.claude/skills/delegate/delegate.mjs settle <id> BLOCKED`. `settle DONE` exige um commit novo sobre a base. Sem `settle`, a reserva não conta na medição nem como parte de um PR `misto`.
   - **Limite zerado no meio da onda:** o Claude segue desenvolvendo; a revisão pelo Codex vira pendência no Linear. Nada entra em `main` sem a revisão aprovada.
 
 ## Fluxo
@@ -113,7 +117,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 - Ficam juntos os cartões que compartilham o aceite e se desfazem juntos.
 - Expandir e contrair banco seguem em PRs separados.
 2. **Linear.** Mova a issue para "In Progress".
-3. **Despachar em background:** `node ~/.claude/skills/delegate/delegate.mjs run <card.md>` com `run_in_background`. Use o paralelismo V4: até 5 tarefas; Codex até 5 execuções; Claude até 2 no fallback. Se o uso semanal do Codex passar de 60%, reduza o paralelo do Codex para 3. Os números vêm de `_routing.parallel`. Os cartões de uma tarefa vão em série, cada um depois do anterior; tarefas diferentes vão em paralelo. Você é avisado quando termina; não faça polling.
+3. **Despachar em background:** `node ~/.claude/skills/delegate/delegate.mjs run <card.md>` com `run_in_background`. Use o paralelismo V4: até 5 tarefas; Codex até 5 execuções; Claude até 2 no fallback. Se o uso semanal do Codex passar de 60%, reduza o paralelo do Codex para 3. Os limites do Codex e do Claude vêm de `_routing.parallel` em `roles.json`. Os cartões de uma tarefa vão em série, cada um depois do anterior; tarefas diferentes vão em paralelo. Você é avisado quando termina; não faça polling.
 4. **Ler o resumo:** `delegate.mjs summary <id>`. Só abra `<run>/final.json`, `stderr.txt` ou `events.jsonl` se o resumo não bastar para decidir.
 5. **Agir pelo status:**
    - `DONE`: revisão única (passo 6).
@@ -124,6 +128,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
    - `rate_limited`: plano B direto (Claude Sonnet com o mesmo agente), sem redespachar. A revisão do Codex fica pendente no Linear.
    - `reserved` / `waiting`: a mensagem diz o motivo e o destino. `reserved` executa no subagente Claude indicado em `routedTo`, com o mesmo agente da casa, na worktree e branch `agent/<id>` criadas pela ponte (`meta.worktree`, visível em `delegate.mjs summary <id>`). Ao terminar, o orquestrador roda `node ~/.claude/skills/delegate/delegate.mjs settle <id> DONE --commit <sha>` ou `node ~/.claude/skills/delegate/delegate.mjs settle <id> BLOCKED`. `settle DONE` exige um commit novo sobre a base. Sem `settle`, a reserva não conta na medição nem como parte de um PR `misto`. `waiting` deixa a issue em "Todo" com o comentário "aguardando reinício semanal do Codex em <data>".
    - `failed` com `failReason: capacity`: redespache uma vez. Outro `failed`: leia `summary`, depois `stderr.txt`; se houver `installError`, `install.txt`. Corrija o cartão e despache de novo uma única vez. Falhou de novo: BLOCKED. `failed` com `failReason: model_unavailable` não se redespacha: vira BLOCKED com a dica do `summary` (confira a conta logada no Codex com `codex login` ou atualize o Codex CLI com `npm i -g @openai/codex`; Sol e Astra exigem assinatura).
+   - **Mockup:** quando o Astra não roda (`rate_limited`, ou `failed` com `model_unavailable`), o mockup não vira BLOCKED. Ele vai ao Claude Fable com o `mockup-designer`, na worktree da execução, sem pedir ok. Com o Fable também indisponível pelo plano, vai ao melhor modelo disponível no esforço máximo (hoje Opus, `max`).
    - `failed` com `commitError`: o trabalho já está na worktree. Corrija a causa ali e commite à mão com o `commit_message` do `final.json`. Não redespache.
    - `failed` com `verifyError`: a Verificação falhou; o commit está preservado na worktree. Leia as últimas 20 linhas em `verifyError` e corrija via `resume`. Uma linha `Verificação:` na mensagem substitui o comando do cartão.
 5a. **Documentação, antes da revisão.** Quando a mudança pedir, abra o `docs-writer` (Haiku) na worktree do último cartão da tarefa. Os casos são: nome público novo ou removido, variável de ambiente, comando, decisão de arquitetura, ou repositório com `CHANGELOG.md`.
@@ -203,7 +208,7 @@ No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan
 Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele gera também o `~/.codex/AGENTS.md`, com a instrução de ler a preferência de trabalho ao vivo em `~/.claude/memory/` (e uma cópia do índice como reserva) e de guardar fato de empresa, infra, contas ou projeto em `~/.claude/context/memory/`.
 
 ## Medição
-`delegate.mjs usage` mostra os limites do Codex e a contagem de decisões dos últimos 7 dias. Com `--claude`, mostra também os tokens do Claude por modelo e por tipo (`main:` é a sessão de orquestração; `sub:` são subagentes) e, em `byAgent`, os tokens dos subagentes por tipo de agente (`backend-engineer`, `cross-reviewer`; sem meta, `unknown`). Toda segunda-feira, a primeira sessão de execução posta na issue "Uso semanal" do Linear os quatro números, cada um com a conta que o gerou: tempo da issue aberta até o merge, com a espera por revisão separada; consumo por entrega (tokens da semana, por fornecedor, divididos pelos PRs mergeados); fração de deploys que pediram hotfix ou rollback; e achados que só a revisão sombra pegou, sem apontamento da revisão única. Linha de base (08 a 22/10/2026, 14 dias, cada mensagem contada uma vez): `main:opus` 75% do consumo do Claude (2,14 bi de cache lido), subagentes 25% (0,67 bi); Codex 41% em revisão.
+`delegate.mjs usage` mostra os limites do Codex e a contagem de decisões por fornecedor nos últimos 7 dias. Com `--claude`, mostra também os tokens do Claude por modelo e por tipo (`main:` é a sessão de orquestração; `sub:` são subagentes) e, em `byAgent`, os tokens dos subagentes por tipo de agente (`backend-engineer`, `cross-reviewer`; sem meta, `unknown`). Toda segunda-feira, a primeira sessão de execução posta na issue "Uso semanal" do Linear os quatro números, cada um com a conta que o gerou: tempo da issue aberta até o merge, com a espera por revisão separada; consumo por entrega (tokens da semana, por fornecedor, divididos pelos PRs mergeados); fração de deploys que pediram hotfix ou rollback; e achados que só a revisão sombra pegou, sem apontamento da revisão única. Linha de base (08 a 22/10/2026, 14 dias, cada mensagem contada uma vez): `main:opus` 75% do consumo do Claude (2,14 bi de cache lido), subagentes 25% (0,67 bi); Codex 41% em revisão.
 
 `byAgent` inclui a contagem de subagentes e a mediana de cache lido por papel, e `topAgents` lista até cinco subagentes com mais cache lido na janela, com papel, descrição do despacho quando disponível, chamadas e cache lido.
 

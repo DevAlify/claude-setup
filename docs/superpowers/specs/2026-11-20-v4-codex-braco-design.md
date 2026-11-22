@@ -139,6 +139,7 @@
   - Os 10 primeiros PRs simples e os 10 primeiros de média da V4 ganham também uma revisão sombra do `tech-lead`, sem poder de veto.
   - Depois deles, 1 de cada 5.
   - Cada sombra concluída é registrada no PR como `shadow-review: APPROVE|CHANGES_REQUIRED tech-lead <sha> achados=<n>`, onde `n` é o número de Critical e Important que só ela achou. Só conta a sombra cujo `<sha>` é igual ao HEAD mergeado.
+  - Por decisão da revisão do PR #93, um achado fora do HEAD mergeado zera a amostra da sombra. Esta regra é mais rígida que a letra original desta seção.
   - A medição conta as sombras à parte do `so-final` (Task 7). PR sem sombra não entra na amostra; PR com sombra e `achados=0` entra como observado sem achado.
   - **O cartão de ativação da Onda 3 só libera um nível quando:**
     - a amostra daquele nível tem pelo menos 10 PRs com sombra, numa janela de pelo menos 5 dias;

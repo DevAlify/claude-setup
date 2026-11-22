@@ -274,8 +274,8 @@ const now = () => new Date().toISOString();
 /** Count dispatch decisions once per run, including legacy Codex implementation runs. */
 export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles: all = roles() } = {}) {
   const counts = { codex: 0, claude: 0 };
-  // Counted roles: Codex executors that have a Claude fallback (mockup and review stay out).
-  const counted = new Set(roleEntries(all).filter(([, r]) => r.executor === 'codex' && r.fallback?.some(f => f.executor === 'claude')).map(([name]) => name));
+  // Counted roles: Codex executors that have a Claude fallback, except mockup by name (review stays out by rule).
+  const counted = new Set(roleEntries(all).filter(([name, r]) => name !== 'mockup' && r.executor === 'codex' && r.fallback?.some(f => f.executor === 'claude')).map(([name]) => name));
   if (!existsSync(dir)) return counts;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;

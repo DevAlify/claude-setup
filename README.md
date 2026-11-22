@@ -73,7 +73,7 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [architect](agents/architect.md) | Arquitetura | Opus, high (Fable por escalada) | Sol, high (Astra por escalada) | Decide em ADR com pelo menos três alternativas e faz o pre-mortem. |
 | [verifier](agents/verifier.md) | Arquitetura | Sonnet, high | só Claude (internet) | Abre cada fonte, refaz cada conta e tenta refutar a decisão. |
 | [planner](agents/planner.md) | Arquitetura | Opus, medium | Sol, high | Fatia a spec aprovada em cartões atômicos. |
-| [mockup-designer](agents/mockup-designer.md) | Design | Opus, medium | Astra, high | Mockup para aprovação antes de qualquer mudança visível. |
+| [mockup-designer](agents/mockup-designer.md) | Design | Fable, high (plano B) | Astra, high | Mockup para aprovação antes de qualquer mudança visível. |
 | [ux-reviewer](agents/ux-reviewer.md) | Design | Sonnet, medium | só Claude (navegador) | Fidelidade ao mockup, estados, teclado, contraste e larguras, em todo PR com mudança visível. |
 | [backend-engineer](agents/backend-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Implementa backend a partir de spec ou plano aprovado. |
 | [frontend-implementer](agents/frontend-implementer.md) | Engenharia | Sonnet, medium | Sol, medium | Transcreve mockup aprovado em componentes de produção. |
@@ -141,7 +141,7 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
 |---|---|---|---|---|---|
 | `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
-| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Sol medium, depois fila |
+| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Claude Fable (mockup-designer); sem Fable, o melhor modelo no esforço máximo |
 | `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
 | `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | mechanical; ponytail | 85% | o outro fornecedor |
