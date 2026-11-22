@@ -260,6 +260,8 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env,
 }).trimEnd();
 const git = (cwd, ...args) => runGit(cwd, args);
+/** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
+const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_|GIT_CONFIG_VALUE_|GIT_CONFIG_GLOBAL|DELEGATE_)/i.test(k)));
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -348,7 +350,7 @@ async function integrationCommand(cwd, command, logPath, env) {
   const log = openSync(logPath, 'w');
   let failure;
   try {
-    execSync(command, { cwd, env, stdio: ['ignore', log, log] });
+    execSync(command, { cwd, env: cleanEnv(env), stdio: ['ignore', log, log] });
     return null;
   } catch (error) {
     failure = error.code ?? error.signal ?? error.status;
@@ -472,7 +474,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
       const command = meta.verification ?? cardField(readFileSync(join(runDir, 'card.md'), 'utf8'), 'Verificação');
       try {
         if (!command.trim()) throw new Error('empty verification command');
-        execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, stdio: ['ignore', 'pipe', 'pipe'] });
+        execSync(command, { cwd: meta.worktree, timeout: 10 * 60 * 1000, env: cleanEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
         delete meta.verifyError;
       } catch (error) {
         meta.status = 'failed';
@@ -488,7 +490,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
 function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' }) {
   return new Promise((done, fail) => {
     const [cmd, argv] = codexCommand(args);
-    const child = spawn(cmd, argv, { cwd });
+    const child = spawn(cmd, argv, { cwd, env: cleanEnv() });
     const out = [], err = [];
     child.on('error', error => {
       meta.status = 'failed';
@@ -542,7 +544,7 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
-      execSync('npm ci', { cwd: worktree, stdio: ['ignore', log, log] });
+      execSync('npm ci', { cwd: worktree, env: cleanEnv(), stdio: ['ignore', log, log] });
     } catch (error) {
       Object.assign(meta, { status: 'failed', installError: `npm ci failed: ${error.message}`, endedAt: now() });
       save(runDir, meta);

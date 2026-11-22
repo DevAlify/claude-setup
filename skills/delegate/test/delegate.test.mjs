@@ -2063,3 +2063,196 @@ test('review fetch: a SHA that does not exist is refused before Codex', t => {
   assert.notEqual(r.status, 0);
   assert.equal(calls().length, 0);
 });
+
+const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'DELEGATE_IGNORE_RESERVE'];
+const DUMP_CMD = `node -e "require('fs').writeFileSync(process.env.ENV_DUMP, Object.keys(process.env).join(String.fromCharCode(10)))"`;
+
+function withSecretEnv(extra, fn) {
+  const saved = Object.fromEntries([...SECRET_ENV, 'ENV_DUMP', ...Object.keys(extra)].map(k => [k, process.env[k]]));
+  Object.assign(process.env, extra);
+  const restore = () => {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  };
+  let out;
+  try { out = fn(); } catch (e) { restore(); throw e; }
+  return out instanceof Promise ? out.finally(restore) : (restore(), out);
+}
+
+const leaked = dump => SECRET_ENV.filter(k => readFileSync(dump, 'utf8').split('\n').includes(k));
+
+test('run verification command does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', async () => {
+  const { base, card } = sandbox();
+  const dump = join(base, 'env-run.txt');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, `Verificação: ${DUMP_CMD}`));
+  const meta = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y', ENV_DUMP: dump }, () => runTask({ cardPath: card }));
+  assert.equal(meta.status, 'DONE', meta.verifyError);
+  assert.deepEqual(leaked(dump), []);
+});
+
+test('integrate --cmd does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', t => {
+  const { run, head, base } = integrationRepo(t);
+  const dump = join(mkdtempSync(join(tmpdir(), 'delegate-envdump-')), 'env-integrate.txt');
+  t.after(() => fs.rmSync(dirname(dump), { recursive: true, force: true }));
+  const result = withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y', ENV_DUMP: dump }, () => run('main', '--cmd', DUMP_CMD));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+  assert.deepEqual(leaked(dump), []);
+});
+
+const GATE_SCRIPT = '#!/bin/sh\n[ -n "$GH_TOKEN" ] || { echo "token missing" >&2; exit 1; }\nexec git-upload-pack "$@"\n';
+const gateRemote = (dir, git) => {
+  const gate = join(dir, 'gate.sh');
+  writeFileSync(gate, GATE_SCRIPT, { mode: 0o755 });
+  git('config', 'remote.origin.uploadpack', `"${gate.replaceAll(String.fromCharCode(92), '/')}"`);
+};
+
+test('integrate fetch of origin/main still receives the parent GH_TOKEN token and is refused without it', t => {
+  const { repo, git, run, head, base, originalBase } = integrationRepo(t);
+  gateRemote(dirname(repo), git);
+  assert.equal(git('rev-parse', 'origin/main'), originalBase);
+  // The helper's own ls-remote needs the token too, so the refusal case spawns integrate directly.
+  const noToken = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN)$/i.test(k)));
+  const refused = spawnSync(process.execPath, [join(TEST_DIR, '../delegate.mjs'), 'integrate', repo, '--cmd', 'node verify.cjs'], { encoding: 'utf8', env: noToken });
+  assert.notEqual(refused.status, 0, refused.stdout);
+  assert.match(refused.stderr, /fetch/);
+  assert.doesNotMatch(refused.stdout, /integrate: PASS/);
+  assert.equal(git('rev-parse', 'origin/main'), originalBase);
+  const result = withSecretEnv({ GH_TOKEN: 'x' }, () => run('--cmd', 'node verify.cjs'));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+  assert.equal(git('rev-parse', 'origin/main'), base);
+});
+
+test('env names in another case are hidden from the Verificação and the integrate --cmd on Windows', { skip: process.platform !== 'win32' }, async t => {
+  const mixed = { Gh_Token: 'x', Github_Token: 'y', Delegate_Ignore_Reserve: '1' };
+  const seen = dump => readFileSync(dump, 'utf8').split('\n').filter(k => /^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/i.test(k));
+  const { base: dir, card } = sandbox();
+  const dumpRun = join(dir, 'env-mixed-run.txt');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, `Verificação: ${DUMP_CMD}`));
+  const meta = await withSecretEnv({ ...mixed, ENV_DUMP: dumpRun }, () => runTask({ cardPath: card }));
+  assert.equal(meta.status, 'DONE', meta.verifyError);
+  assert.deepEqual(seen(dumpRun), []);
+  const { run, head, base } = integrationRepo(t);
+  const dumpInt = join(dir, 'env-mixed-integrate.txt');
+  const result = withSecretEnv({ ...mixed, ENV_DUMP: dumpInt }, () => run('main', '--cmd', DUMP_CMD));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+  assert.deepEqual(seen(dumpInt), []);
+});
+
+function recordCodexEnv(base) {
+  const envLog = join(base, 'codex-env.log');
+  const recorder = join(base, 'record-env.mjs');
+  writeFileSync(recorder, `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(envLog)}, Object.keys(process.env).join(String.fromCharCode(10)) + String.fromCharCode(10) + '---' + String.fromCharCode(10));
+await import(${JSON.stringify(new URL('./fake-codex.mjs', import.meta.url).href)});
+`);
+  process.env.CODEX_BIN = recorder;
+  return envLog;
+}
+
+test('review hides GH_TOKEN and GITHUB_TOKEN from the Codex process but its base fetch keeps the parent token', () => {
+  const { base, repo, git } = sandbox();
+  const originDir = join(base, 'origin.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', originDir], { stdio: 'pipe' });
+  git('remote', 'add', 'origin', originDir);
+  git('push', 'origin', 'main');
+  const other = join(base, 'other');
+  execFileSync('git', ['clone', originDir, other], { stdio: 'pipe' });
+  const og = (...a) => execFileSync('git', ['-C', other, ...a], { encoding: 'utf8' }).trim();
+  og('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-m', 'advance');
+  og('push', 'origin', 'main');
+  const advanced = og('rev-parse', 'HEAD');
+  gateRemote(base, git);
+  const envLog = recordCodexEnv(base);
+  const refused = withSecretEnv({}, () => {
+    for (const k of ['GH_TOKEN', 'GITHUB_TOKEN']) delete process.env[k];
+    return reviewCli(repo, 'main');
+  });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr + refused.stdout, /review refused/);
+  const r = withSecretEnv({ GH_TOKEN: 'x', GITHUB_TOKEN: 'y' }, () => reviewCli(repo, 'main'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(metaOf(JSON.parse(r.stdout).id).base, advanced);
+  assert.ok(existsSync(envLog), 'the fake Codex must have run');
+  const keys = readFileSync(envLog, 'utf8').split('\n');
+  assert.deepEqual(keys.filter(k => /^(GH_TOKEN|GITHUB_TOKEN)$/i.test(k)), []);
+});
+
+test('integrate without token env variables in the parent passes and leaves the command env clean', t => {
+  const { run, head, base } = integrationRepo(t);
+  const dump = join(mkdtempSync(join(tmpdir(), 'delegate-envdump-')), 'env-clean.txt');
+  t.after(() => fs.rmSync(dirname(dump), { recursive: true, force: true }));
+  const saved = Object.fromEntries(SECRET_ENV.map(k => [k, process.env[k]]));
+  SECRET_ENV.forEach(k => delete process.env[k]);
+  try {
+    const result = withSecretEnv({ ENV_DUMP: dump }, () => run('main', '--cmd', DUMP_CMD));
+    assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+    assert.deepEqual(leaked(dump), []);
+  } finally { for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v; }
+});
+
+const EXTRA_HIDDEN = ['GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_GLOBAL', 'NPM_TOKEN', 'NODE_AUTH_TOKEN'];
+const KEPT_VISIBLE = ['PATH', 'HOME', 'USERPROFILE', 'OPENAI_API_KEY', 'CODEX_HOME'];
+const syntheticEnv = () => ({
+  ...Object.fromEntries(EXTRA_HIDDEN.map(k => [k, 'synthetic'])),
+  // Inert values: the test process's own git calls see these names too.
+  GIT_CONFIG_COUNT: '0', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+  HOME: process.env.HOME ?? 'synthetic-home', USERPROFILE: process.env.USERPROFILE ?? 'synthetic-profile',
+  OPENAI_API_KEY: 'synthetic', CODEX_HOME: 'synthetic-codex-home',
+});
+const lower = list => list.map(k => k.toLowerCase());
+function assertExtraHidden(dump) {
+  const keys = lower(readFileSync(dump, 'utf8').split(String.fromCharCode(10)));
+  assert.deepEqual(EXTRA_HIDDEN.filter(k => keys.includes(k.toLowerCase())), []);
+  assert.deepEqual(KEPT_VISIBLE.filter(k => !keys.includes(k.toLowerCase())), []);
+}
+
+test('run verification command does not see enterprise, askpass, git config, npm env names but keeps PATH, HOME, USERPROFILE, OPENAI_API_KEY, CODEX_HOME', async () => {
+  const { base, card } = sandbox();
+  const dump = join(base, 'env-extra-run.txt');
+  writeFileSync(card, readFileSync(card, 'utf8').replace(/^Verificação:.*$/m, `Verificação: ${DUMP_CMD}`));
+  const meta = await withSecretEnv({ ...syntheticEnv(), ENV_DUMP: dump }, () => runTask({ cardPath: card }));
+  assert.equal(meta.status, 'DONE', meta.verifyError);
+  assertExtraHidden(dump);
+});
+
+test('integrate --cmd does not see enterprise, askpass, git config, npm env names but keeps PATH, HOME, USERPROFILE, OPENAI_API_KEY, CODEX_HOME', t => {
+  const { run, head, base } = integrationRepo(t);
+  const dump = join(mkdtempSync(join(tmpdir(), 'delegate-envdump-')), 'env-extra-integrate.txt');
+  t.after(() => fs.rmSync(dirname(dump), { recursive: true, force: true }));
+  const result = withSecretEnv({ ...syntheticEnv(), ENV_DUMP: dump }, () => run('main', '--cmd', DUMP_CMD));
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`, result.stderr);
+  assertExtraHidden(dump);
+});
+
+test('npm ci in runTask does not expose GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE to a postinstall script', async () => {
+  const { base, card, git, repo } = sandbox();
+  const dump = join(base, 'env-postinstall.txt');
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'fixture', version: '1.0.0', scripts: {
+    postinstall: DUMP_CMD,
+  } }));
+  writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'fixture', version: '1.0.0', hasInstallScript: true } } }));
+  git('add', '.');
+  git('commit', '-m', 'add install fixture');
+  const meta = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y', ENV_DUMP: dump }, () => {
+    delete process.env.DELEGATE_SKIP_INSTALL;
+    return runTask({ cardPath: card });
+  });
+  assert.equal(meta.status, 'DONE', meta.installError);
+  assert.ok(existsSync(dump), 'the postinstall must have run');
+  assert.deepEqual(leaked(dump), []);
+});
+
+test('the Codex process of run and resume sees no token and no DELEGATE_ variable', async () => {
+  const { base, card } = sandbox();
+  const envLog = recordCodexEnv(base);
+  const msg = join(base, 'msg.md');
+  writeFileSync(msg, 'fix the test');
+  await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1', GH_TOKEN: 'x', GITHUB_TOKEN: 'y' }, async () => {
+    const first = await runTask({ cardPath: card });
+    assert.equal(first.status, 'DONE');
+    const second = await resumeTask({ id: first.id, messagePath: msg });
+    assert.equal(second.status, 'DONE');
+  });
+  const log = readFileSync(envLog, 'utf8');
+  assert.equal(log.split('---').length - 1, 2, 'run and resume must each call Codex once');
+  assert.deepEqual(log.split(String.fromCharCode(10)).filter(k => /^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/i.test(k)), []);
+});
