@@ -286,24 +286,14 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles:
   return counts;
 }
 
-function implementationRoute(original, card, usage, routing, claudeUsage) {
+function implementationRoute(original, card, usage) {
   const fallback = original.fallback?.find(alternative => alternative.executor === 'claude');
-  const reserve = (reason, message) => ({ ...fallback, reason: message, reservationReason: reason });
   const requires = cardField(card, 'Requer');
-  if (fallback && requires) return reserve('requires', `Requer: ${requires}; usar claude ${fallback.model}`);
-  if (process.env.DELEGATE_IGNORE_RESERVE === '1') return taskRoute(original, null);
+  if (fallback && requires) {
+    return { ...fallback, reason: `Requer: ${requires}; usar claude ${fallback.model}`, reservationReason: 'requires' };
+  }
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { ...destination, reservationReason: 'ceiling' };
-  if (!fallback || !routing) return destination;
-  if (typeof routing.claudeWeeklyTokenCap === 'number') {
-    const output = Object.values((claudeUsage ?? readClaudeUsage()).byModel).reduce((total, row) => total + (row.output ?? 0), 0);
-    if (output >= routing.claudeWeeklyTokenCap) return destination;
-  }
-  const counts = readRoutingDecisions();
-  const total = counts.codex + counts.claude;
-  if (total && counts.claude / total < routing.share.claude / 100) {
-    return reserve('share', `proporção: Claude abaixo de ${routing.share.claude}% das decisões nos últimos 7 dias; usar claude ${fallback.model}`);
-  }
   return destination;
 }
 
@@ -513,11 +503,11 @@ function runCodex({ args, cwd, prompt, runDir, meta, finalFile = 'final.json' })
   });
 }
 
-export async function runTask({ cardPath, usage = null, routing = roles()._routing, claudeUsage = null }) {
+export async function runTask({ cardPath, usage = null }) {
   const card = validateCard(readFileSync(cardPath, 'utf8'));
   const level = normalizeLevel(card);
   const original = resolveRole(cardField(card, 'Função'), cardField(card, 'Executor'));
-  const destination = implementationRoute(original, card, usage, routing, claudeUsage);
+  const destination = implementationRoute(original, card, usage);
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${original.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
