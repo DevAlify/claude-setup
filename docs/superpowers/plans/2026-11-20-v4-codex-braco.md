@@ -227,5 +227,5 @@
 ## Status
 - **Feito:** Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #95).
 - **Em andamento:** este PR.
-- **Decisão pendente do Alify:** o mockup fica no Codex (Astra), como hoje, ou passa para o Claude.
+- **Decidido pelo Alify em 22/11/2026:** o mockup fica no Codex (gpt-6.2-astra high), com plano B no Claude Fable sem pedir ok; com o Astra e o Fable indisponíveis pelo plano, o melhor modelo disponível no esforço máximo.
 - **Próximo passo:** os cartões de teste de adoção da Task 5 (`fallow-review` e `code-review-graph`) e os Minor deixados nos PRs #92, #93 e #95: validar `requireV4` booleano e testar sua ligação no guard e na fila antes de qualquer `valer`; fazer corte de comentários forçar `clean=false`; fallback do reflog; `cleanEnv` na worktree da reserva; PR empilhado na medição.

@@ -22,7 +22,7 @@ Se esta tabela e o `roles.json` divergirem, vale o `roles.json`. As funções de
 - O `Requer:` do cartão continua mandando: tarefa que precisa de internet, navegador ou skill só do Claude vai para o Claude.
 - `DELEGATE_IGNORE_RESERVE=1` fura somente o teto do Codex, nunca um `Requer:`. Use apenas com autorização do Alify registrada.
 - O teto semanal por função continua; acima dele, a ponte reserva a execução para o Claude (motivo `ceiling`).
-- O mockup segue no Codex (Astra), como hoje. As funções Claude sem equivalente Codex continuam no Claude.
+- O mockup roda no Codex (gpt-6.2-astra high). Acima do teto da função, vai ao Claude Fable, o equivalente do Astra, com o agente `mockup-designer`. As funções Claude sem equivalente Codex continuam no Claude.
 - **PR misto:** cartões em série na mesma branch; cada parte é revisada pelo fornecedor que não a escreveu. A revisão final segue a regra de PR misto na tabela de assinaturas.
 
 ## Paralelismo V4
@@ -99,7 +99,7 @@ A V3 (`docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md`) define 
 - **Reserva de revisão (decisão do Alify, 05/10/2026, A + C; plano B sem Opus desde 21/10/2026).**
   - **Uma coleta por onda:** a saída de `node ~/.claude/skills/delegate/delegate.mjs usage --claude` que a skill `start` mostra (inclui os limites do Codex) vale para a onda inteira; a ponte confere o uso sozinha a cada despacho. Rode de novo só se a capacidade mudar no meio (`rate_limited`, `waiting` ou `reserved` por teto).
   - **Teto semanal por função:** mockup 40%, frontend/backend 70%, mechanical 85%. Revisão sempre liberada.
-  - **Plano B ordenado, nunca em Opus:** mockup vai para Sol medium até 70% e depois para `wait` (fica na fila até o reinício semanal; `waiting` na saída); frontend/backend vão para Claude Sonnet com o mesmo agente (`reserved`); mechanical vai para Claude Haiku. Para uma reserva `reserved`, o subagente Claude trabalha na worktree e na branch `agent/<id>` criada pela ponte (`meta.worktree`, visível em `delegate.mjs summary <id>`), sem criar outra worktree à mão. Ao terminar, o orquestrador roda `node ~/.claude/skills/delegate/delegate.mjs settle <id> DONE --commit <sha>` ou `node ~/.claude/skills/delegate/delegate.mjs settle <id> BLOCKED`. `settle DONE` exige um commit novo sobre a base. Sem `settle`, a reserva não conta na medição nem como parte de um PR `misto`.
+  - **Plano B ordenado, nunca em Opus (só o mockup, com o Fable indisponível):** mockup vai para Claude Fable com o `mockup-designer` (`reserved`), sem pedir ok ao Alify (autorização de 22/11/2026). Com o Fable também indisponível pelo plano contratado, o orquestrador usa o melhor modelo disponível no esforço máximo (hoje Opus, `max`); frontend/backend vão para Claude Sonnet com o mesmo agente (`reserved`); mechanical vai para Claude Haiku. Para uma reserva `reserved`, o subagente Claude trabalha na worktree e na branch `agent/<id>` criada pela ponte (`meta.worktree`, visível em `delegate.mjs summary <id>`), sem criar outra worktree à mão. Ao terminar, o orquestrador roda `node ~/.claude/skills/delegate/delegate.mjs settle <id> DONE --commit <sha>` ou `node ~/.claude/skills/delegate/delegate.mjs settle <id> BLOCKED`. `settle DONE` exige um commit novo sobre a base. Sem `settle`, a reserva não conta na medição nem como parte de um PR `misto`.
   - **Limite zerado no meio da onda:** o Claude segue desenvolvendo; a revisão pelo Codex vira pendência no Linear. Nada entra em `main` sem a revisão aprovada.
 
 ## Fluxo
