@@ -555,3 +555,89 @@ test('shadow 11. without a trusted review-record the sample uses the normalized 
   assert.equal(shadow[R1]?.alta?.covered ?? 0, 1);
   assert.equal(shadow[R1]?.simples?.covered ?? 0, 0);
 });
+
+function cleanShadowPrs(firstNumber, level, count = 10) {
+  return Array.from({ length: count }, (_, i) => {
+    const number = firstNumber + i;
+    const mergeHour = 20 + i * 14;
+    return rawPr(number, {
+      body: `Issue: UMB-${number} fixture\nGravidade: ${level}`,
+      headRefOid: sha('c'),
+      createdAt: at(0),
+      mergedAt: at(mergeHour),
+      commits: [{ committedDate: at(0) }],
+      comments: [shadowReview('APPROVE', sha('c'), 0, mergeHour - 1)],
+    });
+  });
+}
+
+async function collectShadow(prsByRepo) {
+  const gh = {
+    mergedPrs: async ({ repo, page }) => prsByRepo[repo].slice((page - 1) * 30, page * 30),
+    openPrs: async () => [],
+  };
+  const collected = await collect({
+    gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: Object.keys(prsByRepo),
+  });
+  const { shadow } = aggregate({ ...collected, allowedAuthors: [OWNER] });
+  return { shadow, warnings: collected.warnings };
+}
+
+test('UMB-241: comment cutoff warns and marks only the affected shadow cell unclean', async () => {
+  const [first, ...rest] = cleanShadowPrs(1, 'media', 11);
+  const alta = cleanShadowPrs(12, 'alta');
+  const complete = await collectShadow({ [R1]: [...rest, ...alta] });
+  assert.equal(complete.shadow[R1].media.clean, true);
+
+  const truncated = {
+    ...first,
+    comments: [...first.comments, ...Array.from({ length: 99 }, () => ({ body: 'Fixture comment', createdAt: at(1) }))],
+    commentsPageInfo: { hasNextPage: true },
+  };
+  const { shadow, warnings } = await collectShadow({ [R1]: [truncated, ...rest, ...alta] });
+  assert.ok(warnings.some((warning) => warning.includes(`${R1}#1 `) && warning.includes('100')), warnings.join('\n'));
+  assert.equal(shadow[R1].alta.clean, true);
+  assert.equal(shadow[R1].media.clean, false, 'truncated comments must invalidate the affected shadow cell');
+});
+
+test('UMB-241: 1000-PR cutoff warns and marks every shadow cell in that repository unclean', async () => {
+  const reviewed = [...cleanShadowPrs(1, 'simples'), ...cleanShadowPrs(11, 'media'), ...cleanShadowPrs(21, 'alta')];
+  const remaining = Array.from({ length: 970 }, (_, i) => rawPr(i + 31, { body: '' }));
+  const capped = [...reviewed, ...remaining];
+  const { shadow, warnings } = await collectShadow({ [R1]: capped, [R2]: capped.slice(0, 999) });
+
+  assert.ok(warnings.some((warning) => warning.includes(R1) && /1\.?000/.test(warning)), warnings.join('\n'));
+  const levels = ['simples', 'media', 'alta'];
+  assert.deepEqual(levels.map((level) => shadow[R2][level].clean), [true, true, true]);
+  assert.deepEqual(levels.map((level) => shadow[R1][level].clean), [false, false, false],
+    'the PR cutoff must invalidate every populated level in the capped repository');
+});
+
+test('UMB-241: shadow coverage counts reviews edited at creation time and excludes later edits', () => {
+  const { shadow } = shadowMetrics([
+    pr(320, { comments: [shadowReview('APPROVE', sha('c'), 0, 8, { lastEditedAt: at(8) })] }),
+    pr(321, { mergedAt: at(12), comments: [shadowReview('APPROVE', sha('c'), 0, 8, { lastEditedAt: at(9) })] }),
+  ]);
+
+  assert.deepEqual(shadow[R1].media, {
+    covered: 1, findings: 0, firstAt: at(10), lastAt: at(10), clean: false,
+  });
+});
+
+test('UMB-241: a stacked PR excludes cards and tokens from the separately merged base PR', () => {
+  const base = {
+    ...claudeReservation, status: 'DONE', commit: sha('a'),
+    usage: { input_tokens: 100, output_tokens: 25 },
+  };
+  const stacked = { ...codexPublisher, usage: { input_tokens: 200, output_tokens: 50 } };
+  const { byProvider } = run([
+    pr(330, { headRefName: 'agent/a', headRefOid: sha('a') }),
+    pr(331, { headRefName: 'agent/b', headRefOid: sha('b'), mergedAt: at(12) }),
+  ], { metas: [base, stacked] });
+
+  assert.deepEqual(byProvider, {
+    claude: { deliveries: 1, tokensPerDelivery: 125 },
+    codex: { deliveries: 1, tokensPerDelivery: 250 },
+    misto: { deliveries: 0, tokensPerDelivery: 0 },
+  });
+});
