@@ -15,7 +15,7 @@ Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de o
 - `security-reviewer` (Sonnet) uma vez por leva grande e sob demanda.
 - Plano B nunca em Opus; mockup espera o reinício semanal.
 - `delegate.mjs usage --claude` no início de cada sessão e resumo semanal no Linear. Linha de base (08 a 22/10/2026): `main:opus` 75% do consumo, 2,14 bi de cache lido em 14 dias.
-- Fable só por escalada, com o ok do Alify antes (crédito pago). Contas: 3×Pro; comparar com 1×Max 5x depois da primeira semana medida, com preço da página oficial.
+- Fable só por escalada, com o ok do Alify antes (crédito pago), exceto o `mockup-designer` no plano B do mockup (autorização de 22/11/2026). Contas: 3×Pro; comparar com 1×Max 5x depois da primeira semana medida, com preço da página oficial.
 
 **Why:** o dinheiro, não o trabalho, era o limite; e os cortes acima tiram repetição, não proteção (TDD, cruzada, final e suíte continuam).
 

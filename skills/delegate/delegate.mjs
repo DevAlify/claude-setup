@@ -655,6 +655,7 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   Object.assign(meta, routingMeta(original, destination), { executor: destination.executor });
   delete meta.reason;
   delete meta.message;
+  delete meta.reservedAt;
   meta.rounds += 1;
   rmSync(join(runDir, 'final.json'), { force: true });
   const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
