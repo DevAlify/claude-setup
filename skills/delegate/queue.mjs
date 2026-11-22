@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { effectiveLevel, floorLevel, loadPolicy, normalizeLevel, requiredGates } from './gravity.mjs';
-import { evaluateMerge } from './merge-policy.mjs';
+import { evaluateMerge, parsePrFlow } from './merge-policy.mjs';
 
 const MAIN_REF = 'refs/remotes/origin/main';
 const MAIN_FETCH = `+refs/heads/main:${MAIN_REF}`;
@@ -361,6 +361,7 @@ async function processQueue({
         labels: (pr.labels ?? []).map((label) => label.name ?? label), reviewDecision: pr.reviewDecision,
         requiredGates: requiredGates(changed, level, declared?.split(/[\s,]+/).filter(Boolean)),
         mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
+        ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels,
       });
       decide(evaluation.ok ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
       if (!evaluation.ok || !apply || result.mode !== 'valer') continue;

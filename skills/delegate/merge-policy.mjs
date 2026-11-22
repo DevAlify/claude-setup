@@ -26,9 +26,24 @@ function* policyLines(rawLines) {
   }
 }
 
+export function parsePrFlow(body) {
+  const lines = Array.from(policyLines(String(body ?? "").replace(/<!--[\s\S]*?-->/g, "").split(/\r\n?|\n/)));
+  const field = (name) => lines.find((line) => line.startsWith(name))?.slice(name.length).trim();
+  const cards = (field("Cartões:") ?? "").split(",").map((card) => {
+    const match = /^(\S+)\s+(codex|claude)$/.exec(card.trim());
+    return match && { id: match[1], executor: match[2] };
+  });
+  return {
+    flow: field("Fluxo:"),
+    executor: field("Executor:"),
+    cards: cards.every(Boolean) ? cards : [],
+  };
+}
+
 export function evaluateMerge({
   level, headSha, mainSha, comments = [], labels = [], reviewDecision,
   requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
+  flow, executor, cards = [], v4Levels = [],
 }) {
   const reasons = [];
   const head = headSha.toLowerCase();
@@ -49,11 +64,11 @@ export function evaluateMerge({
     reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
   }
 
-  const hasFinalReview = (legacy) => entries.some(({ lines, author }) => lines.some((line) => {
+  const hasFinalReview = (legacy, lightReviewer) => entries.some(({ lines, author }) => lines.some((line) => {
     const approval = FINAL_REVIEW.exec(line);
     if (!approval || !matchesHead(approval[2])) return false;
     const reviewer = approval[1];
-    return legacy || (reviewer === "tech-lead" && isAllowedAuthor(author)) ||
+    return legacy || ((reviewer === "tech-lead" || reviewer === lightReviewer) && isAllowedAuthor(author)) ||
       (reviewer === "argos" && argosLogin && author === argosLogin);
   }));
 
@@ -94,11 +109,39 @@ export function evaluateMerge({
   for (const [lens, verdict] of rechecks) {
     if (verdict === "CHANGES_REQUIRED") reasons.push(`recheck de ${lens} pede alterações no HEAD atual.`);
   }
-  const crossApproved = Array.from(crossReviews.values()).includes("APPROVE");
-  const correctionApproved = ["cross-reviewer", "tech-lead"].some((lens) => rechecks.get(lens) === "APPROVE");
-  if (!crossApproved && !correctionApproved) reasons.push("falta cross-review APPROVE no HEAD atual.");
+  if (flow === "V4") {
+    const providers = new Set(cards.map((card) => card.executor));
+    if (!providers.size || [...providers].some((provider) => provider !== "claude" && provider !== "codex")) {
+      reasons.push("registre Cartões com os executores codex ou claude no corpo do PR.");
+    } else {
+      const cardExecutor = providers.size === 2 ? "misto" : providers.values().next().value;
+      if (executor !== cardExecutor) reasons.push("Executor diverge dos Cartões no corpo do PR.");
+
+      const claudeReviewer = effectiveLevel === "alta" ? "tech-lead" : "cross-reviewer";
+      for (const provider of providers) {
+        const reviewer = provider === "codex" ? claudeReviewer : "codex";
+        if (crossReviews.get(reviewer) !== "APPROVE") {
+          reasons.push(`falta cross-review APPROVE de ${reviewer} no HEAD atual.`);
+        }
+      }
+
+      const lightReviewer = effectiveLevel !== "alta" && Array.isArray(v4Levels) && v4Levels.includes(effectiveLevel)
+        ? (cardExecutor === "claude" ? "codex" : claudeReviewer)
+        : undefined;
+      if (!hasFinalReview(false, lightReviewer)) {
+        const reviewers = lightReviewer ? `tech-lead, Argos ou ${lightReviewer}` : "tech-lead ou Argos";
+        reasons.push(`falta final-review APPROVE de ${reviewers} no HEAD atual.`);
+      }
+    }
+  } else {
+    const crossApproved = Array.from(crossReviews.values()).includes("APPROVE");
+    const correctionApproved = ["cross-reviewer", "tech-lead"].some((lens) => rechecks.get(lens) === "APPROVE");
+    if (!crossApproved && !correctionApproved) reasons.push("falta cross-review APPROVE no HEAD atual.");
+  }
   if (!integrated) reasons.push("falta integrate PASS para o HEAD e a main atuais.");
-  if (effectiveLevel !== "simples" && !hasFinalReview(false)) reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
+  if (flow !== "V4" && effectiveLevel !== "simples" && !hasFinalReview(false)) {
+    reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
+  }
 
   const triggeredGates = new Set([...requiredGates.map((name) => String(name).trim()), ...gates.keys()]);
   if (effectiveLevel === "alta") triggeredGates.add("seguranca");

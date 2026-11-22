@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateMerge } from "../skills/delegate/merge-policy.mjs";
+import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
 
@@ -372,18 +372,21 @@ function mergeRule(tokens, ctx, cwd, warn) {
     if (target && !ctx.listed(target[1])) return null;
     const baseOwner = target?.[1] ?? owner;
     const name = target?.[2] ?? (parts.length === 2 ? parts[1] : url?.[3]) ?? ctx.deps.remoteRepo?.(cwd);
-    let mode;
+    let policy;
     try {
-      mode = ctx.deps.policyMode?.(baseOwner, name, warn) ?? "aviso";
+      policy = ctx.deps.mergePolicy?.(baseOwner, name, warn) ?? { mode: ctx.deps.policyMode?.(baseOwner, name, warn) };
     } catch (error) {
       return rule("deny", `${String(error?.message ?? error).split("\n")[0]}. Confira o arquivo de configuração da política de merge.`);
     }
+    const { mode = "aviso", v4Levels = [] } = policy;
     ctx.deps.checkMergeDeadline?.();
     const input = {
       headSha: pr.headRefOid,
       labels: pr.labels ?? [],
       comments: pr.comments ?? [],
       reviewDecision: pr.reviewDecision,
+      ...parsePrFlow(pr.body),
+      v4Levels,
     };
     const legacy = mode !== "valer" ? evaluateMerge({ ...input, mode }) : null;
     const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
@@ -413,7 +416,10 @@ function mergeRule(tokens, ctx, cwd, warn) {
       argosAuthor,
       allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
     };
-    const result = evaluateMerge({ ...input, ...authors, level, requiredGates, mainSha, mode: "valer" });
+    const result = evaluateMerge({
+      ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
+      flow: legacy ? undefined : input.flow,
+    });
     ctx.deps.checkMergeDeadline?.();
     reasons.push(...result.reasons);
     if (!legacy) return reasons.length ? rule("deny", reasons.join(" ")) : null;
@@ -587,14 +593,14 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
         return false;
       }
     },
-    policyMode: (owner, repo, warn) => {
+    mergePolicy: (owner, repo, warn) => {
       let raw;
       try {
         raw = read(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8");
       } catch (error) {
         if (error.code !== "ENOENT") throw new Error(`não consegui ler gravity-map.json (${error.code ?? "erro de leitura"})`);
         warn("[guard] gravity-map.json ausente. Política de merge em aviso.");
-        return "aviso";
+        return {};
       }
       let map;
       try {
@@ -612,7 +618,7 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
         }
       }
       const key = `${owner}/${repo}`.toLowerCase();
-      return repos.find(([name]) => name.toLowerCase() === key)?.[1].mode ?? "aviso";
+      return repos.find(([name]) => name.toLowerCase() === key)?.[1] ?? {};
     },
     mainSha: (owner, repo, host, dir) => {
       const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;
