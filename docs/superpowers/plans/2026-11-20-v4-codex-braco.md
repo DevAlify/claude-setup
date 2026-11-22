@@ -233,6 +233,7 @@
   - o mockup roda no Codex com gpt-6.2-astra high;
   - sempre que vai ao Claude (acima do teto, por `Requer:` ou com o Astra indisponível por `rate_limited` ou `model_unavailable`), roda em Fable, sem pedir ok;
   - com o Astra e o Fable indisponíveis pelo plano, vai ao melhor modelo disponível no esforço máximo.
+- **Autorização do `DELEGATE_IGNORE_RESERVE` nesta leva:** Alify, 22/11/2026: 'o limite do codex tá aqui, pode despachar'; vale para os cartões dos Minor da V4.
 - **Antes de qualquer `valer`:**
   - `mode` e `v4Levels` ainda falham abertos no `loadPolicy` e no guard, como o `requireV4` antes do #97;
   - a `policy` injetada na fila pula o `loadPolicy`;
