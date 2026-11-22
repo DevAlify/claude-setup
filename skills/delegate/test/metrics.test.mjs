@@ -348,3 +348,176 @@ test('22. collection warns with the repository when the search reaches 1000 resu
   const { warnings } = await collect({ gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: [R1] });
   assert.ok(warnings.some((w) => w.includes(R1) && /1\.?000/.test(w)), warnings.join('\n'));
 });
+
+function shadowReview(result, oid, findings, h, extra = {}) {
+  return {
+    body: `shadow-review: ${result} tech-lead ${oid} achados=${findings}`,
+    createdAt: at(h), author: { login: OWNER }, lastEditedAt: null, ...extra,
+  };
+}
+
+function shadowMetrics(prs, options) {
+  const out = run(prs, options);
+  assert.notEqual(out.shadow, undefined, 'aggregate must return shadow');
+  return out;
+}
+
+test('shadow 1. observes a merged PR with zero findings on its merged HEAD', () => {
+  const review = shadowReview('APPROVE', sha('c'), 0, 8);
+  const { shadow } = shadowMetrics([
+    pr(190, { comments: [review] }),
+    pr(191, { mergedAt: null, comments: [review] }),
+    pr(192, { repo: R2, mergedAt: at(20), comments: [review] }),
+    pr(193, { mergedAt: at(30), comments: [{ ...record('simples', 'simples'), author: { login: OWNER } }, review] }),
+  ]);
+  assert.deepEqual(shadow[R1]?.media, {
+    covered: 1, findings: 0, firstAt: at(10), lastAt: at(10), clean: false,
+  });
+  assert.equal(shadow[R2]?.media?.lastAt, at(20));
+  assert.equal(shadow[R1]?.simples?.lastAt, at(30));
+});
+
+test('shadow 2. excludes a merged PR without a shadow review', () => {
+  const { shadow } = shadowMetrics([
+    pr(200, { comments: [shadowReview('APPROVE', sha('c'), 0, 8)] }),
+    pr(201, { mergedAt: at(20) }),
+  ]);
+  assert.equal(shadow[R1]?.media?.covered, 1);
+  assert.equal(shadow[R1].media.lastAt, at(10));
+});
+
+test('shadow 3. a finding outside HEAD resets the sample at the PR merge', () => {
+  const { shadow } = shadowMetrics([
+    pr(210, { mergedAt: at(19), comments: [shadowReview('APPROVE', sha('c'), 0, 8)] }),
+    pr(211, { mergedAt: at(20), comments: [shadowReview('CHANGES_REQUIRED', sha('a'), 2, 18)] }),
+    pr(212, { mergedAt: at(30), comments: [shadowReview('APPROVE', sha('0'), 0, 28)] }),
+  ]);
+  assert.deepEqual(shadow[R1]?.media, {
+    covered: 0, findings: 2, firstAt: null, lastAt: null, clean: false,
+  });
+});
+
+test('shadow 4. restarts after a finding and needs ten PRs spanning five days', () => {
+  const observed = (number, h) => pr(number, {
+    mergedAt: at(h), comments: [shadowReview('APPROVE', sha('c'), 0, h - 1)],
+  });
+  const before = Array.from({ length: 10 }, (_, i) => observed(220 + i, 12 + i * 24));
+  const finding = pr(230, {
+    mergedAt: at(240), comments: [shadowReview('CHANGES_REQUIRED', sha('c'), 2, 239)],
+  });
+  const after = Array.from({ length: 8 }, (_, i) => observed(231 + i, 264 + i * 12));
+  const endOfWindow = observed(240, 384);
+  const cell = (prs) => shadowMetrics(prs, { now: Date.parse(at(400)) }).shadow[R1]?.media;
+
+  const nineOverFiveDays = cell([...after, endOfWindow, finding, ...before]);
+  assert.equal(nineOverFiveDays?.covered, 9);
+  assert.equal(nineOverFiveDays.clean, false);
+  const tenUnderFiveDays = cell([...before, finding, ...after, observed(239, 372), observed(240, 383)]);
+  assert.equal(tenUnderFiveDays?.covered, 10);
+  assert.equal(tenUnderFiveDays.clean, false);
+  const tenOverFiveDays = cell([...before, finding, ...after, observed(239, 372), endOfWindow]);
+  assert.equal(tenOverFiveDays?.covered, 10);
+  assert.equal(tenOverFiveDays.firstAt, at(264));
+  assert.equal(tenOverFiveDays.lastAt, at(384));
+  assert.equal(tenOverFiveDays.clean, true);
+});
+
+test('shadow 5. keeps shadow reviews separate from so-final', () => {
+  const reviewRecord = record('media', 'media', { so: 2 });
+  const baseline = run([pr(250, { comments: [reviewRecord] }), pr(251, { mergedAt: at(20) })]);
+  const withShadow = shadowMetrics([
+    pr(250, { comments: [reviewRecord, shadowReview('CHANGES_REQUIRED', sha('c'), 3, 8)] }),
+    pr(251, { mergedAt: at(20), comments: [shadowReview('APPROVE', sha('c'), 0, 18)] }),
+  ]);
+  assert.equal(withShadow.shadow[R1]?.media?.covered, 1);
+  assert.equal(withShadow.byRepoLevel[R1].media.soFinal, baseline.byRepoLevel[R1].media.soFinal);
+  assert.equal(withShadow.byRepoLevel[R1].media.soFinal, 2);
+});
+
+test('shadow 6. an edited finding from an allowed author resets the sample at the PR merge', () => {
+  const { shadow } = shadowMetrics([
+    pr(260, { mergedAt: at(19.5), comments: [shadowReview('APPROVE', sha('c'), 0, 8, { lastEditedAt: at(8) })] }),
+    pr(261, { mergedAt: at(20), comments: [shadowReview('CHANGES_REQUIRED', sha('c'), 1, 18, { lastEditedAt: at(19) })] }),
+    pr(262, { mergedAt: at(30), comments: [shadowReview('CHANGES_REQUIRED', sha('c'), 1, 28, { author: { login: 'intruder' } })] }),
+    pr(263, { mergedAt: at(25), comments: [shadowReview('APPROVE', sha('c'), 0, 24)] }),
+  ], { allowedAuthors: [OWNER] });
+  assert.deepEqual(shadow[R1]?.media, {
+    covered: 1, findings: 1, firstAt: at(25), lastAt: at(25), clean: false,
+  });
+});
+
+test('shadow 7. a clean HEAD rerun preserves the earlier finding and resets the sample at the PR merge', () => {
+  const { shadow } = shadowMetrics([
+    pr(270, { mergedAt: at(19), comments: [shadowReview('APPROVE', sha('c'), 0, 8)] }),
+    pr(271, {
+      mergedAt: at(20),
+      comments: [
+        shadowReview('CHANGES_REQUIRED', sha('a'), 2, 17),
+        shadowReview('APPROVE', sha('c'), 0, 18),
+      ],
+    }),
+    pr(272, { mergedAt: at(21), comments: [shadowReview('APPROVE', sha('c'), 0, 20)] }),
+  ]);
+  assert.deepEqual(shadow[R1]?.media, {
+    covered: 1, findings: 2, firstAt: at(21), lastAt: at(21), clean: false,
+  });
+});
+
+for (const findings of ['dois', '2 (resumo)']) {
+  test(`shadow 8. malformed achados=${findings} resets the sample at the PR merge`, () => {
+    const { shadow } = shadowMetrics([
+      pr(280, { mergedAt: at(19), comments: [shadowReview('APPROVE', sha('c'), 0, 8)] }),
+      pr(281, { mergedAt: at(20), comments: [shadowReview('CHANGES_REQUIRED', sha('c'), findings, 18)] }),
+    ]);
+    const sample = shadow[R1].media;
+    assert.deepEqual({ covered: sample.covered, hasFinding: sample.findings > 0, firstAt: sample.firstAt, lastAt: sample.lastAt }, {
+      covered: 0, hasFinding: true, firstAt: null, lastAt: null,
+    });
+  });
+}
+
+test('shadow 9. clean coverage requires a valid unedited zero on HEAD from an allowed author by the PR merge', () => {
+  const { shadow } = shadowMetrics([
+    pr(290, { comments: [shadowReview('APPROVE', sha('c'), 0, 10)] }),
+    pr(291, { mergedAt: at(20), comments: [shadowReview('APPROVE', sha('c'), '0 (resumo)', 19)] }),
+    pr(292, { mergedAt: at(30), comments: [shadowReview('APPROVE', sha('c'), 0, 30)] }),
+    pr(293, { mergedAt: at(40), comments: [shadowReview('APPROVE', sha('a'), 0, 39)] }),
+    pr(294, { mergedAt: at(50), comments: [shadowReview('APPROVE', sha('c'), 0, 48, { lastEditedAt: at(49) })] }),
+    pr(295, { mergedAt: at(60), comments: [shadowReview('APPROVE', sha('c'), 0, 59, { author: { login: 'intruder' } })] }),
+    pr(296, { mergedAt: at(70), comments: [shadowReview('APPROVE', sha('c'), 0, 70)] }),
+    pr(297, { mergedAt: at(80), comments: [shadowReview('APPROVE', sha('c'), 0, 81)] }),
+  ]);
+  const sample = shadow[R1].media;
+  assert.equal(sample.lastAt, at(70), 'a zero reported after merge cannot extend the sample');
+  assert.equal(sample.covered, 2);
+  assert.equal(sample.firstAt, at(30));
+  assert.ok(sample.findings > 0, 'a malformed zero must count as a finding');
+});
+
+test('shadow 10. an untrusted review-record cannot override the level from an allowed author', () => {
+  const { shadow } = shadowMetrics([
+    pr(300, {
+      comments: [
+        { ...record('media', 'simples'), author: { login: OWNER } },
+        { ...record('media', 'alta'), createdAt: at(1), author: { login: 'intruder' } },
+        shadowReview('APPROVE', sha('c'), 0, 8),
+      ],
+    }),
+  ]);
+  assert.equal(shadow[R1]?.simples?.covered ?? 0, 1);
+  assert.equal(shadow[R1]?.alta?.covered ?? 0, 0);
+});
+
+test('shadow 11. without a trusted review-record the sample uses the normalized PR body level', () => {
+  const { shadow } = shadowMetrics([
+    pr(310, {
+      body: 'Issue: UMB-310 fixture\nRisco: alto',
+      comments: [
+        { ...record('alta', 'simples'), author: { login: 'intruder' } },
+        shadowReview('APPROVE', sha('c'), 0, 8),
+      ],
+    }),
+  ]);
+  assert.equal(shadow[R1]?.alta?.covered ?? 0, 1);
+  assert.equal(shadow[R1]?.simples?.covered ?? 0, 0);
+});

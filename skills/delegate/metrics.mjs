@@ -9,6 +9,7 @@ const HOUR = 3600e3;
 const LEVELS = ['simples', 'media', 'alta'];
 const RECORD = /^review-record:[ \t]+(.*)$/;
 const SMOKE = /^smoke:[ \t]+(?:PASS|FAIL)[ \t]+([a-f0-9]{40})$/i;
+const SHADOW = /^shadow-review:[ \t]+(?:APPROVE|CHANGES_REQUIRED)[ \t]+tech-lead[ \t]+([a-fA-F0-9]{40})[ \t]+achados=(\d+)$/;
 const READY_APPROX = 'Pronto para revisão é aproximado pelo horário do último commit do cartão; vale a abertura do PR quando o PR está sem último commit ou quando o último commit veio depois da primeira revisão.';
 
 // Lines of a comment body outside fenced code, quotes and HTML comments (same rule as queue.mjs, which does not export it).
@@ -34,14 +35,37 @@ const pct = (values, p) => values.length ? [...values].sort((x, y) => x - y)[Mat
 const stat = (values) => ({ median: pct(values, 0.5), p90: pct(values, 0.9) });
 
 // Same rule as the queue: an allowed author and a comment never edited after its creation.
-const trusted = (c, allowed) => allowed.has(c.author?.login?.toLowerCase())
-  && !(c.lastEditedAt && Date.parse(c.lastEditedAt) !== Date.parse(c.createdAt));
+const unedited = (c) => !c.lastEditedAt || Date.parse(c.lastEditedAt) === Date.parse(c.createdAt);
+
+const reviewRecords = (comments) => matches(comments, RECORD).sort((a, b) => a.at - b.at).map(({ m }) =>
+    Object.fromEntries(m[1].split(/\s+/).map((kv) => kv.split(/=(.*)/s).slice(0, 2))));
+
+function shadowReview(pr, allowedComments) {
+  const mergedAt = Date.parse(pr.mergedAt);
+  const head = pr.headRefOid?.toLowerCase();
+  let findings = 0;
+  let covered = false;
+  for (const comment of allowedComments) {
+    const eligible = !comment.lastEditedAt && Date.parse(comment.createdAt) <= mergedAt;
+    for (const line of lines(comment.body)) {
+      if (!line.startsWith('shadow-review:')) continue;
+      const match = SHADOW.exec(line);
+      const count = match ? Number(match[2]) : 1;
+      findings += Number.isSafeInteger(count) ? count : 1;
+      if (count === 0 && eligible && match[1].toLowerCase() === head) covered = true;
+    }
+  }
+  return findings > 0 || covered ? { mergedAt: pr.mergedAt, findings } : undefined;
+}
 
 function describe(pr, allowed) {
   const comments = pr.comments ?? [];
-  const records = matches(comments, RECORD).sort((a, b) => a.at - b.at).map(({ m }) =>
-    Object.fromEntries(m[1].split(/\s+/).map((kv) => kv.split(/=(.*)/s).slice(0, 2))));
+  const allowedComments = comments.filter((c) => allowed.has(c.author?.login?.toLowerCase()));
+  const trustedComments = allowedComments.filter(unedited);
+  const records = reviewRecords(comments);
   const last = records.at(-1);
+  const trustedLevel = reviewRecords(trustedComments).at(-1)?.nivel;
+  const bodyLevel = normalizeLevel(pr.body ?? '');
   const calls = { codex: 0, claude: 0 };
   let soFinal = 0;
   for (const r of records) {
@@ -53,14 +77,33 @@ function describe(pr, allowed) {
   }
   return {
     pr, soFinal, calls, initial: last?.['nivel-inicial'],
-    level: LEVELS.includes(last?.nivel) ? last.nivel : normalizeLevel(pr.body ?? ''),
+    level: LEVELS.includes(last?.nivel) ? last.nivel : bodyLevel,
+    shadowLevel: LEVELS.includes(trustedLevel) ? trustedLevel : bodyLevel,
     hasRecord: records.length > 0,
     issue: /^Issue:[ \t]+(\S+)/im.exec(pr.body ?? '')?.[1],
     fixes: /^Corrige[ \t]+#(\d+)/im.exec(pr.body ?? '')?.[1],
     crosses: matches(comments, /^cross-review:[ \t]/).map((x) => x.at).sort((a, b) => a - b),
     approvals: matches(comments, /^final-review:[ \t]+APPROVE[ \t]+\S+[ \t]+([a-f0-9]{40})$/i)
       .filter(({ m }) => m[1].toLowerCase() === pr.headRefOid?.toLowerCase()).map((x) => x.at).sort((a, b) => a - b),
-    verified: matches(comments.filter((c) => trusted(c, allowed)), SMOKE).some(({ m, at }) => m[1].toLowerCase() === pr.mergeCommit?.oid?.toLowerCase() && at > Date.parse(pr.mergedAt)),
+    verified: matches(trustedComments, SMOKE).some(({ m, at }) => m[1].toLowerCase() === pr.mergeCommit?.oid?.toLowerCase() && at > Date.parse(pr.mergedAt)),
+    shadowReview: pr.mergedAt ? shadowReview(pr, allowedComments) : undefined,
+  };
+}
+
+function summarizeShadow(reviews) {
+  const ordered = reviews.sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt));
+  const lastFinding = ordered.findLast((review) => review.findings > 0);
+  const sample = lastFinding
+    ? ordered.filter((review) => Date.parse(review.mergedAt) > Date.parse(lastFinding.mergedAt))
+    : ordered;
+  const firstAt = sample[0]?.mergedAt ?? null;
+  const lastAt = sample.at(-1)?.mergedAt ?? null;
+  return {
+    covered: sample.length,
+    findings: reviews.reduce((total, review) => total + review.findings, 0),
+    firstAt,
+    lastAt,
+    clean: sample.length >= 10 && hours(firstAt, lastAt) >= 5 * 24,
   };
 }
 
@@ -70,10 +113,13 @@ export function aggregate({ prs = [], metas = [], issues = [], now = Date.now(),
   const all = prs.map((p) => describe(p, allowed));
   const merged = all.filter((d) => d.pr.mergedAt);
   const acc = {};
+  const shadowReviews = {};
   const keep = (list, v) => v !== undefined && list.push(v);
   for (const d of merged) {
     const { pr } = d;
     const cell = ((acc[pr.repo] ??= {})[d.level] ??= { n: 0, records: 0, lead: [], commit: [], review: [], merge: [], soFinal: 0, calls: { codex: 0, claude: 0 }, escapes: 0, simplesCandidates: 0, simplesPromoted: 0 });
+    const sample = ((shadowReviews[pr.repo] ??= {})[d.shadowLevel] ??= []);
+    if (d.shadowReview) sample.push(d.shadowReview);
     cell.n++;
     keep(cell.lead, created.has(d.issue) ? hours(created.get(d.issue), pr.mergedAt) : undefined);
     keep(cell.commit, hours(pr.firstCommitAt, pr.mergedAt));
@@ -110,6 +156,8 @@ export function aggregate({ prs = [], metas = [], issues = [], now = Date.now(),
         escapes: c.escapes, simplesCandidates: c.simplesCandidates, simplesPromoted: c.simplesPromoted };
     }
   }
+  const shadow = Object.fromEntries(Object.entries(shadowReviews).map(([repo, levels]) =>
+    [repo, Object.fromEntries(Object.entries(levels).map(([level, reviews]) => [level, summarizeShadow(reviews)]))]));
   // A delivery is a merged PR linked (branch) to a DONE non-review meta; tokens average over the deliveries that carry usage.
   const tally = { codex: { deliveries: 0, withUsage: 0, tokens: 0 }, claude: { deliveries: 0, withUsage: 0, tokens: 0 } };
   for (const d of merged) {
@@ -125,6 +173,7 @@ export function aggregate({ prs = [], metas = [], issues = [], now = Date.now(),
   return {
     readyForReviewApprox: READY_APPROX,
     byRepoLevel,
+    shadow,
     escapesUnlinked,
     open: all.filter((d) => !d.pr.mergedAt).map((d) => ({ repo: d.pr.repo, number: d.pr.number, ageHours: hours(d.pr.createdAt, now) })),
     byProvider: Object.fromEntries(Object.entries(tally).map(([k, v]) =>
@@ -140,6 +189,11 @@ export function render(out) {
   for (const [repo, levels] of Object.entries(out.byRepoLevel)) {
     for (const [l, c] of Object.entries(levels)) {
       rows.push(`metrics: ${repo} ${l} n=${c.count} lead=${fmt(c.leadTimeHours)} commit=${fmt(c.commitToMergeHours)} revisao=${fmt(c.reviewWaitHours)} merge=${fmt(c.mergeWaitHours)} so-final=${c.soFinal} chamadas/entrega=codex:${c.callsPerDelivery.codex},claude:${c.callsPerDelivery.claude} (n=${c.deliveriesWithRecord}) escapes=${c.escapes} simples=${c.simplesCandidates},${c.simplesPromoted}`);
+    }
+  }
+  for (const [repo, levels] of Object.entries(out.shadow ?? {})) {
+    for (const [level, { covered, findings, clean }] of Object.entries(levels)) {
+      rows.push(`metrics: sombra ${repo} ${level} cobertura=${covered} achados=${findings} clean=${clean}`);
     }
   }
   for (const [repo, n] of Object.entries(out.escapesUnlinked ?? {})) rows.push(`metrics: ${repo} escapes-sem-vinculo=${n}`);
