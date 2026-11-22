@@ -968,8 +968,8 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
 for (const [name, weekly, executor, model, effort, agent] of [
   ['mockup', 39, 'codex', 'gpt-6.2-astra', 'high', 'mockup-designer'],
-  ['mockup', 50, 'codex', 'gpt-6.2-sol', 'medium', undefined],
-  ['mockup', 75, 'wait', null, null, null],
+  ['mockup', 50, 'claude', 'fable', undefined, 'mockup-designer'],
+  ['mockup', 75, 'claude', 'fable', undefined, 'mockup-designer'],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', 'mechanical'],
@@ -979,6 +979,12 @@ for (const [name, weekly, executor, model, effort, agent] of [
   assert.equal(typeof bridge.route, 'function');
   const result = bridge.route(resolveRole(name), routingRoles, { weekly });
   assert.deepEqual({ executor: result.executor, model: result.model, effort: result.effort, agent: result.agent }, { executor, model, effort, agent });
+});
+
+test('mockup fallback in roles.json is exactly Claude Fable with mockup-designer', () => {
+  assert.deepEqual(routingRoles.mockup.fallback, [
+    { executor: 'claude', model: 'fable', agent: 'mockup-designer' },
+  ]);
 });
 
 test('no fallback in roles.json routes to Opus', () => {
@@ -1109,18 +1115,32 @@ test('usage omits the share field from routing output', () => {
   assert.equal(out.routes._routing, undefined);
 });
 
+const waitRole = { ...routingRoles.backend, fallback: [{ executor: 'wait' }] };
+
 test('route explains the wait with the weekly reset date', () => {
-  const result = bridge.route(resolveRole('mockup'), routingRoles, { weekly: 70, weeklyResetsAt: 4102444800 }, 1_700_000_000_000);
+  const result = bridge.route(waitRole, routingRoles, { weekly: 70, weeklyResetsAt: 4102444800 }, 1_700_000_000_000);
   assert.equal(result.executor, 'wait');
   assert.match(result.reason, /aguardar o reinício semanal \(reinicia em 2100-01-01/);
 });
 
-test('runTask returns waiting without touching git when the route is wait', async () => {
-  const { card, repo, git } = sandbox();
-  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
-  const meta = await runTask({ cardPath: card, usage: { weekly: 90, weeklyResetsAt: 4102444800 } });
+test('runTask returns waiting without touching git when the route is wait', async t => {
+  const { card, git } = sandbox();
+  const rolesPath = join(TEST_DIR, '..', 'roles.json');
+  const originalRead = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (path, ...args) => {
+    if (path === rolesPath) return JSON.stringify({ ...routingRoles, backend: waitRole });
+    return originalRead(path, ...args);
+  });
+  syncBuiltinESMExports();
+  let meta;
+  try {
+    meta = await runTask({ cardPath: card, usage: { weekly: 90, weeklyResetsAt: 4102444800 } });
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
   assert.equal(meta.status, 'waiting');
-  assert.equal(meta.role, 'mockup');
+  assert.equal(meta.role, 'backend');
   assert.equal(meta.resetsAt, 4102444800);
   assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
 });
@@ -1130,21 +1150,21 @@ test('route treats an expired reading as zero and is independent of the environm
   assert.equal(bridge.route(resolveRole('mockup'), routingRoles, { weekly: 99, weeklyResetsAt: 1 }, 1001).model, 'gpt-6.2-astra');
 });
 
-test('run and resume route mockup to Sol and persist both endpoints', async () => {
-  const { card, base } = sandbox();
+test('run reserves mockup above the cap in Claude Fable', async () => {
+  const { card, git } = sandbox();
   writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
-  const first = await runTask({ cardPath: card, usage: { weekly: 50 } });
-  assert.equal(first.model, 'gpt-6.2-sol');
-  assert.equal(first.effort, 'medium');
-  assert.equal(first.routedFrom.model, 'gpt-6.2-astra');
-  assert.equal(first.routedTo.model, 'gpt-6.2-sol');
-  const messagePath = join(base, 'message.md');
-  writeFileSync(messagePath, 'continue');
-  const second = await resumeTask({ id: first.id, messagePath, usage: { weekly: 50 } });
-  assert.equal(second.model, 'gpt-6.2-sol');
-  assert.equal(second.effort, 'medium');
-  const saved = JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, first.id, 'meta.json'), 'utf8'));
-  assert.equal(saved.routedTo.model, 'gpt-6.2-sol');
+  const result = await runTask({ cardPath: card, usage: { weekly: 50 } });
+  const { status, executor, model, routedTo } = result;
+  assert.deepEqual({ status, executor, model, agent: routedTo?.agent },
+    { status: 'reserved', executor: 'claude', model: 'fable', agent: 'mockup-designer' });
+
+  const saved = metaOf(result.id);
+  assert.equal(saved.branch, `agent/${result.id}`);
+  assert.equal(saved.branch, result.branch);
+  assert.equal(saved.worktree, result.worktree);
+  assert.ok(typeof saved.worktree === 'string' && existsSync(saved.worktree));
+  assert.equal(worktreeGit(saved, 'branch', '--show-current'), saved.branch);
+  assert.ok(git('worktree', 'list', '--porcelain').toString().split(/\r?\n/).includes(`branch refs/heads/${saved.branch}`));
 });
 
 test('DELEGATE_IGNORE_RESERVE forces the original role in run and resume', async () => {
