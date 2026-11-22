@@ -787,7 +787,7 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
   execFileSync('git', ['init', '--bare', '-b', 'main', originDir], { stdio: 'pipe' });
   git('remote', 'add', 'origin', originDir);
   git('push', 'origin', 'main');
-  const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
+  const { worktree: worktreeWithOrigin } = await runTask({ cardPath: card, routing: null });
   const metaWithOrigin = await reviewTask({ worktree: worktreeWithOrigin, base: 'main' });
   assert.match(metaWithOrigin.base, /^[a-f0-9]{40}$/);
   assert.equal(metaWithOrigin.base, git('rev-parse', 'origin/main').toString().trim());
@@ -796,7 +796,7 @@ test('reviewTask reviews against origin/<base> when that ref exists in the workt
 test('runTask generates unique ids for concurrent runs on the same card', async () => {
   const { card, git } = sandbox();
   const meta1 = await runTask({ cardPath: card });
-  const meta2 = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 } } });
+  const meta2 = await runTask({ cardPath: card, routing: null });
   assert.equal(meta1.status, 'DONE');
   assert.equal(meta2.status, 'DONE');
   assert.notEqual(meta1.id, meta2.id);
@@ -885,14 +885,12 @@ test('readUsage identifies weekly and five-hour windows in reversed positions', 
   assert.deepEqual(bridge.readUsage(dir), { weekly: 72, weeklyResetsAt: 1795114157, fiveHour: 10 });
 });
 
-test('runTask refuses to implement while the review reserve is active', async () => {
-  const { mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const card = join(mkdtempSync(join(tmpdir(), 'card-')), 'card.md');
-  writeFileSync(card, CARD.replace('mechanical', 'backend'));
+test('runTask reserves for Claude with reason ceiling above the weekly maximum', async () => {
+  const { card } = sandbox();
   const meta = await bridge.runTask({ cardPath: card, usage: { weekly: 80, fiveHour: 1, weeklyResetsAt: null } });
   assert.equal(meta.status, 'reserved');
+  assert.equal(meta.reason, 'ceiling');
+  assert.equal(meta.routedTo.executor, 'claude');
   assert.match(meta.message, /80%/);
   assert.match(meta.message, /sonnet/);
   assert.match(meta.message, /backend-engineer/);
@@ -994,9 +992,15 @@ function routingRecord(id, fields = {}) {
 }
 
 test('routing configuration is excluded from role resolution and usage routes', () => {
-  assert.deepEqual(routingRoles._routing, { share: { claude: 40, codex: 60 }, claudeWeeklyTokenCap: null });
   assert.throws(() => resolveRole('_routing'), /unknown role/);
   try { resolveRole('missing'); } catch (error) { assert.doesNotMatch(error.message, /_routing/); }
+});
+
+test('roles.json sets routing parallelism to five Codex runs and two Claude runs without share', () => {
+  assert.deepEqual(
+    { parallel: routingRoles._routing?.parallel, hasShare: Object.hasOwn(routingRoles._routing ?? {}, 'share') },
+    { parallel: { codex: 5, claude: 2 }, hasShare: false },
+  );
 });
 
 test('routing counts only implementation decisions within the last seven days', () => {
@@ -1042,7 +1046,7 @@ for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
 }
 
 for (const requires of ['mcp', 'internet', 'navegador', 'mcp, internet, navegador']) for (const ignore of [false, true]) {
-  test(`Requer ${requires} precedes both ceilings and share with ignore=${ignore} without starting execution`, async () => {
+  test(`Requer ${requires} routes to Claude before applying ceilings with ignore=${ignore} without starting execution`, async () => {
     const { card, git } = sandbox();
     writeFileSync(card, readFileSync(card, 'utf8') + `Requer: ${requires}\n`);
     if (ignore) process.env.DELEGATE_IGNORE_RESERVE = '1';
@@ -1077,43 +1081,18 @@ test('Codex ceiling precedes Claude cap and persists a ceiling reservation', asy
   assert.equal(JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8')).reason, 'ceiling');
 });
 
-for (const [cap, expected] of [[10, 'DONE'], [9, 'DONE'], [11, 'reserved'], [null, 'reserved']]) {
-  test(`Claude output cap ${cap} sums main and sub output before applying share`, async () => {
-    const { card } = sandbox();
-    routingRecord('codex');
-    const meta = await runTask({ cardPath: card, routing: { share: { claude: 40, codex: 60 }, claudeWeeklyTokenCap: cap }, claudeUsage: { byModel: {
-      'main:opus': { output: 4, input: 999 }, 'sub:sonnet': { output: 6, cacheRead: 999 },
-    } } });
-    assert.equal(meta.status, expected);
-    if (expected === 'reserved') assert.equal(meta.reason, 'share');
-  });
-}
-
-for (const [claudeCount, codexCount, expected] of [[0, 0, 'DONE'], [0, 1, 'reserved'], [1, 2, 'reserved'], [2, 3, 'DONE'], [3, 2, 'DONE']]) {
-  test(`share routes ${claudeCount} Claude and ${codexCount} Codex decisions to ${expected}`, async () => {
-    const { card, git } = sandbox();
-    for (let i = 0; i < codexCount; i++) routingRecord(`codex-${i}`);
-    for (let i = 0; i < claudeCount; i++) routingRecord(`claude-${i}`, { executor: 'claude', status: 'reserved', reason: 'share' });
-    const meta = await runTask({ cardPath: card });
-    assert.equal(meta.status, expected);
-    if (expected === 'reserved') {
-      assert.equal(meta.reason, 'share');
-      assert.match(meta.message, /40%/);
-      assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
-      assert.equal(JSON.parse(readFileSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'meta.json'), 'utf8')).executor, 'claude');
-    }
-  });
-}
-
-test('share uses the configured percentage and ignores blank Requer', async () => {
+test('runTask routes a role below its weekly ceiling to Codex with Claude below 40% of seven-day decisions', async () => {
   const { card } = sandbox();
-  routingRecord('codex');
-  writeFileSync(card, readFileSync(card, 'utf8') + 'Requer: \n');
-  const meta = await runTask({ cardPath: card, routing: { share: { claude: 0, codex: 100 }, claudeWeeklyTokenCap: null } });
-  assert.equal(meta.status, 'DONE');
+  routingRecord('codex-1');
+  routingRecord('codex-2');
+  routingRecord('claude', { executor: 'claude', status: 'reserved', reason: 'requires' });
+
+  const meta = await runTask({ cardPath: card, usage: { weekly: 50 } });
+  assert.equal(meta.status, 'DONE', meta.message);
+  assert.equal(meta.routedTo.executor, 'codex');
 });
 
-test('ignore override bypasses share as well as the Codex ceiling', async () => {
+test('ignore override bypasses the Codex ceiling', async () => {
   const { card } = sandbox();
   routingRecord('codex');
   process.env.DELEGATE_IGNORE_RESERVE = '1';
@@ -1121,12 +1100,12 @@ test('ignore override bypasses share as well as the Codex ceiling', async () => 
   finally { delete process.env.DELEGATE_IGNORE_RESERVE; }
 });
 
-test('usage reports configured share and implementation counts without configuration routes', () => {
+test('usage omits the share field from routing output', () => {
   sandbox();
   routingRecord('codex');
   routingRecord('claude', { executor: 'claude', status: 'reserved', reason: 'requires' });
   const out = JSON.parse(execFileSync(process.execPath, [resolve(TEST_DIR, '..', 'delegate.mjs'), 'usage'], { encoding: 'utf8' }));
-  assert.deepEqual(out.routing.share, { claude: 40, codex: 60 });
+  assert.equal(Object.hasOwn(out.routing ?? {}, 'share'), false, 'usage must omit routing.share');
   assert.deepEqual(out.routing.decisions, { codex: 1, claude: 1 });
   assert.equal(out.routes._routing, undefined);
 });
@@ -1481,7 +1460,7 @@ test('roles.json describes the whole team in the three function kinds', () => {
   assert.equal(entries.length, 34);
 });
 
-test('proportion counts every Codex role with a Claude fallback, read from roles.json', () => {
+test('readRoutingDecisions counts every Codex role with a Claude fallback from roles.json', () => {
   sandbox();
   for (const role of ['migration', 'docs', 'test']) routingRecord(role, { role });
   routingRecord('claude-ai', { role: 'ai', executor: 'claude', status: 'reserved', reason: 'share' });

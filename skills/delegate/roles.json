@@ -1,5 +1,5 @@
 {
-  "_routing": {"share":{"claude":40,"codex":60},"claudeWeeklyTokenCap":null},
+  "_routing": {"parallel":{"codex":5,"claude":2}},
   "spec": {"executor":"claude","model":"opus"},
   "final-review": {"executor":"claude","model":"opus","effort":"medium","agent":"tech-lead","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "mockup": {"executor":"codex","model":"gpt-6.2-astra","effort":"high","agent":"mockup-designer","maxWeekly":40,"fallback":[{"executor":"codex","model":"gpt-6.2-sol","effort":"medium"},{"executor":"wait"}],"skills":["impeccable","high-end-visual-design","design-taste-frontend"]},
