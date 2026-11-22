@@ -71,6 +71,48 @@ const codexV4 = { flow: 'V4', executor: 'codex', cards: [codexCard], level: 'med
 const claudeV4 = { ...codexV4, executor: 'claude', cards: [claudeCard] };
 const mixedV4 = { ...codexV4, executor: 'misto', cards: [codexCard, claudeCard] };
 
+for (const [description, body] of [
+  ['no Fluxo line', 'Gravidade: media'],
+  ['lowercase Fluxo: v4', 'Fluxo: v4'],
+  ['trailing text in Fluxo: V4 extra', 'Fluxo: V4 extra'],
+  ['only Executor metadata', 'Executor: codex'],
+  ['only Cartões metadata', 'Cartões: card-1 codex'],
+]) {
+  test(`requireV4 in valer blocks a PR with ${description}`, () => {
+    const options = {
+      ...parsePrFlow(body),
+      level: 'media',
+      v4Levels: ['media'],
+      comments: mediumReady,
+    };
+    const reasons = expectMerge(false, { ...options, requireV4: true });
+    assert.match(reasons.join('\n'), /\bV4\b/i);
+  });
+}
+
+test('requireV4 only changes valer: V4 evidence, V3 in-flight PRs, and aviso', () => {
+  const v4Body = 'Fluxo: V4\nExecutor: codex\nCartões: card-1 codex';
+  const options = {
+    level: 'media',
+    v4Levels: ['media'],
+    comments: [...ready, lightFinal('cross-reviewer')],
+    ...parsePrFlow(v4Body),
+  };
+  expectMerge(true, { ...options, requireV4: true });
+
+  const inFlight = { ...options, ...parsePrFlow('Gravidade: media'), comments: mediumReady };
+  expectMerge(true, inFlight);
+  expectMerge(true, { ...inFlight, requireV4: false });
+  expectMerge(true, { ...inFlight, mode: 'aviso', requireV4: true });
+  expectMerge(false, { ...inFlight, mode: 'aviso', requireV4: true, comments: ready });
+  expectMerge(false, { ...inFlight, requireV4: true });
+});
+
+test('parsePrFlow ignores all metadata after an unclosed HTML comment', () => {
+  const body = 'Gravidade: media\n<!--\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex';
+  assert.deepEqual(parsePrFlow(body), { flow: undefined, executor: undefined, cards: [] });
+});
+
 test('V4 valer 1: an enabled medium PR needs the V4 marker to use a light final', () => {
   const options = { ...codexV4, comments: [...ready, lightFinal('cross-reviewer')] };
   expectMerge(false, { ...options, flow: undefined });
