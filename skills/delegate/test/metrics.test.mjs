@@ -555,3 +555,111 @@ test('shadow 11. without a trusted review-record the sample uses the normalized 
   assert.equal(shadow[R1]?.alta?.covered ?? 0, 1);
   assert.equal(shadow[R1]?.simples?.covered ?? 0, 0);
 });
+
+function cleanShadowPrs(firstNumber, level, count = 10) {
+  return Array.from({ length: count }, (_, i) => {
+    const number = firstNumber + i;
+    const mergeHour = 20 + i * 14;
+    return rawPr(number, {
+      body: `Issue: UMB-${number} fixture\nGravidade: ${level}`,
+      headRefOid: sha('c'),
+      createdAt: at(0),
+      mergedAt: at(mergeHour),
+      commits: [{ committedDate: at(0) }],
+      comments: [shadowReview('APPROVE', sha('c'), 0, mergeHour - 1)],
+    });
+  });
+}
+
+async function collectShadow(prsByRepo) {
+  const gh = {
+    mergedPrs: async ({ repo, page }) => prsByRepo[repo].slice((page - 1) * 30, page * 30),
+    openPrs: async () => [],
+  };
+  const collected = await collect({
+    gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: Object.keys(prsByRepo),
+  });
+  const { shadow } = aggregate({ ...collected, allowedAuthors: [OWNER] });
+  return { shadow, warnings: collected.warnings };
+}
+
+test('UMB-241: a merged PR with truncated comments and a simple body invalidates high-severity shadow coverage', () => {
+  const alta = cleanShadowPrs(1, 'alta').map((fixture) => pr(fixture.number, {
+    body: fixture.body, mergedAt: fixture.mergedAt, comments: fixture.comments,
+  }));
+  const media = pr(11);
+  const truncated = pr(12, {
+    body: 'Issue: UMB-12 fixture\nGravidade: simples',
+    mergedAt: at(160),
+    truncated: true,
+    comments: [],
+  });
+  assert.equal(shadowMetrics(alta).shadow[R1].alta.clean, true);
+
+  const { shadow } = shadowMetrics([...alta, media, truncated]);
+  assert.deepEqual(
+    { alta: shadow[R1].alta.clean, simples: shadow[R1].simples.clean, media: shadow[R1].media.clean },
+    { alta: false, simples: false, media: false },
+    'truncation must invalidate shadow coverage even if the PR body reports a different level',
+  );
+});
+
+test('UMB-241: comment cutoff warns and marks every shadow level in the affected repository unclean', async () => {
+  const [first, ...rest] = cleanShadowPrs(1, 'media', 11);
+  const reviewed = [...rest, ...cleanShadowPrs(12, 'alta'), ...cleanShadowPrs(22, 'simples')];
+
+  const truncated = {
+    ...first,
+    comments: [...first.comments, ...Array.from({ length: 99 }, () => ({ body: 'Fixture comment', createdAt: at(1) }))],
+    commentsPageInfo: { hasNextPage: true },
+  };
+  const { shadow, warnings } = await collectShadow({ [R1]: [truncated, ...reviewed], [R2]: reviewed });
+  assert.ok(warnings.some((warning) => warning.includes(`${R1}#1 `) && warning.includes('100')), warnings.join('\n'));
+  const levels = ['simples', 'media', 'alta'];
+  assert.deepEqual(levels.map((level) => shadow[R2][level].clean), [true, true, true],
+    'shadow coverage in a repository without truncation must remain clean');
+  assert.deepEqual(levels.map((level) => shadow[R1][level].clean), [false, false, false],
+    'truncated comments must invalidate every populated level in the affected repository');
+});
+
+test('UMB-241: 1000-PR cutoff warns and marks every shadow cell in that repository unclean', async () => {
+  const reviewed = [...cleanShadowPrs(1, 'simples'), ...cleanShadowPrs(11, 'media'), ...cleanShadowPrs(21, 'alta')];
+  const remaining = Array.from({ length: 970 }, (_, i) => rawPr(i + 31, { body: '' }));
+  const capped = [...reviewed, ...remaining];
+  const { shadow, warnings } = await collectShadow({ [R1]: capped, [R2]: capped.slice(0, 999) });
+
+  assert.ok(warnings.some((warning) => warning.includes(R1) && /1\.?000/.test(warning)), warnings.join('\n'));
+  const levels = ['simples', 'media', 'alta'];
+  assert.deepEqual(levels.map((level) => shadow[R2][level].clean), [true, true, true]);
+  assert.deepEqual(levels.map((level) => shadow[R1][level].clean), [false, false, false],
+    'the PR cutoff must invalidate every populated level in the capped repository');
+});
+
+test('UMB-241: shadow coverage counts reviews edited at creation time and excludes later edits', () => {
+  const { shadow } = shadowMetrics([
+    pr(320, { comments: [shadowReview('APPROVE', sha('c'), 0, 8, { lastEditedAt: at(8) })] }),
+    pr(321, { mergedAt: at(12), comments: [shadowReview('APPROVE', sha('c'), 0, 8, { lastEditedAt: at(9) })] }),
+  ]);
+
+  assert.deepEqual(shadow[R1].media, {
+    covered: 1, findings: 0, firstAt: at(10), lastAt: at(10), clean: false,
+  });
+});
+
+test('UMB-241: a stacked PR excludes cards and tokens from the separately merged base PR', () => {
+  const base = {
+    ...claudeReservation, status: 'DONE', commit: sha('a'),
+    usage: { input_tokens: 100, output_tokens: 25 },
+  };
+  const stacked = { ...codexPublisher, usage: { input_tokens: 200, output_tokens: 50 } };
+  const { byProvider } = run([
+    pr(330, { headRefName: 'agent/a', headRefOid: sha('a') }),
+    pr(331, { headRefName: 'agent/b', headRefOid: sha('b'), mergedAt: at(12) }),
+  ], { metas: [base, stacked] });
+
+  assert.deepEqual(byProvider, {
+    claude: { deliveries: 1, tokensPerDelivery: 125 },
+    codex: { deliveries: 1, tokensPerDelivery: 250 },
+    misto: { deliveries: 0, tokensPerDelivery: 0 },
+  });
+});
