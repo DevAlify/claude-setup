@@ -268,6 +268,8 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
 const git = (cwd, ...args) => runGit(cwd, args);
 /** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
 const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_|GIT_CONFIG_VALUE_|GIT_CONFIG_GLOBAL|DELEGATE_)/i.test(k)));
+/** Git run inside PR worktrees: hooks of the repository must not see tokens. */
+const gitClean = (cwd, ...args) => runGit(cwd, args, cleanEnv());
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -286,7 +288,7 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles:
     const at = Date.parse(meta.startedAt);
     if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;
     const executor = meta.executor ?? meta.routedTo?.executor ?? 'codex';
-    if (executor === 'claude' && ['reserved', 'DONE', 'BLOCKED'].includes(meta.status) && ['requires', 'share', 'ceiling'].includes(meta.reason)) counts.claude++;
+    if (executor === 'claude' && ['reserved', 'DONE', 'BLOCKED'].includes(meta.status) && ['requires', 'share', 'ceiling', 'rate_limited'].includes(meta.reason)) counts.claude++;
     else if (executor === 'codex' && !['reserved', 'waiting'].includes(meta.status)) counts.codex++;
   }
   return counts;
@@ -431,7 +433,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     try {
       // Disable rename detection so both the deleted source and added destination
       // are checked and staged. NUL records preserve spaces, quotes and newlines.
-      const status = git(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
+      const status = gitClean(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
       if (status && result.commit_message) {
         meta.changedFiles = status.split('\0').filter(Boolean).map(record => record.slice(3));
         const card = readFileSync(join(runDir, 'card.md'), 'utf8');
@@ -441,20 +443,20 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
         if (globs.length) {
           // Rebuild the index from HEAD: already-staged deletions otherwise
           // no longer match stash/add pathspecs, including rename sources.
-          git(meta.worktree, 'reset', '--mixed', 'HEAD');
+          gitClean(meta.worktree, 'reset', '--mixed', 'HEAD');
         }
         if (meta.outOfScope.length) {
-          git(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
+          gitClean(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
           meta.stashed = true;
         }
         const allowed = meta.changedFiles.filter(file => !meta.outOfScope.includes(file));
         if (allowed.length) {
           if (globs.length) {
-            git(meta.worktree, 'add', '-A', '--', ...allowed.map(file => `:(literal)${file}`));
+            gitClean(meta.worktree, 'add', '-A', '--', ...allowed.map(file => `:(literal)${file}`));
           }
-          else git(meta.worktree, 'add', '-A');
-          git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
-          meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+          else gitClean(meta.worktree, 'add', '-A');
+          gitClean(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+          meta.commit = gitClean(meta.worktree, 'rev-parse', '--short', 'HEAD');
           committed = true;
         }
       } else if (status) {
@@ -527,18 +529,18 @@ export async function runTask({ cardPath, usage = null }) {
   const branch = `agent/${id}`;
   const base = cardField(card, 'Base') || 'main';
   const startRef = baseRef(repo, base);
-  const baseSha = reserved ? git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`) : null;
-  git(repo, 'worktree', 'add', '-b', branch, '--', worktree, baseSha ?? startRef);
+  const baseSha = git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`);
+  runGit(repo, ['worktree', 'add', '-b', branch, '--', worktree, baseSha], cleanEnv());
   mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, 'card.md'), card);
   const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination),
-    executor: destination.executor, repo, worktree, branch, base, rounds: 0, startedAt: now() };
+    executor: destination.executor, repo, worktree, branch, base, baseSha, rounds: 0, startedAt: now() };
   if (reserved) {
-    Object.assign(meta, { status: 'reserved', baseSha, reason: destination.reservationReason, message: destination.reason, usage });
+    Object.assign(meta, { status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage });
     save(runDir, meta);
     return meta;
   }
   const prompt = buildPrompt({ agentBody, role, card });
-  writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
@@ -555,18 +557,10 @@ export async function runTask({ cardPath, usage = null }) {
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
-function settleTask(args) {
-  const { values: { commit }, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
-  const [id, status] = positionals;
-  if (positionals.length !== 2 || !/^[a-z0-9-]+$/i.test(id) || !['DONE', 'BLOCKED'].includes(status)) {
-    throw new Error('usage: delegate.mjs settle <id> DONE|BLOCKED [--commit <sha>]');
-  }
-  if ((status === 'DONE' || commit !== undefined) && !/^[a-f0-9]{4,64}$/i.test(commit ?? '')) {
-    throw new Error('settle requires a hexadecimal commit SHA for DONE or when --commit is supplied');
-  }
+/** Serialize meta updates for this ID with the settle lock and publish the complete metadata with one rename. */
+function updateMetaLocked(id, update) {
   const metaPath = join(runsDir(), id, 'meta.json');
   const pending = `${metaPath}.settle`;
-  // Serialize settlements for this ID and publish the complete metadata with one rename.
   let fd;
   try {
     fd = openSync(pending, 'wx');
@@ -576,39 +570,7 @@ function settleTask(args) {
   }
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-    if (meta.status !== 'reserved') throw new Error(`run ${id} is not reserved`);
-    if (commit !== undefined) {
-      const ref = `refs/heads/agent/${id}`;
-      const env = cleanEnv();
-      let sha;
-      try {
-        sha = runGit(meta.repo, ['rev-parse', '--verify', '--end-of-options', `${commit.toLowerCase()}^{commit}`], env);
-        if (!sha.startsWith(commit.toLowerCase())) throw new Error('expected a commit object');
-        runGit(meta.repo, ['merge-base', '--is-ancestor', '--', sha, ref], env);
-      } catch {
-        throw new Error(`commit ${commit} is not reachable from agent/${id}`);
-      }
-      if (status === 'DONE') {
-        let baseSha = meta.baseSha;
-        if (baseSha === undefined) {
-          // Legacy reservations can recover their original base from the branch creation entry.
-          const creation = runGit(meta.repo, ['reflog', 'show', '--format=%H%x09%gs', '--end-of-options', ref], env).split('\n').at(-1);
-          baseSha = creation.match(/^([a-f0-9]+)\tbranch: Created from /)?.[1];
-        }
-        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
-          throw new Error(`settle cannot determine the original base of agent/${id}; reserve the task again`);
-        }
-        try {
-          if (sha === baseSha) throw new Error('commit is the original base');
-          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', baseSha, sha], env);
-        } catch {
-          throw new Error(`commit ${commit} must be a new descendant of the reservation base ${baseSha}`);
-        }
-        meta.baseSha = baseSha;
-      }
-      meta.commit = sha;
-    }
-    Object.assign(meta, { status, endedAt: now() });
+    update(meta);
     writeFileSync(fd, JSON.stringify(meta, null, 2));
     closeSync(fd);
     fd = undefined;
@@ -621,17 +583,78 @@ function settleTask(args) {
   }
 }
 
+function settleTask(args) {
+  const { values: { commit }, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
+  const [id, status] = positionals;
+  if (positionals.length !== 2 || !/^[a-z0-9-]+$/i.test(id) || !['DONE', 'BLOCKED'].includes(status)) {
+    throw new Error('usage: delegate.mjs settle <id> DONE|BLOCKED [--commit <sha>]');
+  }
+  if ((status === 'DONE' || commit !== undefined) && !/^[a-f0-9]{4,64}$/i.test(commit ?? '')) {
+    throw new Error('settle requires a hexadecimal commit SHA for DONE or when --commit is supplied');
+  }
+  return updateMetaLocked(id, meta => {
+    if (!['reserved', 'rate_limited'].includes(meta.status) || meta.round != null) {
+      throw new Error(`run ${id} must be an implementation with status reserved or rate_limited`);
+    }
+    const { baseSha } = meta;
+    if (status === 'DONE' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
+      throw new Error(`settle requires a valid baseSha for agent/${id}; run the card again to record its base`);
+    }
+    const floor = meta.reservedAt ?? baseSha;
+    if (commit !== undefined) {
+      const ref = `refs/heads/agent/${id}`;
+      const env = cleanEnv();
+      let sha;
+      try {
+        sha = runGit(meta.repo, ['rev-parse', '--verify', '--end-of-options', `${commit.toLowerCase()}^{commit}`], env);
+        if (!sha.startsWith(commit.toLowerCase())) throw new Error('expected a commit object');
+        runGit(meta.repo, ['merge-base', '--is-ancestor', '--', sha, ref], env);
+      } catch {
+        throw new Error(`commit ${commit} is not reachable from agent/${id}`);
+      }
+      if (status === 'DONE') {
+        try {
+          if (sha === floor) throw new Error('commit is the original base');
+          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', floor, sha], env);
+        } catch {
+          throw new Error(`commit ${commit} must be a new descendant of ${meta.reservedAt ? `reservedAt ${floor}` : `the reservation base ${floor}`}`);
+        }
+      }
+      meta.commit = sha;
+    }
+    if (meta.status === 'rate_limited') {
+      const fallback = roles()[meta.role]?.fallback?.find(alternative => alternative.executor === 'claude');
+      Object.assign(meta, { executor: 'claude', reason: 'rate_limited', routedTo: fallback ?? { executor: 'claude' } });
+    }
+    Object.assign(meta, { status, endedAt: now() });
+  });
+}
+
 export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
   const original = resolveRole(meta.role, meta.forced ? 'codex' : '');
-  const destination = taskRoute(original, usage);
-  if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
+  const card = readFileSync(join(runDir, 'card.md'), 'utf8');
+  const destination = implementationRoute(original, card, usage);
+  if (destination.executor === 'claude') {
+    return updateMetaLocked(id, locked => {
+      if (['running', 'reserved', 'waiting'].includes(locked.status)) {
+        throw new Error(`run ${id} cannot be reserved for Claude from status ${locked.status}`);
+      }
+      // legacy meta without a repo has no branch to pin; settle then falls back to baseSha
+      const reservedAt = !locked.repo ? undefined : runGit(locked.repo, ['rev-parse', '--verify', '--end-of-options', `refs/heads/agent/${id}^{commit}`], cleanEnv());
+      Object.assign(locked, routingMeta(original, destination), {
+        reservedAt, executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
+      });
+    });
+  }
   if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = { ...original, model: destination.model, effort: destination.effort };
-  Object.assign(meta, routingMeta(original, destination));
+  Object.assign(meta, routingMeta(original, destination), { executor: destination.executor });
+  delete meta.reason;
+  delete meta.message;
   meta.rounds += 1;
   rmSync(join(runDir, 'final.json'), { force: true });
   const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
