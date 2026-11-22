@@ -158,14 +158,34 @@ export function aggregate({ prs = [], metas = [], issues = [], now = Date.now(),
   }
   const shadow = Object.fromEntries(Object.entries(shadowReviews).map(([repo, levels]) =>
     [repo, Object.fromEntries(Object.entries(levels).map(([level, reviews]) => [level, summarizeShadow(reviews)]))]));
-  // A delivery is a merged PR linked (branch) to a DONE non-review meta; tokens average over the deliveries that carry usage.
-  const tally = { codex: { deliveries: 0, withUsage: 0, tokens: 0 }, claude: { deliveries: 0, withUsage: 0, tokens: 0 } };
+  const byBranch = new Map();
+  for (const meta of metas) {
+    if (meta.branch && meta.role !== 'review' && meta.role !== 'plan-review') byBranch.set(meta.branch, meta);
+  }
+  const providers = ['codex', 'claude'];
+  const tally = Object.fromEntries([...providers, 'misto'].map(provider => [provider, { deliveries: 0, withUsage: 0, tokens: 0 }]));
   for (const d of merged) {
-    const m = metas.find((x) => x.branch === d.pr.headRefName && x.status === 'DONE' && x.role !== 'review' && x.role !== 'plan-review');
-    const who = m && tally[m.routedTo?.executor ?? m.executor];
-    if (!who) continue;
+    const visited = new Set();
+    const executors = new Set();
+    let tokens = 0;
+    let hasUsage = false;
+    for (let branch = d.pr.headRefName; byBranch.has(branch) && !visited.has(branch);) {
+      visited.add(branch);
+      const meta = byBranch.get(branch);
+      branch = meta.base;
+      const executor = meta.routedTo?.executor ?? meta.executor;
+      if (meta.status !== 'DONE' || !providers.includes(executor)) continue;
+      executors.add(executor);
+      const { input_tokens, output_tokens } = meta.usage ?? {};
+      if (Number.isFinite(input_tokens) || Number.isFinite(output_tokens)) {
+        hasUsage = true;
+        tokens += (input_tokens ?? 0) + (output_tokens ?? 0);
+      }
+    }
+    if (!executors.size) continue;
+    const who = tally[executors.size > 1 ? 'misto' : executors.values().next().value];
     who.deliveries++;
-    if (m.usage) { who.withUsage++; who.tokens += (m.usage.input_tokens ?? 0) + (m.usage.output_tokens ?? 0); }
+    if (hasUsage) { who.withUsage++; who.tokens += tokens; }
   }
   const verified = merged.filter((d) => d.verified);
   const fixed = verified.filter((v) => merged.some((f) => f.fixes === String(v.pr.number) && f.pr.repo === v.pr.repo
