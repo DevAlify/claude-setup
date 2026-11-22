@@ -2452,6 +2452,16 @@ for (const reason of ['requires', 'ceiling']) {
     assert.deepEqual([metaOf(id).status, metaOf(id).commit], ['DONE', claudeCommit]);
   });
 
+  if (reason === 'ceiling') test('UMB-241 resume back on Codex clears the old reservedAt', async t => {
+    const { id, resume } = await resumeReservationFixture(t, reason, 'DONE');
+    assert.equal((await resume()).status, 'reserved');
+    assert.ok(metaOf(id).reservedAt, 'the reservation must record reservedAt');
+    const messagePath = join(process.env.AGENT_RUNS_DIR, id, 'again.md');
+    writeFileSync(messagePath, 'continue');
+    await resumeTask({ id, messagePath, usage: { weekly: 0 } });
+    assert.equal(metaOf(id).reservedAt, undefined);
+  });
+
   test(`UMB-241 resume honors the settle lock: ${reason} rejects a locked reservation`, async t => {
     const { id, metaPath, before, resume } = await resumeReservationFixture(t, reason, 'rate_limited');
     const lockPath = `${metaPath}.settle`;
@@ -2649,4 +2659,8 @@ test('fable appears only in the mockup fallback and in the mockup-designer agent
   const withFable = fs.readdirSync(agentsDir).filter(f => f.endsWith('.md')
     && /^model:\s*fable\s*$/m.test(readFileSync(join(agentsDir, f), 'utf8').split(/^---\s*$/m)[1] ?? ''));
   assert.deepEqual(withFable, ['mockup-designer.md']);
+  const onDemand = join(agentsDir, 'on-demand');
+  const onDemandFable = fs.readdirSync(onDemand).filter(f => f.endsWith('.md')
+    && /^model:\s*fable\s*$/m.test(readFileSync(join(onDemand, f), 'utf8').split(/^---\s*$/m)[1] ?? ''));
+  assert.deepEqual(onDemandFable, []);
 });
