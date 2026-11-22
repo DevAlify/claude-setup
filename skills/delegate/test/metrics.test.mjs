@@ -583,21 +583,43 @@ async function collectShadow(prsByRepo) {
   return { shadow, warnings: collected.warnings };
 }
 
-test('UMB-241: comment cutoff warns and marks only the affected shadow cell unclean', async () => {
+test('UMB-241: a merged PR with truncated comments and a simple body invalidates high-severity shadow coverage', () => {
+  const alta = cleanShadowPrs(1, 'alta').map((fixture) => pr(fixture.number, {
+    body: fixture.body, mergedAt: fixture.mergedAt, comments: fixture.comments,
+  }));
+  const media = pr(11);
+  const truncated = pr(12, {
+    body: 'Issue: UMB-12 fixture\nGravidade: simples',
+    mergedAt: at(160),
+    truncated: true,
+    comments: [],
+  });
+  assert.equal(shadowMetrics(alta).shadow[R1].alta.clean, true);
+
+  const { shadow } = shadowMetrics([...alta, media, truncated]);
+  assert.deepEqual(
+    { alta: shadow[R1].alta.clean, simples: shadow[R1].simples.clean, media: shadow[R1].media.clean },
+    { alta: false, simples: false, media: false },
+    'truncation must invalidate shadow coverage even if the PR body reports a different level',
+  );
+});
+
+test('UMB-241: comment cutoff warns and marks every shadow level in the affected repository unclean', async () => {
   const [first, ...rest] = cleanShadowPrs(1, 'media', 11);
-  const alta = cleanShadowPrs(12, 'alta');
-  const complete = await collectShadow({ [R1]: [...rest, ...alta] });
-  assert.equal(complete.shadow[R1].media.clean, true);
+  const reviewed = [...rest, ...cleanShadowPrs(12, 'alta'), ...cleanShadowPrs(22, 'simples')];
 
   const truncated = {
     ...first,
     comments: [...first.comments, ...Array.from({ length: 99 }, () => ({ body: 'Fixture comment', createdAt: at(1) }))],
     commentsPageInfo: { hasNextPage: true },
   };
-  const { shadow, warnings } = await collectShadow({ [R1]: [truncated, ...rest, ...alta] });
+  const { shadow, warnings } = await collectShadow({ [R1]: [truncated, ...reviewed], [R2]: reviewed });
   assert.ok(warnings.some((warning) => warning.includes(`${R1}#1 `) && warning.includes('100')), warnings.join('\n'));
-  assert.equal(shadow[R1].alta.clean, true);
-  assert.equal(shadow[R1].media.clean, false, 'truncated comments must invalidate the affected shadow cell');
+  const levels = ['simples', 'media', 'alta'];
+  assert.deepEqual(levels.map((level) => shadow[R2][level].clean), [true, true, true],
+    'shadow coverage in a repository without truncation must remain clean');
+  assert.deepEqual(levels.map((level) => shadow[R1][level].clean), [false, false, false],
+    'truncated comments must invalidate every populated level in the affected repository');
 });
 
 test('UMB-241: 1000-PR cutoff warns and marks every shadow cell in that repository unclean', async () => {
