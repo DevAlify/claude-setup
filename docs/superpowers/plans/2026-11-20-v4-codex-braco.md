@@ -27,7 +27,7 @@
 - **Objetivo:**
   - **`skills/delegate/SKILL.md`:**
     - o roteamento da spec §4 (as funções de execução no Codex, o `Requer:`, o teto e o paralelismo);
-    - o paralelismo com os números no texto: até 5 tarefas, o Codex com até 5 execuções, o Claude com até 2 no fallback, e o freio para 3 acima de 60% semanal. A nota diz que, depois da Task 2, os números vêm de `_routing.parallel`.
+    - o paralelismo com os números no texto: até 5 tarefas, o Codex com até 5 execuções, o Claude com até 2 no fallback, e o freio para 3 acima de 60% semanal. Os números vêm de `_routing.parallel`.
     - a revisão única com a tabela da spec §5;
     - as assinaturas por caso, incluindo o PR misto e o Argos (em `aviso`, `argos <sha>` registrado pelo orquestrador só com `APPROVE` sem Critical ou Important; em `valer`, publicado pelo próprio Argos);
     - as linhas `Fluxo: V4` e `Executor:` no corpo do PR;
@@ -222,9 +222,10 @@
 ## O que segue da V3
 - As Tasks 18, 19 e 20 e a Onda 3 do plano da V3 seguem lá, pelo fluxo da V4.
 - A UMB-248 entra na Task 19.
-- Bloqueiam o `valer`: a UMB-244, a UMB-245, a UMB-246, a UMB-249 e as Tasks 6 e 7.
+- Bloqueiam o `valer`: a UMB-244, a UMB-245, a UMB-246 e a UMB-249.
 
 ## Status
+- **Autorização do `DELEGATE_IGNORE_RESERVE` nesta leva:** Alify, 22/11/2026: 'o limite do codex tá aqui, pode despachar'; vale para os cartões dos Minor da V4.
 - **Feito:** Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #95).
 - **Em andamento:** este PR.
 - **Decidido pelo Alify em 22/11/2026:** o mockup fica no Codex (gpt-6.2-astra high), com plano B no Claude Fable sem pedir ok; com o Astra e o Fable indisponíveis pelo plano, o melhor modelo disponível no esforço máximo.
