@@ -600,6 +600,7 @@ function settleTask(args) {
     if (status === 'DONE' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
       throw new Error(`settle requires a valid baseSha for agent/${id}; run the card again to record its base`);
     }
+    const floor = meta.reservedAt ?? baseSha;
     if (commit !== undefined) {
       const ref = `refs/heads/agent/${id}`;
       const env = cleanEnv();
@@ -613,10 +614,10 @@ function settleTask(args) {
       }
       if (status === 'DONE') {
         try {
-          if (sha === baseSha) throw new Error('commit is the original base');
-          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', baseSha, sha], env);
+          if (sha === floor) throw new Error('commit is the original base');
+          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', floor, sha], env);
         } catch {
-          throw new Error(`commit ${commit} must be a new descendant of the reservation base ${baseSha}`);
+          throw new Error(`commit ${commit} must be a new descendant of ${meta.reservedAt ? `reservedAt ${floor}` : `the reservation base ${floor}`}`);
         }
       }
       meta.commit = sha;
@@ -637,11 +638,13 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   const destination = implementationRoute(original, card, usage);
   if (destination.executor === 'claude') {
     return updateMetaLocked(id, locked => {
-      if (!['NEEDS_CONTEXT', 'BLOCKED', 'DONE_WITH_CONCERNS', 'rate_limited'].includes(locked.status)) {
+      if (['running', 'reserved', 'waiting'].includes(locked.status)) {
         throw new Error(`run ${id} cannot be reserved for Claude from status ${locked.status}`);
       }
+      // legacy meta without a repo has no branch to pin; settle then falls back to baseSha
+      const reservedAt = !locked.repo ? undefined : runGit(locked.repo, ['rev-parse', '--verify', '--end-of-options', `refs/heads/agent/${id}^{commit}`], cleanEnv());
       Object.assign(locked, routingMeta(original, destination), {
-        executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
+        reservedAt, executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
       });
     });
   }
