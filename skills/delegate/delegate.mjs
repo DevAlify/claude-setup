@@ -286,7 +286,7 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles:
     const at = Date.parse(meta.startedAt);
     if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;
     const executor = meta.executor ?? meta.routedTo?.executor ?? 'codex';
-    if (executor === 'claude' && ['reserved', 'DONE', 'BLOCKED'].includes(meta.status) && ['requires', 'share', 'ceiling'].includes(meta.reason)) counts.claude++;
+    if (executor === 'claude' && ['reserved', 'DONE', 'BLOCKED'].includes(meta.status) && ['requires', 'share', 'ceiling', 'rate_limited'].includes(meta.reason)) counts.claude++;
     else if (executor === 'codex' && !['reserved', 'waiting'].includes(meta.status)) counts.codex++;
   }
   return counts;
@@ -527,18 +527,18 @@ export async function runTask({ cardPath, usage = null }) {
   const branch = `agent/${id}`;
   const base = cardField(card, 'Base') || 'main';
   const startRef = baseRef(repo, base);
-  const baseSha = reserved ? git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`) : null;
-  git(repo, 'worktree', 'add', '-b', branch, '--', worktree, baseSha ?? startRef);
+  const baseSha = git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`);
+  runGit(repo, ['worktree', 'add', '-b', branch, '--', worktree, baseSha], cleanEnv());
   mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, 'card.md'), card);
   const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination),
-    executor: destination.executor, repo, worktree, branch, base, rounds: 0, startedAt: now() };
+    executor: destination.executor, repo, worktree, branch, base, baseSha, rounds: 0, startedAt: now() };
   if (reserved) {
-    Object.assign(meta, { status: 'reserved', baseSha, reason: destination.reservationReason, message: destination.reason, usage });
+    Object.assign(meta, { status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage });
     save(runDir, meta);
     return meta;
   }
   const prompt = buildPrompt({ agentBody, role, card });
-  writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
@@ -576,7 +576,13 @@ function settleTask(args) {
   }
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-    if (meta.status !== 'reserved') throw new Error(`run ${id} is not reserved`);
+    if (!['reserved', 'rate_limited'].includes(meta.status) || meta.round != null) {
+      throw new Error(`run ${id} must be an implementation with status reserved or rate_limited`);
+    }
+    const { baseSha } = meta;
+    if (status === 'DONE' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
+      throw new Error(`settle requires a valid baseSha for agent/${id}; run the card again to record its base`);
+    }
     if (commit !== undefined) {
       const ref = `refs/heads/agent/${id}`;
       const env = cleanEnv();
@@ -589,24 +595,18 @@ function settleTask(args) {
         throw new Error(`commit ${commit} is not reachable from agent/${id}`);
       }
       if (status === 'DONE') {
-        let baseSha = meta.baseSha;
-        if (baseSha === undefined) {
-          // Legacy reservations can recover their original base from the branch creation entry.
-          const creation = runGit(meta.repo, ['reflog', 'show', '--format=%H%x09%gs', '--end-of-options', ref], env).split('\n').at(-1);
-          baseSha = creation.match(/^([a-f0-9]+)\tbranch: Created from /)?.[1];
-        }
-        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
-          throw new Error(`settle cannot determine the original base of agent/${id}; reserve the task again`);
-        }
         try {
           if (sha === baseSha) throw new Error('commit is the original base');
           runGit(meta.repo, ['merge-base', '--is-ancestor', '--', baseSha, sha], env);
         } catch {
           throw new Error(`commit ${commit} must be a new descendant of the reservation base ${baseSha}`);
         }
-        meta.baseSha = baseSha;
       }
       meta.commit = sha;
+    }
+    if (meta.status === 'rate_limited') {
+      const fallback = roles()[meta.role]?.fallback?.find(alternative => alternative.executor === 'claude');
+      Object.assign(meta, { executor: 'claude', reason: 'rate_limited', routedTo: fallback ?? { executor: 'claude' } });
     }
     Object.assign(meta, { status, endedAt: now() });
     writeFileSync(fd, JSON.stringify(meta, null, 2));
@@ -625,13 +625,22 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   const runDir = join(runsDir(), id);
   const meta = JSON.parse(readFileSync(join(runDir, 'meta.json'), 'utf8'));
   const original = resolveRole(meta.role, meta.forced ? 'codex' : '');
-  const destination = taskRoute(original, usage);
-  if (destination.executor === 'claude') return { id, status: 'reserved', role: meta.role, message: destination.reason, usage, ...routingMeta(original, destination) };
+  const card = readFileSync(join(runDir, 'card.md'), 'utf8');
+  const destination = implementationRoute(original, card, usage);
+  if (destination.executor === 'claude') {
+    Object.assign(meta, routingMeta(original, destination), {
+      executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
+    });
+    save(runDir, meta);
+    return meta;
+  }
   if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
   if (!meta.threadId) throw new Error(`run ${id} has no thread id to resume`);
   const role = { ...original, model: destination.model, effort: destination.effort };
-  Object.assign(meta, routingMeta(original, destination));
+  Object.assign(meta, routingMeta(original, destination), { executor: destination.executor });
+  delete meta.reason;
+  delete meta.message;
   meta.rounds += 1;
   rmSync(join(runDir, 'final.json'), { force: true });
   const args = buildResumeArgs({ role, threadId: meta.threadId, runDir });
