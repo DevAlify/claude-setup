@@ -929,7 +929,7 @@ test('readUsage picks the latest event across interleaved sessions; resume respe
   const runs = mkdtempSync(join(tmpdir(), 'runs-'));
   process.env.AGENT_RUNS_DIR = runs;
   mkdirSync(join(runs, 'r1'), { recursive: true });
-  writeFileSync(join(runs, 'r1', 'meta.json'), JSON.stringify({ id: 'r1', role: 'backend', rounds: 0, threadId: 't', worktree: dir }));
+  writeFileSync(join(runs, 'r1', 'meta.json'), JSON.stringify({ id: 'r1', role: 'backend', status: 'NEEDS_CONTEXT', rounds: 0, threadId: 't', worktree: dir }));
   writeFileSync(join(runs, 'r1', 'card.md'), CARD);
   writeFileSync(join(runs, 'r1', 'final.json'), '{}');
   const msg = join(runs, 'msg.md'); writeFileSync(msg, 'fix');
@@ -2075,9 +2075,33 @@ for (const route of ['codex', 'reserved']) {
     }, () => runTask({ cardPath: card, usage: { weekly: 0 } }));
     assert.equal(result.status, route === 'codex' ? 'DONE' : 'reserved', result.message);
     assert.equal(worktreeGit(result, 'branch', '--show-current'), result.branch);
-    assert.deepEqual(existsSync(dump) ? leaked(dump) : [], [], 'post-checkout received restricted environment variables');
+    assert.ok(existsSync(dump), 'post-checkout must have run');
+    assert.deepEqual(leaked(dump), [], 'post-checkout received restricted environment variables');
   });
 }
+
+test('UMB-241 bridge commit without tokens: pre-commit cannot see restricted environment variables', async t => {
+  const { base, card, git } = sandbox();
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const hooks = join(base, 'hooks');
+  const dump = join(base, 'pre-commit-env.txt');
+  mkdirSync(hooks);
+  writeFileSync(join(hooks, 'pre-commit'), `#!/bin/sh\nnode <<'NODE'\nrequire('node:fs').writeFileSync(${JSON.stringify(dump)}, Object.keys(process.env).join('\\n'));\nNODE\n`, { mode: 0o755 });
+  git('config', 'core.hooksPath', hooks);
+  git('hook', 'run', 'pre-commit');
+  assert.ok(existsSync(dump), 'the configured pre-commit hook must write its environment');
+  fs.unlinkSync(dump);
+
+  const result = await withSecretEnv({
+    GH_TOKEN: 'fixture-gh-token',
+    GITHUB_TOKEN: 'fixture-github-token',
+    DELEGATE_IGNORE_RESERVE: '1',
+  }, () => runTask({ cardPath: card, usage: { weekly: 0 } }));
+  assert.equal(result.status, 'DONE', result.commitError);
+  assert.equal(worktreeGit(result, 'log', '-1', '--format=%s'), 'chore: fake change');
+  // The control run proved an enabled hook writes the dump without relying on inherited variables.
+  if (existsSync(dump)) assert.deepEqual(leaked(dump), [], 'pre-commit received restricted environment variables');
+});
 
 test('run verification command does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', async () => {
   const { base, card } = sandbox();
@@ -2339,27 +2363,66 @@ test('UMB-241 settle without reflog: DONE rejects a reservation missing baseSha'
   }, { rejected: true, reportsBaseSha: true, readsReflog: false, preservesMeta: true });
 });
 
+async function resumeReservationFixture(t, reason, status) {
+  const { base, card } = sandbox();
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const first = await runTask({ cardPath: card, usage: { weekly: 0 } });
+  assert.equal(first.status, 'DONE');
+  const runDir = join(process.env.AGENT_RUNS_DIR, first.id);
+  const metaPath = join(runDir, 'meta.json');
+  const before = JSON.stringify({ ...metaOf(first.id), status });
+  writeFileSync(metaPath, before);
+  const savedCard = join(runDir, 'card.md');
+  if (reason === 'requires') writeFileSync(savedCard, readFileSync(savedCard, 'utf8') + 'Requer: internet\n');
+  const messagePath = join(base, 'message.md');
+  writeFileSync(messagePath, 'continue');
+
+  const resume = () => resumeTask({ id: first.id, messagePath, usage: { weekly: reason === 'ceiling' ? 70 : 0 } });
+  return {
+    id: first.id, metaPath, before,
+    resume: () => reason === 'requires' ? withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1' }, resume) : resume(),
+  };
+}
+
 for (const reason of ['requires', 'ceiling']) {
   test(`UMB-241 resume checks Requer and the weekly ceiling: ${reason} persists a settleable reservation`, async t => {
-    const { base, card } = sandbox();
-    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-    const first = await runTask({ cardPath: card, usage: { weekly: 0 } });
-    assert.equal(first.status, 'DONE');
-    const runDir = join(process.env.AGENT_RUNS_DIR, first.id);
-    const savedCard = join(runDir, 'card.md');
-    if (reason === 'requires') writeFileSync(savedCard, readFileSync(savedCard, 'utf8') + 'Requer: internet\n');
-    const messagePath = join(base, 'message.md');
-    writeFileSync(messagePath, 'continue');
+    for (const status of ['NEEDS_CONTEXT', 'BLOCKED', 'DONE_WITH_CONCERNS', 'rate_limited']) {
+      const { id, resume } = await resumeReservationFixture(t, reason, status);
+      const result = await resume();
+      assert.deepEqual([result.status, result.reason], ['reserved', reason], `resume must accept ${status}`);
+      const saved = metaOf(id);
+      assert.deepEqual([saved.status, saved.executor, saved.reason], ['reserved', 'claude', reason]);
 
-    const resume = () => resumeTask({ id: first.id, messagePath, usage: { weekly: reason === 'ceiling' ? 70 : 0 } });
-    const result = reason === 'requires' ? await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1' }, resume) : await resume();
-    assert.deepEqual([result.status, result.reason], ['reserved', reason]);
-    const saved = metaOf(first.id);
-    assert.deepEqual([saved.status, saved.executor, saved.reason], ['reserved', 'claude', reason]);
+      const settled = settleCli(id, 'BLOCKED');
+      assert.equal(settled.status, 0, settled.stderr);
+      assert.equal(metaOf(id).status, 'BLOCKED');
+    }
+  });
 
-    const settled = settleCli(first.id, 'BLOCKED');
-    assert.equal(settled.status, 0, settled.stderr);
-    assert.equal(metaOf(first.id).status, 'BLOCKED');
+  for (const status of ['running', 'DONE', 'reserved']) {
+    test(`UMB-241 resume validates reservation state: ${reason} rejects ${status}`, async t => {
+      const { metaPath, before, resume } = await resumeReservationFixture(t, reason, status);
+      const message = await resume().then(() => '', error => error.message);
+      assert.deepEqual({
+        reportsStatus: new RegExp(`\\b${status}\\b`, 'i').test(message),
+        preservesMeta: readFileSync(metaPath, 'utf8') === before,
+      }, { reportsStatus: true, preservesMeta: true });
+    });
+  }
+
+  test(`UMB-241 resume honors the settle lock: ${reason} rejects a locked reservation`, async t => {
+    const { id, metaPath, before, resume } = await resumeReservationFixture(t, reason, 'rate_limited');
+    const lockPath = `${metaPath}.settle`;
+    writeFileSync(lockPath, '');
+    const settled = settleCli(id, 'BLOCKED');
+    assertSettleRefused(settled);
+    assert.ok(settled.stderr.includes(lockPath), 'settle must report the lock path');
+
+    const message = await resume().then(() => '', error => error.message);
+    assert.deepEqual({
+      message,
+      preservesMeta: readFileSync(metaPath, 'utf8') === before,
+    }, { message: settled.stderr.trim(), preservesMeta: true });
   });
 }
 
