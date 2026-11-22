@@ -326,6 +326,30 @@ for (const [description, flag, expected] of [
   });
 }
 
+for (const requireV4 of ['true', 1, null]) {
+  test(`V4 acceptance: loadPolicy rejects requireV4=${JSON.stringify(requireV4)}`, async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const setup = policyRepo(root, 'setup', 'example-org/setup');
+    const identity = 'example-org/target';
+    const repo = policyRepo(root, 'target', identity);
+    setup.commitJson(globalMapPath, {
+      default: [],
+      repos: { [identity]: { mode: 'valer', requireV4 } },
+    });
+    setup.git('push', 'origin', 'main');
+    repo.commitJson('fixture.json', {});
+    repo.git('push', 'origin', 'main');
+
+    const { loadPolicy } = await loadGravity();
+    assert.throws(() => loadPolicy(repo.dir, { setupDir: setup.dir }), (error) => {
+      assert.ok(error.message.includes(identity), error.message);
+      assert.match(error.message, /\brequireV4\b/);
+      return true;
+    });
+  });
+}
+
 test('loadPolicy matches repo identity regardless of case', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

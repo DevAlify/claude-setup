@@ -418,7 +418,6 @@ function mergeRule(tokens, ctx, cwd, warn) {
     };
     const result = evaluateMerge({
       ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
-      flow: legacy ? undefined : input.flow,
       requireV4: !legacy && requireV4,
     });
     ctx.deps.checkMergeDeadline?.();
@@ -616,6 +615,9 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
       for (const [name, entry] of repos) {
         if (!isRecord(entry) || (entry.mode !== undefined && !["aviso", "valer"].includes(entry.mode))) {
           throw new Error(`gravity-map.json inválido: configuração ou mode inválido para ${name}`);
+        }
+        if (entry.requireV4 !== undefined && typeof entry.requireV4 !== "boolean") {
+          throw new Error(`gravity-map.json inválido: requireV4 deve ser booleano para ${name}`);
         }
       }
       const key = `${owner}/${repo}`.toLowerCase();
