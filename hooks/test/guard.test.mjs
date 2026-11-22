@@ -379,7 +379,7 @@ test("merge integration: gh requests url and reuses the owner token with six-sec
   assert.deepEqual(calls.slice(1).map(({ token }) => token), ["fixture-token", "fixture-token"]);
 });
 
-test("V4 integration: guard forwards flow, executor, and cards from the PR body to the evaluator", async () => {
+test("V4 integration: guard forwards flow, executor, cards, and requireV4 to the evaluator", async () => {
   const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer", v4Levels: ["media"] } } });
   const body = "Gravidade: media\nGates: aceite\nFluxo: V4\nExecutor: misto\nCartões: card-1 codex, card-2 claude";
   const comments = [
@@ -398,6 +398,48 @@ test("V4 integration: guard forwards flow, executor, and cards from the PR body 
   }
   const { result } = await check(body);
   assert.equal(result, null, result?.reason);
+
+  const inFlight = {
+    body: "Gravidade: media",
+    comments: [
+      ...declaredPr().comments.slice(0, 2),
+      { body: `final-review: APPROVE tech-lead ${SHA}`, author: "DevAlify" },
+    ],
+    reviewDecision: "",
+  };
+  const checkRequired = async (requireV4) => (await realMerge({
+    map: JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer", v4Levels: ["media"], requireV4 } } }),
+    prChanges: inFlight,
+  })).result;
+  assert.equal(await checkRequired(false), null);
+  const required = await checkRequired(true);
+  assert.equal(required?.decision, "deny");
+  assert.match(required.reason, /Fluxo: V4/);
+});
+
+test('V4 acceptance: guard denies merge when requireV4 is a string', async () => {
+  const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer", requireV4: "true" } } });
+  const { result } = await realMerge({ map });
+  assert.equal(result?.decision, "deny", 'Invalid requireV4 must deny an otherwise eligible merge');
+  assert.match(result.reason, /\brequireV4\b/);
+});
+
+test("V4 acceptance: guard in aviso uses the V4 final review for a medium PR", async () => {
+  const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso", v4Levels: ["media"] } } });
+  const v3Body = "Gravidade: media";
+  const v4Body = `${v3Body}\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex`;
+  const comments = [
+    ...declaredPr().comments.slice(0, 2),
+    { body: `final-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
+  ];
+  const check = async (body) => (await realMerge({ map, prChanges: { body, comments, reviewDecision: "" } })).result;
+  const legacyWarning = /final-review[^\n]*tech-lead ou Argos/i;
+  const v3 = await check(v3Body);
+  assert.equal(v3?.decision, undefined);
+  assert.match(v3?.warning ?? "", legacyWarning);
+  const v4 = await check(v4Body);
+  assert.equal(v4?.decision, undefined);
+  assert.doesNotMatch(v4?.warning ?? "", legacyWarning);
 });
 
 test("merge integration: token lookups are cached separately by owner over the decision", async () => {

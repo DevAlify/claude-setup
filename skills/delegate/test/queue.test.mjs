@@ -31,7 +31,7 @@ function integration(head, base) {
   return comment('integrate: PASS head=' + head + ' base=' + base);
 }
 
-function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels } = {}) {
+function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, requireV4 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'delegate-queue-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repoDir = join(root, 'repo');
@@ -126,7 +126,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels } = 
     return local(...args);
   }
 
-  const policy = { mode, deploy, v4Levels, rules: [
+  const policy = { mode, deploy, v4Levels, requireV4, rules: [
     { pattern: '**/migrations/**', level: 'alta' },
     { pattern: 'skills/delegate/**', level: 'alta' },
   ] };
@@ -146,7 +146,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels } = 
   }
 
   return {
-    addPr, advance, base, checkRuns, commit, github, gitCalls, hooks, local, mergeCommit, repoDir, run, setMain,
+    addPr, advance, base, checkRuns, commit, github, gitCalls, hooks, local, mergeCommit, policy, repoDir, run, setMain,
     stateFile: join(stateDir, 'example-owner-queue-fixture.json'),
   };
 }
@@ -207,8 +207,8 @@ test('declared gravity controls approvals on documentation-only changes', async 
   decision(await run(), 2, 'MERGE');
 });
 
-test('V4 integration: queue forwards flow, executor, and cards from the PR body to the evaluator', async (t) => {
-  const { addPr, run } = fixture(t, { v4Levels: ['media'] });
+test('V4 integration: queue forwards flow, executor, cards, and requireV4 to the evaluator', async (t) => {
+  const { addPr, policy, run } = fixture(t, { v4Levels: ['media'], requireV4: false });
   const body = 'Gravidade: media\nFluxo: V4\nExecutor: misto\nCartões: card-1 codex, card-2 claude';
   const pr = addPr(1, { body });
   pr.comments.push(comment(`cross-review: APPROVE codex ${pr.headRefOid}`));
@@ -224,6 +224,12 @@ test('V4 integration: queue forwards flow, executor, and cards from the PR body 
   }
   pr.body = body;
   decision(await run(), 1, 'MERGE');
+
+  pr.body = 'Gravidade: media';
+  pr.comments = pr.comments.slice(0, 2);
+  finalReview(pr);
+  decision(await run(), 1, 'MERGE');
+  decision(await run({ policy: { ...policy, requireV4: true } }), 1, 'BLOCK', /Fluxo: V4/);
 });
 
 for (const path of ['migrations/x.sql', 'skills/delegate/queue.mjs', 'skills/delegate/gravity-map.json']) {
