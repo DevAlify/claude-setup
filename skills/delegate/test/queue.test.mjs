@@ -31,7 +31,7 @@ function integration(head, base) {
   return comment('integrate: PASS head=' + head + ' base=' + base);
 }
 
-function fixture(t, { mode = 'valer', deploy = false, beforeMerge } = {}) {
+function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'delegate-queue-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repoDir = join(root, 'repo');
@@ -126,7 +126,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge } = {}) {
     return local(...args);
   }
 
-  const policy = { mode, deploy, rules: [
+  const policy = { mode, deploy, v4Levels, rules: [
     { pattern: '**/migrations/**', level: 'alta' },
     { pattern: 'skills/delegate/**', level: 'alta' },
   ] };
@@ -205,6 +205,25 @@ test('declared gravity controls approvals on documentation-only changes', async 
   decision(await run(), 2, 'BLOCK', /final-review/i);
   finalReview(medium);
   decision(await run(), 2, 'MERGE');
+});
+
+test('V4 integration: queue forwards flow, executor, and cards from the PR body to the evaluator', async (t) => {
+  const { addPr, run } = fixture(t, { v4Levels: ['media'] });
+  const body = 'Gravidade: media\nFluxo: V4\nExecutor: misto\nCartões: card-1 codex, card-2 claude';
+  const pr = addPr(1, { body });
+  pr.comments.push(comment(`cross-review: APPROVE codex ${pr.headRefOid}`));
+  finalReview(pr, 'cross-reviewer');
+
+  for (const invalid of [
+    body.replace('Fluxo: V4\n', ''),
+    body.replace('Executor: misto', 'Executor: codex'),
+    body.replace('card-2 claude', 'card-2 codex'),
+  ]) {
+    pr.body = invalid;
+    decision(await run(), 1, 'BLOCK');
+  }
+  pr.body = body;
+  decision(await run(), 1, 'MERGE');
 });
 
 for (const path of ['migrations/x.sql', 'skills/delegate/queue.mjs', 'skills/delegate/gravity-map.json']) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const policyUrl = new URL('../merge-policy.mjs', import.meta.url);
-const { evaluateMerge } = await import(policyUrl.href).catch((error) => {
+const { evaluateMerge, parsePrFlow } = await import(policyUrl.href).catch((error) => {
   if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url === policyUrl.href) return {};
   throw error;
 });
@@ -41,6 +41,94 @@ function expectMerge(ok, overrides = {}) {
   }
   return result.reasons;
 }
+
+const codexCard = { id: 'card-1', executor: 'codex' };
+const claudeCard = { id: 'card-2', executor: 'claude' };
+
+for (const [description, flow, executor, cards] of [
+  ['a Codex PR', 'V4', 'codex', [codexCard]],
+  ['a Claude PR', 'V4', 'claude', [claudeCard]],
+  ['a mixed PR', 'V4', 'misto', [codexCard, claudeCard]],
+  ['a PR without a flow marker', undefined, 'codex', [codexCard]],
+]) {
+  test(`V4 contract: parsePrFlow reads flow, executor, and cards for ${description}`, () => {
+    assert.equal(typeof parsePrFlow, 'function', 'merge-policy must export parsePrFlow');
+    const body = [
+      'Gravidade: media',
+      ...(flow ? [`Fluxo: ${flow}`] : []),
+      `Executor: ${executor}`,
+      `Cartões: ${cards.map(({ id, executor }) => `${id} ${executor}`).join(', ')}`,
+    ].join('\n');
+    assert.deepEqual(parsePrFlow(body), { flow, executor, cards });
+  });
+}
+
+const codexCross = comment(`cross-review: APPROVE codex ${HEAD}`);
+const leadCross = comment(`cross-review: APPROVE tech-lead ${HEAD}`);
+const lightFinal = (reviewer) => comment(`final-review: APPROVE ${reviewer} ${HEAD}`);
+const security = gate('seguranca', 'APPROVE');
+const codexV4 = { flow: 'V4', executor: 'codex', cards: [codexCard], level: 'media', v4Levels: ['media'] };
+const claudeV4 = { ...codexV4, executor: 'claude', cards: [claudeCard] };
+const mixedV4 = { ...codexV4, executor: 'misto', cards: [codexCard, claudeCard] };
+
+test('V4 valer 1: an enabled medium PR needs the V4 marker to use a light final', () => {
+  const options = { ...codexV4, comments: [...ready, lightFinal('cross-reviewer')] };
+  expectMerge(false, { ...options, flow: undefined });
+  expectMerge(true, options);
+});
+
+test('V4 valer 2: a Codex medium PR rejects a Codex final', () => {
+  expectMerge(false, { ...codexV4, comments: [...ready, lightFinal('codex')] });
+  expectMerge(true, { ...codexV4, comments: [...ready, lightFinal('cross-reviewer')] });
+});
+
+test('V4 valer 2: a Claude simple PR rejects a cross-reviewer final', () => {
+  const options = { ...claudeV4, level: 'simples', v4Levels: ['simples'] };
+  expectMerge(true, { ...options, comments: [codexCross, integrate, lightFinal('codex')] });
+  expectMerge(false, { ...options, comments: [codexCross, integrate, lightFinal('cross-reviewer')] });
+});
+
+test('V4 valer 2: a Claude high PR accepts a Codex cross-review with a tech-lead final', () => {
+  const options = { ...claudeV4, level: 'alta' };
+  expectMerge(true, { ...options, comments: [codexCross, integrate, final, security] });
+  expectMerge(false, { ...options, comments: [leadCross, integrate, final, security] });
+});
+
+test('V4 valer 2: an enabled mixed medium PR accepts both cross-reviews with a cross-reviewer final', () => {
+  expectMerge(true, { ...mixedV4, comments: [...ready, codexCross, lightFinal('cross-reviewer')] });
+});
+
+test('V4 valer 2: a mixed PR rejects a single cross-review even with a tech-lead final', () => {
+  expectMerge(true, { ...mixedV4, comments: [...mediumReady, codexCross] });
+  expectMerge(false, { ...mixedV4, comments: mediumReady });
+  expectMerge(false, { ...mixedV4, comments: [codexCross, integrate, final] });
+});
+
+test('V4 valer 3: a high PR rejects a cross-reviewer final and accepts a tech-lead final', () => {
+  const options = { ...codexV4, level: 'alta', v4Levels: ['alta'] };
+  expectMerge(false, { ...options, comments: [leadCross, integrate, security, lightFinal('cross-reviewer')] });
+  expectMerge(true, { ...options, comments: [leadCross, integrate, security, final] });
+  expectMerge(false, { ...options, comments: [cross, integrate, security, final] });
+});
+
+test('V4 valer 4: a medium PR outside v4Levels requires a tech-lead final instead of a light final', () => {
+  const approvals = [...ready, lightFinal('cross-reviewer')];
+  expectMerge(false, { ...codexV4, v4Levels: ['simples'], comments: approvals });
+  expectMerge(true, { ...codexV4, v4Levels: ['simples'], comments: mediumReady });
+  expectMerge(true, { ...codexV4, comments: approvals });
+});
+
+test('V4 valer 5: a Claude medium PR outside v4Levels accepts a Codex cross-review with a tech-lead final', () => {
+  const options = { ...claudeV4, v4Levels: [] };
+  expectMerge(true, { ...options, comments: [codexCross, integrate, final] });
+  expectMerge(false, { ...options, comments: mediumReady });
+});
+
+test('V4 valer 6: mixed cards require the mixed executor declaration', () => {
+  const options = { ...mixedV4, comments: [...mediumReady, codexCross] };
+  expectMerge(true, options);
+  expectMerge(false, { ...options, executor: 'codex' });
+});
 
 test('example 1: valer allows simple PR with current cross-review and integrate and no required gates', () => {
   expectMerge(true);
