@@ -268,6 +268,8 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
 const git = (cwd, ...args) => runGit(cwd, args);
 /** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
 const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_|GIT_CONFIG_VALUE_|GIT_CONFIG_GLOBAL|DELEGATE_)/i.test(k)));
+/** Git run inside PR worktrees: hooks of the repository must not see tokens. */
+const gitClean = (cwd, ...args) => runGit(cwd, args, cleanEnv());
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -431,7 +433,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
     try {
       // Disable rename detection so both the deleted source and added destination
       // are checked and staged. NUL records preserve spaces, quotes and newlines.
-      const status = git(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
+      const status = gitClean(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
       if (status && result.commit_message) {
         meta.changedFiles = status.split('\0').filter(Boolean).map(record => record.slice(3));
         const card = readFileSync(join(runDir, 'card.md'), 'utf8');
@@ -441,20 +443,20 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
         if (globs.length) {
           // Rebuild the index from HEAD: already-staged deletions otherwise
           // no longer match stash/add pathspecs, including rename sources.
-          git(meta.worktree, 'reset', '--mixed', 'HEAD');
+          gitClean(meta.worktree, 'reset', '--mixed', 'HEAD');
         }
         if (meta.outOfScope.length) {
-          git(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
+          gitClean(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
           meta.stashed = true;
         }
         const allowed = meta.changedFiles.filter(file => !meta.outOfScope.includes(file));
         if (allowed.length) {
           if (globs.length) {
-            git(meta.worktree, 'add', '-A', '--', ...allowed.map(file => `:(literal)${file}`));
+            gitClean(meta.worktree, 'add', '-A', '--', ...allowed.map(file => `:(literal)${file}`));
           }
-          else git(meta.worktree, 'add', '-A');
-          git(meta.worktree, ...commitArgs(result.commit_message, meta.model));
-          meta.commit = git(meta.worktree, 'rev-parse', '--short', 'HEAD');
+          else gitClean(meta.worktree, 'add', '-A');
+          gitClean(meta.worktree, ...commitArgs(result.commit_message, meta.model));
+          meta.commit = gitClean(meta.worktree, 'rev-parse', '--short', 'HEAD');
           committed = true;
         }
       } else if (status) {
@@ -555,18 +557,10 @@ export async function runTask({ cardPath, usage = null }) {
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
 }
 
-function settleTask(args) {
-  const { values: { commit }, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
-  const [id, status] = positionals;
-  if (positionals.length !== 2 || !/^[a-z0-9-]+$/i.test(id) || !['DONE', 'BLOCKED'].includes(status)) {
-    throw new Error('usage: delegate.mjs settle <id> DONE|BLOCKED [--commit <sha>]');
-  }
-  if ((status === 'DONE' || commit !== undefined) && !/^[a-f0-9]{4,64}$/i.test(commit ?? '')) {
-    throw new Error('settle requires a hexadecimal commit SHA for DONE or when --commit is supplied');
-  }
+/** Serialize meta updates for this ID with the settle lock and publish the complete metadata with one rename. */
+function updateMetaLocked(id, update) {
   const metaPath = join(runsDir(), id, 'meta.json');
   const pending = `${metaPath}.settle`;
-  // Serialize settlements for this ID and publish the complete metadata with one rename.
   let fd;
   try {
     fd = openSync(pending, 'wx');
@@ -576,6 +570,29 @@ function settleTask(args) {
   }
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    update(meta);
+    writeFileSync(fd, JSON.stringify(meta, null, 2));
+    closeSync(fd);
+    fd = undefined;
+    renameSync(pending, metaPath);
+    return meta;
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(pending, { force: true });
+    throw error;
+  }
+}
+
+function settleTask(args) {
+  const { values: { commit }, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
+  const [id, status] = positionals;
+  if (positionals.length !== 2 || !/^[a-z0-9-]+$/i.test(id) || !['DONE', 'BLOCKED'].includes(status)) {
+    throw new Error('usage: delegate.mjs settle <id> DONE|BLOCKED [--commit <sha>]');
+  }
+  if ((status === 'DONE' || commit !== undefined) && !/^[a-f0-9]{4,64}$/i.test(commit ?? '')) {
+    throw new Error('settle requires a hexadecimal commit SHA for DONE or when --commit is supplied');
+  }
+  return updateMetaLocked(id, meta => {
     if (!['reserved', 'rate_limited'].includes(meta.status) || meta.round != null) {
       throw new Error(`run ${id} must be an implementation with status reserved or rate_limited`);
     }
@@ -609,16 +626,7 @@ function settleTask(args) {
       Object.assign(meta, { executor: 'claude', reason: 'rate_limited', routedTo: fallback ?? { executor: 'claude' } });
     }
     Object.assign(meta, { status, endedAt: now() });
-    writeFileSync(fd, JSON.stringify(meta, null, 2));
-    closeSync(fd);
-    fd = undefined;
-    renameSync(pending, metaPath);
-    return meta;
-  } catch (error) {
-    if (fd !== undefined) closeSync(fd);
-    rmSync(pending, { force: true });
-    throw error;
-  }
+  });
 }
 
 export async function resumeTask({ id, messagePath, usage = null }) {
@@ -628,11 +636,14 @@ export async function resumeTask({ id, messagePath, usage = null }) {
   const card = readFileSync(join(runDir, 'card.md'), 'utf8');
   const destination = implementationRoute(original, card, usage);
   if (destination.executor === 'claude') {
-    Object.assign(meta, routingMeta(original, destination), {
-      executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
+    return updateMetaLocked(id, locked => {
+      if (!['NEEDS_CONTEXT', 'BLOCKED', 'DONE_WITH_CONCERNS', 'rate_limited'].includes(locked.status)) {
+        throw new Error(`run ${id} cannot be reserved for Claude from status ${locked.status}`);
+      }
+      Object.assign(locked, routingMeta(original, destination), {
+        executor: 'claude', status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage,
+      });
     });
-    save(runDir, meta);
-    return meta;
   }
   if (destination.executor === 'wait') return { id, status: 'waiting', role: meta.role, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   if (meta.rounds >= MAX_FIX_ROUNDS) throw new Error(`max fix rounds (${MAX_FIX_ROUNDS}) reached for ${id}: report BLOCKED`);
