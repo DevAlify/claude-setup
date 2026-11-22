@@ -118,7 +118,7 @@ test('failureKind reads the usage-limit message from turn.failed events, not onl
 });
 
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1047,7 +1047,7 @@ for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
 
 for (const requires of ['mcp', 'internet', 'navegador', 'mcp, internet, navegador']) for (const ignore of [false, true]) {
   test(`Requer ${requires} routes to Claude before applying ceilings with ignore=${ignore} without starting execution`, async () => {
-    const { card, git } = sandbox();
+    const { card } = sandbox();
     writeFileSync(card, readFileSync(card, 'utf8') + `Requer: ${requires}\n`);
     if (ignore) process.env.DELEGATE_IGNORE_RESERVE = '1';
     let meta;
@@ -1063,7 +1063,6 @@ for (const requires of ['mcp', 'internet', 'navegador', 'mcp, internet, navegado
     assert.equal(saved.executor, 'claude');
     assert.equal(saved.reason, 'requires');
     assert.ok(saved.startedAt);
-    assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
     assert.equal(existsSync(join(process.env.AGENT_RUNS_DIR, meta.id, 'events.jsonl')), false);
   });
 }
@@ -2234,4 +2233,212 @@ test('the Codex process of run and resume sees no token and no DELEGATE_ variabl
   const log = readFileSync(envLog, 'utf8');
   assert.equal(log.split('---').length - 1, 2, 'run and resume must each call Codex once');
   assert.deepEqual(log.split(String.fromCharCode(10)).filter(k => /^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/i.test(k)), []);
+});
+
+function task3Repo() {
+  const fixture = sandbox();
+  const { card, repo, git } = fixture;
+  const baseRef = 'release-fixture';
+  git('config', 'core.autocrlf', 'false');
+  git('branch', baseRef);
+  commitFile(repo, 'main-only.txt');
+  writeFileSync(card, readFileSync(card, 'utf8') + `Base: ${baseRef}\n`);
+  return { ...fixture, baseRef };
+}
+
+for (const reason of ['requires', 'ceiling']) {
+  test(`Task 3: reservation via ${reason} records Claude and creates the branch worktree at the card Base`, async () => {
+    const { card, git, baseRef } = task3Repo();
+    if (reason === 'requires') writeFileSync(card, readFileSync(card, 'utf8') + 'Requer: internet\n');
+    const result = await runTask({ cardPath: card, usage: { weekly: reason === 'ceiling' ? 70 : 0 } });
+    assert.equal(result.status, 'reserved');
+    assert.equal(result.reason, reason);
+
+    const saved = metaOf(result.id);
+    assert.equal(saved.executor, 'claude');
+    assert.equal(saved.branch, `agent/${result.id}`, 'reserved meta.json must record branch');
+    assert.equal(saved.base, baseRef, 'reserved meta.json must preserve the card Base');
+    assert.ok(typeof saved.worktree === 'string' && existsSync(saved.worktree), 'reserved worktree must exist');
+    assert.equal(worktreeGit(saved, 'branch', '--show-current'), saved.branch);
+    assert.ok(git('worktree', 'list', '--porcelain').toString().split(/\r?\n/).includes(`branch refs/heads/${saved.branch}`));
+    assert.equal(worktreeGit(saved, 'rev-parse', 'HEAD'), git('rev-parse', baseRef).toString().trim());
+  });
+}
+
+test('Task 3: Base in a Codex run is persisted in meta.json', async () => {
+  const { card, baseRef } = task3Repo();
+  const result = await runTask({ cardPath: card, usage: { weekly: 0 } });
+  assert.equal(result.status, 'DONE');
+  assert.equal(metaOf(result.id).base, baseRef, 'Codex meta.json must preserve the card Base');
+});
+
+// Seed a reservation so the settle tests exercise the CLI even before runTask creates worktrees.
+function settleFixture() {
+  const { base, repo, git, baseRef } = task3Repo();
+  const id = 'task3-settle-fixture';
+  const branch = `agent/${id}`;
+  const worktree = join(base, 'reserved-worktree');
+  git('worktree', 'add', '-b', branch, worktree, baseRef);
+  commitFile(worktree, 'claude-change.txt');
+  const runDir = join(process.env.AGENT_RUNS_DIR, id);
+  mkdirSync(runDir, { recursive: true });
+  const metaPath = join(runDir, 'meta.json');
+  writeFileSync(metaPath, JSON.stringify({
+    id, role: 'backend', status: 'reserved', executor: 'claude', repo, branch, worktree, base: baseRef,
+  }));
+  return {
+    id, metaPath, base,
+    branchCommit: gitIn(worktree, 'rev-parse', 'HEAD'),
+    outsideCommit: gitIn(repo, 'rev-parse', 'main'),
+  };
+}
+
+function settleCli(id, ...args) {
+  const result = spawnSync(process.execPath, [CLI, 'settle', id, ...args], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  return result;
+}
+
+test('Task 3: settle DONE persists the commit from the reserved branch', () => {
+  const { id, branchCommit } = settleFixture();
+  const result = settleCli(id, 'DONE', '--commit', branchCommit);
+  assert.equal(result.status, 0, result.stderr);
+  const saved = metaOf(id);
+  assert.equal(saved.status, 'DONE');
+  assert.equal(saved.commit, branchCommit);
+});
+
+function assertSettleRefused(result) {
+  assert.ok(result.status > 0, 'settle must exit with an error');
+  assert.ok(result.stderr.trim(), 'settle must report the error');
+}
+
+test('Task 3: settle refuses an off-branch commit without changing meta.json', () => {
+  const { id, metaPath, branchCommit, outsideCommit } = settleFixture();
+  const before = readFileSync(metaPath, 'utf8');
+  assertSettleRefused(settleCli(id, 'DONE', '--commit', outsideCommit));
+  assert.equal(readFileSync(metaPath, 'utf8'), before);
+  const valid = settleCli(id, 'DONE', '--commit', branchCommit);
+  assert.equal(valid.status, 0, valid.stderr);
+});
+
+test('Task 3: settle BLOCKED persists the blocked status without a commit argument', () => {
+  const { id } = settleFixture();
+  const result = settleCli(id, 'BLOCKED');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(metaOf(id).status, 'BLOCKED');
+});
+
+test('Task 3: settle refuses an id whose status is no longer reserved', () => {
+  const { id, metaPath, branchCommit } = settleFixture();
+  const valid = settleCli(id, 'DONE', '--commit', branchCommit);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(metaOf(id).status, 'DONE');
+  const before = readFileSync(metaPath, 'utf8');
+  assertSettleRefused(settleCli(id, 'DONE', '--commit', branchCommit));
+  assert.equal(readFileSync(metaPath, 'utf8'), before);
+});
+
+const malformedBases = ['--upload-pack=fixture-upload-pack', '-x', 'a..b', '/abs', 'x//y', 'x/', 'x.lock'];
+
+for (const route of ['run', 'reserved']) {
+  test(`Task 3 security: ${route} refuses malformed Base before any Git call`, async t => {
+    const { base, card, repo, git } = sandbox();
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    const cardBody = readFileSync(card, 'utf8') + (route === 'reserved' ? 'Requer: internet\n' : '');
+    const dispatch = value => {
+      writeFileSync(card, `${cardBody}Base: ${value}\n`);
+      return runTask({ cardPath: card, usage: { weekly: 0 } });
+    };
+    const refs = () => git('for-each-ref', '--format=%(refname)').toString();
+    const worktrees = () => git('worktree', 'list', '--porcelain').toString();
+    const initialRefs = refs();
+    const initialWorktrees = worktrees();
+
+    for (const value of malformedBases) {
+      await t.test(value, async subtest => {
+        // Stop unexpected Git calls at the process boundary. The option value is inert.
+        let gitCalls = 0;
+        const execFile = childProcess.execFileSync;
+        subtest.mock.method(childProcess, 'execFileSync', (file, ...args) => {
+          if (file !== 'git') return execFile(file, ...args);
+          gitCalls++;
+          throw new Error('unexpected Git invocation');
+        });
+        syncBuiltinESMExports();
+        let error;
+        try {
+          await dispatch(value);
+        } catch (caught) {
+          error = caught;
+        } finally {
+          subtest.mock.restoreAll();
+          syncBuiltinESMExports();
+        }
+
+        assert.equal(refs(), initialRefs, 'no branch or ref is created');
+        assert.equal(worktrees(), initialWorktrees, 'no worktree is created');
+        assert.equal(existsSync(join(base, '.worktrees')), false);
+        assert.equal(gitCalls, 0, 'Base must be rejected before Git runs');
+        assert.match(error?.message ?? '', /\bBase:/);
+      });
+    }
+
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('config', 'core.autocrlf', 'false');
+    commitFile(repo, 'prior-card.txt');
+    git('branch', 'agent/prior-card');
+    commitFile(repo, 'main-tip.txt');
+    for (const baseRef of ['origin/main', 'agent/prior-card']) {
+      const expected = git('rev-parse', baseRef).toString().trim();
+      const result = await dispatch(baseRef);
+      assert.equal(result.status, route === 'reserved' ? 'reserved' : 'DONE');
+      assert.equal(metaOf(result.id).base, baseRef);
+      assert.equal(worktreeGit(result, 'rev-parse', route === 'reserved' ? 'HEAD' : 'HEAD^'), expected);
+    }
+  });
+}
+
+for (const [name, revision] of [['base tip', 'HEAD'], ['ancestor of the base', 'HEAD^']]) {
+  test(`Task 3 security: settle refuses the ${name} without changing meta.json`, async t => {
+    const { base, card, repo, git } = sandbox();
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    git('config', 'core.autocrlf', 'false');
+    commitFile(repo, 'base-tip.txt');
+    const sha = git('rev-parse', revision).toString().trim();
+    writeFileSync(card, readFileSync(card, 'utf8') + 'Requer: internet\n');
+    const reservation = await runTask({ cardPath: card, usage: { weekly: 0 } });
+    assert.equal(reservation.status, 'reserved');
+    const metaPath = join(process.env.AGENT_RUNS_DIR, reservation.id, 'meta.json');
+    const before = readFileSync(metaPath, 'utf8');
+
+    assertSettleRefused(settleCli(reservation.id, 'DONE', '--commit', sha));
+    assert.equal(readFileSync(metaPath, 'utf8'), before);
+  });
+}
+
+test('Task 3 security: settle saves the full SHA of a new commit supplied in abbreviated form', t => {
+  const { id, branchCommit, base } = settleFixture();
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const result = settleCli(id, 'DONE', '--commit', branchCommit.slice(0, 12));
+  assert.equal(result.status, 0, result.stderr);
+  const saved = metaOf(id);
+  assert.equal(saved.status, 'DONE');
+  assert.match(branchCommit, /^[0-9a-f]{40}$/);
+  assert.equal(saved.commit, branchCommit);
+});
+
+test('Task 3 security: settle tells the operator which stale lock file to remove', t => {
+  const { id, metaPath, branchCommit, base } = settleFixture();
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const lockPath = `${metaPath}.settle`;
+  writeFileSync(lockPath, '');
+  const before = readFileSync(metaPath, 'utf8');
+
+  const result = settleCli(id, 'DONE', '--commit', branchCommit);
+  assertSettleRefused(result);
+  assert.equal(readFileSync(metaPath, 'utf8'), before);
+  assert.ok(existsSync(lockPath));
+  assert.ok(result.stderr.includes(lockPath), 'settle must identify the stale lock by path');
+  assert.match(result.stderr, /\b(?:remove|delete|remova|apague)\b/i);
 });

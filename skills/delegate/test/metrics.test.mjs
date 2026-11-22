@@ -120,6 +120,40 @@ test('4. tokens per delivery by provider: window metas linked to merged PRs, mis
   assert.equal(out.byProvider.claude.tokensPerDelivery, 400);
 });
 
+function task3Deliveries(metas) {
+  const { byProvider } = run([pr(241, { headRefName: 'agent/b', headRefOid: sha('b') })], { metas });
+  return {
+    misto: byProvider.misto?.deliveries ?? 0,
+    codex: byProvider.codex?.deliveries ?? 0,
+    claude: byProvider.claude?.deliveries ?? 0,
+  };
+}
+
+const claudeReservation = {
+  id: 'a', role: 'backend', branch: 'agent/a', base: 'origin/main',
+  status: 'reserved', executor: 'claude', reason: 'requires',
+};
+const codexPublisher = {
+  id: 'b', role: 'backend', branch: 'agent/b', base: 'agent/a',
+  status: 'DONE', executor: 'codex', commit: sha('b'),
+};
+
+test('Task 3: mixed PR follows Base from the merged head and counts one delivery only', () => {
+  const settled = { ...claudeReservation, status: 'DONE', commit: sha('a') };
+  assert.deepEqual(task3Deliveries([settled, codexPublisher]), { misto: 1, codex: 0, claude: 0 });
+});
+
+test('Task 3: abandoned reservation contributes no provider until settled', () => {
+  const prior = { ...codexPublisher, id: 'prior', branch: 'agent/prior', commit: sha('c') };
+  const publisher = { ...codexPublisher, base: prior.branch };
+  const unrelated = { ...claudeReservation, id: 'unrelated', branch: 'agent/unrelated', status: 'DONE', commit: sha('d') };
+  assert.deepEqual(task3Deliveries([unrelated, prior, claudeReservation, publisher]), { misto: 0, codex: 1, claude: 0 });
+
+  // Same chain, now with a completed Claude card, so ignoring all ancestors cannot pass.
+  const settled = { ...claudeReservation, status: 'DONE', commit: sha('a') };
+  assert.deepEqual(task3Deliveries([unrelated, prior, settled, publisher]), { misto: 1, codex: 0, claude: 0 });
+});
+
 test('5. fraction of verified deploys: smoke needs the merge commit SHA and a time after the merge', () => {
   const [s1, s2, s3, s4, s6, s9] = ['1', '2', '3', '4', '6', '9'].map(sha);
   const prs = [

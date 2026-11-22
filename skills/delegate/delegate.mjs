@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bridge from the Claude orchestrator to the Codex CLI. Deterministic per role:
 // the card names the role, roles.json pins model, effort, agent and skills.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync, readdirSync, statSync, mkdtempSync, createReadStream } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, rmSync, realpathSync, openSync, closeSync, readdirSync, statSync, mkdtempSync, createReadStream, renameSync } from 'node:fs';
 import { spawn, execFileSync, execSync } from 'node:child_process';
 import { join, dirname, basename, extname, resolve, matchesGlob } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -189,6 +189,12 @@ export function validateCard(card) {
   }
   const executor = cardField(card, 'Executor');
   if (executor && executor !== 'codex') throw new Error(`invalid Executor "${executor}": the only accepted value is codex`);
+  const base = cardField(card, 'Base');
+  if (base && (base.startsWith('-') || base.endsWith('.') || base === '@' || base.includes('..') ||
+    base.includes('@{') || /[\x00-\x20\x7f~^:?*\[\\]/.test(base) ||
+    base.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.lock')))) {
+    throw new Error('invalid Base: expected a Git ref name');
+  }
   return card;
 }
 
@@ -280,7 +286,7 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles:
     const at = Date.parse(meta.startedAt);
     if (!Number.isFinite(at) || at < now - 7 * 864e5 || at > now) continue;
     const executor = meta.executor ?? meta.routedTo?.executor ?? 'codex';
-    if (executor === 'claude' && meta.status === 'reserved' && ['requires', 'share', 'ceiling'].includes(meta.reason)) counts.claude++;
+    if (executor === 'claude' && ['reserved', 'DONE', 'BLOCKED'].includes(meta.status) && ['requires', 'share', 'ceiling'].includes(meta.reason)) counts.claude++;
     else if (executor === 'codex' && !['reserved', 'waiting'].includes(meta.status)) counts.codex++;
   }
   return counts;
@@ -305,7 +311,7 @@ function codexCommand(args) {
 }
 
 function baseRef(repo, base) {
-  try { git(repo, 'fetch', 'origin', base); return `origin/${base}`; } catch { return base; }
+  try { git(repo, 'fetch', '--', 'origin', base); return `origin/${base}`; } catch { return base; }
 }
 
 const fetchOriginBranch = (run, cwd, branch) =>
@@ -511,26 +517,29 @@ export async function runTask({ cardPath, usage = null }) {
   const issue = cardField(card, 'Issue').split(/\s/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
   const id = `${issue}-${original.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runsDir(), id);
-  if (destination.executor === 'claude') {
-    const meta = { id, role: original.name, level, status: 'reserved', executor: 'claude', reason: destination.reservationReason,
-      startedAt: now(), message: destination.reason, usage, ...routingMeta(original, destination) };
-    mkdirSync(runDir, { recursive: true });
-    save(runDir, meta);
-    return meta;
-  }
   if (destination.executor === 'wait') return { status: 'waiting', role: original.name, message: destination.reason, usage, resetsAt: usage?.weeklyResetsAt ?? null };
   const role = { ...original, model: destination.model, effort: destination.effort };
+  const reserved = destination.executor === 'claude';
   const repo =resolve(cardField(card, 'Repositório'));
   const worktree = join(dirname(repo), '.worktrees', `${basename(repo)}-${id}`);
   if (existsSync(worktree)) throw new Error(`worktree already exists: ${worktree}`);
-  const agentBody = role.agent ? readAgentBody(role.agent) : '';
+  const agentBody = !reserved && role.agent ? readAgentBody(role.agent) : '';
   const branch = `agent/${id}`;
-  git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, cardField(card, 'Base') || 'main'));
+  const base = cardField(card, 'Base') || 'main';
+  const startRef = baseRef(repo, base);
+  const baseSha = reserved ? git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`) : null;
+  git(repo, 'worktree', 'add', '-b', branch, '--', worktree, baseSha ?? startRef);
   mkdirSync(runDir, { recursive: true });
+  const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination),
+    executor: destination.executor, repo, worktree, branch, base, rounds: 0, startedAt: now() };
+  if (reserved) {
+    Object.assign(meta, { status: 'reserved', baseSha, reason: destination.reservationReason, message: destination.reason, usage });
+    save(runDir, meta);
+    return meta;
+  }
   const prompt = buildPrompt({ agentBody, role, card });
   writeFileSync(join(runDir, 'card.md'), card);
   writeFileSync(join(runDir, 'prompt.md'), prompt);
-  const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination), repo, worktree, branch, rounds: 0, startedAt: now() };
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
@@ -544,6 +553,72 @@ export async function runTask({ cardPath, usage = null }) {
     }
   }
   return runCodex({ args: buildExecArgs({ role, worktree, runDir }), cwd: worktree, prompt, runDir, meta });
+}
+
+function settleTask(args) {
+  const { values: { commit }, positionals } = parseArgs({ args, allowPositionals: true, options: { commit: { type: 'string' } } });
+  const [id, status] = positionals;
+  if (positionals.length !== 2 || !/^[a-z0-9-]+$/i.test(id) || !['DONE', 'BLOCKED'].includes(status)) {
+    throw new Error('usage: delegate.mjs settle <id> DONE|BLOCKED [--commit <sha>]');
+  }
+  if ((status === 'DONE' || commit !== undefined) && !/^[a-f0-9]{4,64}$/i.test(commit ?? '')) {
+    throw new Error('settle requires a hexadecimal commit SHA for DONE or when --commit is supplied');
+  }
+  const metaPath = join(runsDir(), id, 'meta.json');
+  const pending = `${metaPath}.settle`;
+  // Serialize settlements for this ID and publish the complete metadata with one rename.
+  let fd;
+  try {
+    fd = openSync(pending, 'wx');
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`settle lock already exists at ${pending}; remove it only if no settle is running`);
+  }
+  try {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    if (meta.status !== 'reserved') throw new Error(`run ${id} is not reserved`);
+    if (commit !== undefined) {
+      const ref = `refs/heads/agent/${id}`;
+      const env = cleanEnv();
+      let sha;
+      try {
+        sha = runGit(meta.repo, ['rev-parse', '--verify', '--end-of-options', `${commit.toLowerCase()}^{commit}`], env);
+        if (!sha.startsWith(commit.toLowerCase())) throw new Error('expected a commit object');
+        runGit(meta.repo, ['merge-base', '--is-ancestor', '--', sha, ref], env);
+      } catch {
+        throw new Error(`commit ${commit} is not reachable from agent/${id}`);
+      }
+      if (status === 'DONE') {
+        let baseSha = meta.baseSha;
+        if (baseSha === undefined) {
+          // Legacy reservations can recover their original base from the branch creation entry.
+          const creation = runGit(meta.repo, ['reflog', 'show', '--format=%H%x09%gs', '--end-of-options', ref], env).split('\n').at(-1);
+          baseSha = creation.match(/^([a-f0-9]+)\tbranch: Created from /)?.[1];
+        }
+        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
+          throw new Error(`settle cannot determine the original base of agent/${id}; reserve the task again`);
+        }
+        try {
+          if (sha === baseSha) throw new Error('commit is the original base');
+          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', baseSha, sha], env);
+        } catch {
+          throw new Error(`commit ${commit} must be a new descendant of the reservation base ${baseSha}`);
+        }
+        meta.baseSha = baseSha;
+      }
+      meta.commit = sha;
+    }
+    Object.assign(meta, { status, endedAt: now() });
+    writeFileSync(fd, JSON.stringify(meta, null, 2));
+    closeSync(fd);
+    fd = undefined;
+    renameSync(pending, metaPath);
+    return meta;
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(pending, { force: true });
+    throw error;
+  }
 }
 
 export async function resumeTask({ id, messagePath, usage = null }) {
@@ -713,6 +788,7 @@ export function summarize(meta, result) {
 
 const commands = {
   run: ([cardPath]) => runTask({ cardPath, usage: readUsage() }),
+  settle: async (args) => settleTask(args),
   resume: ([id, messagePath]) => resumeTask({ id, messagePath, usage: readUsage() }),
   review: async (args) => {
     const flag = name => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1] ?? ''; };
@@ -762,7 +838,7 @@ const commands = {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [name, ...rest] = process.argv.slice(2);
   if (!commands[name]) {
-    console.error('usage: delegate.mjs run <card.md> | resume <id> <message.md> | review <worktree> [base] [--level simples|media|alta | --risk alto | --plan] [--astra --ok "<reason>"] [--previous <id> | --delta <id>] [--card <card.md>]... | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | metrics [--since AAAA-MM-DD] | usage [--claude]');
+    console.error('usage: delegate.mjs run <card.md> | settle <id> DONE|BLOCKED [--commit <sha>] | resume <id> <message.md> | review <worktree> [base] [--level simples|media|alta | --risk alto | --plan] [--astra --ok "<reason>"] [--previous <id> | --delta <id>] [--card <card.md>]... | integrate <worktree> [base] [--cmd "<comando>"] | summary <id> | metrics [--since AAAA-MM-DD] | usage [--claude]');
     process.exit(2);
   }
   commands[name](rest)
