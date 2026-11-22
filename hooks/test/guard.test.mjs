@@ -230,6 +230,15 @@ test("merge policy guard: default aviso preserves approval and reports the missi
   assert.match(messages.join("\n"), /final-review|revis[aã]o final|final review/i);
 });
 
+test("V4 compatibility: guard in aviso accepts a current final-review from any reviewer", () => {
+  const result = policyMerge({
+    body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex",
+    comments: [{ body: `final-review: APPROVE example-reviewer ${SHA}`, author: "example-author" }],
+  }, { policyMode: () => "aviso" });
+  assert.notEqual(result?.decision, "deny");
+  assert.notEqual(result?.decision, "ask");
+});
+
 test("merge policy guard: valer denies native APPROVED alone", () => {
   const result = policyMerge({ level: "simples", reviewDecision: "APPROVED" }, {
     policyMode: (owner, repo) => owner.toLowerCase() === "devalify" && repo === "repo"
@@ -368,6 +377,27 @@ test("merge integration: gh requests url and reuses the owner token with six-sec
   assert.ok(calls[1].args.at(-1).split(",").includes("url"));
   assert.equal(calls[2].args.at(-1), "repos/syphraax/real-repo/git/ref/heads/main");
   assert.deepEqual(calls.slice(1).map(({ token }) => token), ["fixture-token", "fixture-token"]);
+});
+
+test("V4 integration: guard forwards flow, executor, and cards from the PR body to the evaluator", async () => {
+  const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer", v4Levels: ["media"] } } });
+  const body = "Gravidade: media\nGates: aceite\nFluxo: V4\nExecutor: misto\nCartões: card-1 codex, card-2 claude";
+  const comments = [
+    ...declaredPr().comments.slice(0, 3),
+    { body: `cross-review: APPROVE codex ${SHA}`, author: "DevAlify" },
+    { body: `final-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
+  ];
+  const check = (body) => realMerge({ map, prChanges: { body, comments, reviewDecision: "" } });
+
+  for (const invalid of [
+    body.replace("Fluxo: V4\n", ""),
+    body.replace("Executor: misto", "Executor: codex"),
+    body.replace("card-2 claude", "card-2 codex"),
+  ]) {
+    assert.equal((await check(invalid)).result?.decision, "deny", invalid);
+  }
+  const { result } = await check(body);
+  assert.equal(result, null, result?.reason);
 });
 
 test("merge integration: token lookups are cached separately by owner over the decision", async () => {

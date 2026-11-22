@@ -269,6 +269,63 @@ test('loadPolicy uses only global rules and aviso / false defaults without a loc
   assert.equal(deploy, false);
 });
 
+for (const [description, repoPolicy, expected] of [
+  ['reads the selected repository levels', { mode: 'valer', v4Levels: ['simples', 'media'] }, ['simples', 'media']],
+  ['defaults to an empty list when the repository omits the field', { mode: 'valer' }, []],
+  ['defaults to an empty list when the repository is unlisted', undefined, []],
+]) {
+  test(`V4 contract: loadPolicy ${description}`, async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const setup = policyRepo(root, 'setup', 'example-org/setup');
+    const identity = 'example-org/target';
+    const repo = policyRepo(root, 'target', identity);
+    setup.commitJson(globalMapPath, {
+      default: [],
+      repos: {
+        'example-org/other': { mode: 'valer', v4Levels: ['media'] },
+        ...(repoPolicy ? { [identity]: repoPolicy } : {}),
+      },
+    });
+    setup.git('push', 'origin', 'main');
+    repo.commitJson('fixture.json', {});
+    repo.git('push', 'origin', 'main');
+
+    const { loadPolicy } = await loadGravity();
+    assert.deepEqual(loadPolicy(repo.dir, { setupDir: setup.dir }).v4Levels, expected);
+  });
+}
+
+for (const [description, flag, expected] of [
+  ['reads requireV4 enabled for the selected repository', { requireV4: true }, true],
+  ['reads requireV4 disabled for the selected repository', { requireV4: false }, false],
+  ['defaults requireV4 to false when the selected repository omits it', {}, false],
+]) {
+  test(`V4 contract: loadPolicy ${description}`, async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const setup = policyRepo(root, 'setup', 'example-org/setup');
+    const identity = 'example-org/target';
+    const repo = policyRepo(root, 'target', identity);
+    setup.commitJson(globalMapPath, {
+      default: [],
+      repos: {
+        'example-org/other': { mode: 'valer', requireV4: !expected },
+        [identity]: { mode: 'valer', v4Levels: ['media'], ...flag },
+      },
+    });
+    setup.git('push', 'origin', 'main');
+    repo.commitJson('fixture.json', {});
+    repo.git('push', 'origin', 'main');
+
+    const { loadPolicy } = await loadGravity();
+    const { mode, v4Levels, requireV4 } = loadPolicy(repo.dir, { setupDir: setup.dir });
+    assert.deepEqual({ mode, v4Levels, requireV4 }, {
+      mode: 'valer', v4Levels: ['media'], requireV4: expected,
+    });
+  });
+}
+
 test('loadPolicy matches repo identity regardless of case', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -285,9 +342,8 @@ test('loadPolicy matches repo identity regardless of case', async (t) => {
   repo.git('push', 'origin', 'main');
 
   const { loadPolicy } = await loadGravity();
-  assert.deepEqual(loadPolicy(repo.dir, { setupDir: setup.dir }), {
-    rules: [rule], mode: 'valer', deploy: true,
-  });
+  const { rules, mode, deploy } = loadPolicy(repo.dir, { setupDir: setup.dir });
+  assert.deepEqual({ rules, mode, deploy }, { rules: [rule], mode: 'valer', deploy: true });
 });
 
 test('loadPolicy rejects an origin URL without an owner', async (t) => {
