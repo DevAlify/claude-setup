@@ -2100,7 +2100,8 @@ test('UMB-241 bridge commit without tokens: pre-commit cannot see restricted env
   assert.equal(result.status, 'DONE', result.commitError);
   assert.equal(worktreeGit(result, 'log', '-1', '--format=%s'), 'chore: fake change');
   // The control run proved an enabled hook writes the dump without relying on inherited variables.
-  if (existsSync(dump)) assert.deepEqual(leaked(dump), [], 'pre-commit received restricted environment variables');
+  assert.ok(existsSync(dump));
+  assert.deepEqual(leaked(dump), [], 'pre-commit received restricted environment variables');
 });
 
 test('run verification command does not see GH_TOKEN, GITHUB_TOKEN or DELEGATE_IGNORE_RESERVE in its env', async () => {
@@ -2386,7 +2387,7 @@ async function resumeReservationFixture(t, reason, status) {
 
 for (const reason of ['requires', 'ceiling']) {
   test(`UMB-241 resume checks Requer and the weekly ceiling: ${reason} persists a settleable reservation`, async t => {
-    for (const status of ['NEEDS_CONTEXT', 'BLOCKED', 'DONE_WITH_CONCERNS', 'rate_limited']) {
+    for (const status of ['DONE', 'failed', 'NEEDS_CONTEXT', 'BLOCKED', 'DONE_WITH_CONCERNS', 'rate_limited']) {
       const { id, resume } = await resumeReservationFixture(t, reason, status);
       const result = await resume();
       assert.deepEqual([result.status, result.reason], ['reserved', reason], `resume must accept ${status}`);
@@ -2399,7 +2400,7 @@ for (const reason of ['requires', 'ceiling']) {
     }
   });
 
-  for (const status of ['running', 'DONE', 'reserved']) {
+  for (const status of ['running', 'waiting', 'reserved']) {
     test(`UMB-241 resume validates reservation state: ${reason} rejects ${status}`, async t => {
       const { metaPath, before, resume } = await resumeReservationFixture(t, reason, status);
       const message = await resume().then(() => '', error => error.message);
@@ -2409,6 +2410,27 @@ for (const reason of ['requires', 'ceiling']) {
       }, { reportsStatus: true, preservesMeta: true });
     });
   }
+
+  test(`UMB-241 resume records reservedAt and settle needs a newer commit: ${reason}`, async t => {
+    const { id, metaPath, resume } = await resumeReservationFixture(t, reason, 'DONE');
+    const { repo, worktree, commit: codexCommit } = metaOf(id);
+    assert.ok(codexCommit, 'the Codex run must have committed');
+    assert.equal((await resume()).status, 'reserved');
+    const reservedAt = gitIn(repo, 'rev-parse', `agent/${id}`);
+    assert.equal(metaOf(id).reservedAt, reservedAt, 'reservedAt must be the full branch tip');
+
+    const before = readFileSync(metaPath, 'utf8');
+    const refused = settleCli(id, 'DONE', '--commit', codexCommit);
+    assertSettleRefused(refused);
+    assert.match(refused.stderr, /reservedAt/);
+    assert.equal(readFileSync(metaPath, 'utf8'), before);
+
+    commitFile(worktree, 'claude-change.txt');
+    const claudeCommit = gitIn(worktree, 'rev-parse', 'HEAD');
+    const accepted = settleCli(id, 'DONE', '--commit', claudeCommit);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.deepEqual([metaOf(id).status, metaOf(id).commit], ['DONE', claudeCommit]);
+  });
 
   test(`UMB-241 resume honors the settle lock: ${reason} rejects a locked reservation`, async t => {
     const { id, metaPath, before, resume } = await resumeReservationFixture(t, reason, 'rate_limited');
