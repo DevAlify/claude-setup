@@ -70,3 +70,6 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 
 @~/.claude/memory/MEMORY.md
 @~/.claude/context/CONTEXT.md
+
+## graphify (hook)
+O hook `--strict` é instalado por `graphify claude install --strict` e só vale com os hooks `PreToolUse` e `SessionStart` no `settings.json`; até lá, não está ativo. A regra continua a da seção `# graphify` no topo: o diff inteiro, com o grafo orientando a leitura complementar.
