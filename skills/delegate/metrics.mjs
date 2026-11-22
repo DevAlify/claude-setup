@@ -114,14 +114,15 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
   const merged = all.filter((d) => d.pr.mergedAt);
   const acc = {};
   const shadowReviews = {};
+  const incompleteRepos = new Set(truncatedRepos);
   const mergedHeads = new Map();
   const keep = (list, v) => v !== undefined && list.push(v);
   for (const d of merged) {
     const { pr } = d;
     const cell = ((acc[pr.repo] ??= {})[d.level] ??= { n: 0, records: 0, lead: [], commit: [], review: [], merge: [], soFinal: 0, calls: { codex: 0, claude: 0 }, escapes: 0, simplesCandidates: 0, simplesPromoted: 0 });
-    const sample = ((shadowReviews[pr.repo] ??= {})[d.shadowLevel] ??= { reviews: [], truncated: false });
-    if (d.shadowReview) sample.reviews.push(d.shadowReview);
-    if (pr.truncated) sample.truncated = true;
+    const reviews = ((shadowReviews[pr.repo] ??= {})[d.shadowLevel] ??= []);
+    if (d.shadowReview) reviews.push(d.shadowReview);
+    if (pr.truncated) incompleteRepos.add(pr.repo);
     if (!mergedHeads.has(pr.repo)) mergedHeads.set(pr.repo, new Set());
     mergedHeads.get(pr.repo).add(pr.headRefName);
     cell.n++;
@@ -161,8 +162,8 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
     }
   }
   const shadow = Object.fromEntries(Object.entries(shadowReviews).map(([repo, levels]) =>
-    [repo, Object.fromEntries(Object.entries(levels).map(([level, { reviews, truncated }]) =>
-      [level, summarizeShadow(reviews, truncated || truncatedRepos.has(repo))]))]));
+    [repo, Object.fromEntries(Object.entries(levels).map(([level, reviews]) =>
+      [level, summarizeShadow(reviews, incompleteRepos.has(repo))]))]));
   const byBranch = new Map();
   for (const meta of metas) {
     if (meta.branch && meta.role !== 'review' && meta.role !== 'plan-review') byBranch.set(meta.branch, meta);
