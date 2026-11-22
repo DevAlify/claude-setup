@@ -202,7 +202,7 @@
   - `.graphifyrc` na raiz do `claude-setup`
 - **Verificação:**
   - `graphify --version` mostra 0.9.113;
-  - `graphify query "onde a fila decide o merge" --graph ~/.claude/graphify-out/graph.json` cita `queue.mjs`;
+  - `graphify query "queue merge decision" --graph ~/.claude/graphify-out/graph.json` cita `queue.mjs` (em inglês, porque o grafo casa com os nomes do código);
   - `git -C ~/.claude status --porcelain` não lista nada de `graphify-out/`;
   - `graphify benchmark` registrado antes e depois.
 - **Critérios de aceite:**
