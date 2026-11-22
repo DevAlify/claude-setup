@@ -189,6 +189,12 @@ export function validateCard(card) {
   }
   const executor = cardField(card, 'Executor');
   if (executor && executor !== 'codex') throw new Error(`invalid Executor "${executor}": the only accepted value is codex`);
+  const base = cardField(card, 'Base');
+  if (base && (base.startsWith('-') || base.endsWith('.') || base === '@' || base.includes('..') ||
+    base.includes('@{') || /[\x00-\x20\x7f~^:?*\[\\]/.test(base) ||
+    base.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.lock')))) {
+    throw new Error('invalid Base: expected a Git ref name');
+  }
   return card;
 }
 
@@ -305,7 +311,7 @@ function codexCommand(args) {
 }
 
 function baseRef(repo, base) {
-  try { git(repo, 'fetch', 'origin', base); return `origin/${base}`; } catch { return base; }
+  try { git(repo, 'fetch', '--', 'origin', base); return `origin/${base}`; } catch { return base; }
 }
 
 const fetchOriginBranch = (run, cwd, branch) =>
@@ -520,12 +526,14 @@ export async function runTask({ cardPath, usage = null }) {
   const agentBody = !reserved && role.agent ? readAgentBody(role.agent) : '';
   const branch = `agent/${id}`;
   const base = cardField(card, 'Base') || 'main';
-  git(repo, 'worktree', 'add', '-b', branch, worktree, baseRef(repo, base));
+  const startRef = baseRef(repo, base);
+  const baseSha = reserved ? git(repo, 'rev-parse', '--verify', '--end-of-options', `${startRef}^{commit}`) : null;
+  git(repo, 'worktree', 'add', '-b', branch, '--', worktree, baseSha ?? startRef);
   mkdirSync(runDir, { recursive: true });
   const meta = { id, role: role.name, level, ...(original.forced ? { forced: true } : {}), ...routingMeta(original, destination),
     executor: destination.executor, repo, worktree, branch, base, rounds: 0, startedAt: now() };
   if (reserved) {
-    Object.assign(meta, { status: 'reserved', reason: destination.reservationReason, message: destination.reason, usage });
+    Object.assign(meta, { status: 'reserved', baseSha, reason: destination.reservationReason, message: destination.reason, usage });
     save(runDir, meta);
     return meta;
   }
@@ -559,21 +567,46 @@ function settleTask(args) {
   const metaPath = join(runsDir(), id, 'meta.json');
   const pending = `${metaPath}.settle`;
   // Serialize settlements for this ID and publish the complete metadata with one rename.
-  let fd = openSync(pending, 'wx');
+  let fd;
+  try {
+    fd = openSync(pending, 'wx');
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`settle lock already exists at ${pending}; remove it only if no settle is running`);
+  }
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
     if (meta.status !== 'reserved') throw new Error(`run ${id} is not reserved`);
     if (commit !== undefined) {
       const ref = `refs/heads/agent/${id}`;
       const env = cleanEnv();
+      let sha;
       try {
-        const sha = runGit(meta.repo, ['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`], env);
+        sha = runGit(meta.repo, ['rev-parse', '--verify', '--end-of-options', `${commit.toLowerCase()}^{commit}`], env);
         if (!sha.startsWith(commit.toLowerCase())) throw new Error('expected a commit object');
-        runGit(meta.repo, ['merge-base', '--is-ancestor', sha, ref], env);
+        runGit(meta.repo, ['merge-base', '--is-ancestor', '--', sha, ref], env);
       } catch {
         throw new Error(`commit ${commit} is not reachable from agent/${id}`);
       }
-      meta.commit = commit;
+      if (status === 'DONE') {
+        let baseSha = meta.baseSha;
+        if (baseSha === undefined) {
+          // Legacy reservations can recover their original base from the branch creation entry.
+          const creation = runGit(meta.repo, ['reflog', 'show', '--format=%H%x09%gs', '--end-of-options', ref], env).split('\n').at(-1);
+          baseSha = creation.match(/^([a-f0-9]+)\tbranch: Created from /)?.[1];
+        }
+        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(baseSha ?? '')) {
+          throw new Error(`settle cannot determine the original base of agent/${id}; reserve the task again`);
+        }
+        try {
+          if (sha === baseSha) throw new Error('commit is the original base');
+          runGit(meta.repo, ['merge-base', '--is-ancestor', '--', baseSha, sha], env);
+        } catch {
+          throw new Error(`commit ${commit} must be a new descendant of the reservation base ${baseSha}`);
+        }
+        meta.baseSha = baseSha;
+      }
+      meta.commit = sha;
     }
     Object.assign(meta, { status, endedAt: now() });
     writeFileSync(fd, JSON.stringify(meta, null, 2));
