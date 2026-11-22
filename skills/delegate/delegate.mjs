@@ -261,7 +261,7 @@ const runGit = (cwd, args, env) => execFileSync('git', ['-C', cwd, ...args], {
 }).trimEnd();
 const git = (cwd, ...args) => runGit(cwd, args);
 /** Environment for PR code (verification, --cmd): no GitHub token and no DELEGATE_* variables. */
-const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|DELEGATE_)/i.test(k)));
+const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([k]) => !/^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_|GIT_CONFIG_VALUE_|GIT_CONFIG_GLOBAL|DELEGATE_)/i.test(k)));
 const save = (runDir, meta) => writeFileSync(join(runDir, 'meta.json'), JSON.stringify(meta, null, 2));
 const now = () => new Date().toISOString();
 
@@ -544,7 +544,7 @@ export async function runTask({ cardPath, usage = null, routing = roles()._routi
   if (process.env.DELEGATE_SKIP_INSTALL !== '1' && existsSync(join(worktree, 'package-lock.json')) && !existsSync(join(worktree, 'node_modules'))) {
     const log = openSync(join(runDir, 'install.txt'), 'w');
     try {
-      execSync('npm ci', { cwd: worktree, stdio: ['ignore', log, log] });
+      execSync('npm ci', { cwd: worktree, env: cleanEnv(), stdio: ['ignore', log, log] });
     } catch (error) {
       Object.assign(meta, { status: 'failed', installError: `npm ci failed: ${error.message}`, endedAt: now() });
       save(runDir, meta);
