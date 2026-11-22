@@ -16,7 +16,7 @@
    - A 3b é a primeira tarefa de código e fecha o token no ambiente da suíte.
 2. **Task 4 (graphify inteiro).** Barateia toda revisão seguinte e corre em paralelo com o resto, mas o `integrate` e o merge dela esperam o merge da 3b.
 3. **Tasks 2 e 3, em série depois da 3b**, porque mexem no mesmo `delegate.mjs`.
-4. **Tasks 6 e 7:** precisam estar prontas antes da Onda 3 e bloqueiam o `valer`.
+4. **Tasks 6 e 7:** feitas (PRs #92 e #93); eram pré-requisito da Onda 3 e do `valer`.
 5. **Task 5:** o relatório já entrou neste PR. Os testes das duas candidatas vêm depois da Task 4, para medir contra o graphify atualizado.
 
 ### Task 1: o texto da V4 (cartões 1a e 1b, encadeados)
