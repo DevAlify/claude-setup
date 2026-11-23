@@ -421,7 +421,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (target && reasons.length) return rule("deny", reasons.join(" "));
     }
     const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
-    const files = Array.isArray(pr.files) && (pr.changedFiles === undefined || pr.changedFiles === pr.files.length)
+    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
       ? pr.files
       : null;
     let level = legacy ? declaredLevel : "alta";
@@ -429,7 +429,9 @@ function mergeRule(tokens, ctx, cwd, warn) {
       const declared = String(declaredLevel ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart()
         .replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0].replace(/\p{P}+$/u, "");
       const paths = files.map((file) => typeof file?.path === "string" ? file.path : null);
-      level = effectiveLevel(declared, floorLevel(paths, { rules }));
+      // gh reports only the destination path for a rename.
+      const floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
+      level = effectiveLevel(declared, floor);
     }
     const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
     const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];

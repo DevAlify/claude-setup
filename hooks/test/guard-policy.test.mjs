@@ -71,7 +71,8 @@ const simpleSignals = [
 ];
 const argosPr = (author) => ({
   body: "Gravidade: media\nGates: aceite",
-  files: [{ path: "docs/x.md" }],
+  files: [{ path: "docs/x.md", changeType: "MODIFIED" }],
+  changedFiles: 1,
   comments: [
     sign(simpleSignals[0].body, author),
     sign(simpleSignals[1].body, author),
@@ -107,8 +108,8 @@ const simplePr = {
   body: "Gravidade: simples",
   comments: simpleSignals,
 };
-const sensitivePr = { ...simplePr, files: [{ path: "hooks/guard.mjs" }] };
-const docsPr = { ...simplePr, files: [{ path: "docs/x.md" }] };
+const sensitivePr = { ...simplePr, changedFiles: 1, files: [{ path: "hooks/guard.mjs", changeType: "MODIFIED" }] };
+const docsPr = { ...simplePr, changedFiles: 1, files: [{ path: "docs/x.md", changeType: "MODIFIED" }] };
 
 function assertHighRequirements(message) {
   assert.match(message, /final-review APPROVE de tech-lead ou Argos/i);
@@ -138,3 +139,30 @@ test("valer-gaps: B. guard in aviso allows the merge but warns using the high pa
   assert.equal(typeof result?.warning, "string", "Expected a high-level merge policy warning");
   assertHighRequirements(result.warning);
 });
+
+const renamedPr = { ...docsPr, files: [{ path: "docs/guard-old.mjs", changeType: "RENAMED" }] };
+
+test("valer-gaps: F. guard in valer requires high-level evidence for a renamed file", () => {
+  const result = realMerge({ prChanges: renamedPr });
+  assert.equal(result?.decision, "deny");
+  assertHighRequirements(result.reason);
+  const ordinaryPr = { ...renamedPr, files: [{ ...renamedPr.files[0], changeType: "MODIFIED" }] };
+  assert.equal(realMerge({ prChanges: ordinaryPr }), null);
+});
+
+test("valer-gaps: F. guard in aviso keeps allowing a renamed file", () => {
+  const result = realMerge({ mode: "aviso", prChanges: renamedPr });
+  assert.equal(result?.decision, undefined, result?.reason);
+});
+
+for (const [scenario, changedFiles] of [
+  ["a truncated list", 2],
+  ["a missing count", undefined],
+  ["a nonnumeric count", "1"],
+]) {
+  test(`valer-gaps: F. guard in valer requires high-level evidence for ${scenario}`, () => {
+    const result = realMerge({ prChanges: { ...docsPr, changedFiles } });
+    assert.equal(result?.decision, "deny");
+    assertHighRequirements(result.reason);
+  });
+}

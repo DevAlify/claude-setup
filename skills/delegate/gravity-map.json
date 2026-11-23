@@ -19,6 +19,7 @@
       "requireV4": false,
       "deploy": false,
       "rules": [
+        { "pattern": ".gitignore", "level": "alta" },
         { "pattern": "hooks/**", "level": "alta" },
         { "pattern": "skills/delegate/**", "level": "alta" },
         { "pattern": "settings.json", "level": "alta" },
@@ -33,7 +34,10 @@
       "mode": "aviso",
       "v4Levels": [],
       "requireV4": false,
-      "deploy": false
+      "deploy": false,
+      "rules": [
+        { "pattern": "config.json", "level": "alta" }
+      ]
     }
   }
 }
