@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 const metricsUrl = new URL('../metrics.mjs', import.meta.url);
-const { aggregate, collect, render } = await import(metricsUrl.href).catch((error) => {
+const { aggregate, collect, main, render } = await import(metricsUrl.href).catch((error) => {
   if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url === metricsUrl.href) return {};
   throw error;
 });
@@ -13,14 +18,15 @@ const T0 = Date.parse('2026-02-01T00:00:00Z');
 const at = (hours) => new Date(T0 + hours * 3600e3).toISOString();
 const sha = (c) => c.repeat(40);
 
-const cross = (h) => ({ body: 'cross-review: APPROVE codex ' + sha('a'), createdAt: at(h) });
-const finalReview = (h, oid = sha('c')) => ({ body: 'final-review: APPROVE tech-lead ' + oid, createdAt: at(h) });
-const finalChanges = (h) => ({ body: 'final-review: CHANGES_REQUIRED tech-lead ' + sha('c'), createdAt: at(h) });
 const OWNER = 'example-owner';
+const OWNER_AUTHOR = { login: OWNER };
+const cross = (h) => ({ body: 'cross-review: APPROVE codex ' + sha('a'), createdAt: at(h), author: OWNER_AUTHOR });
+const finalReview = (h, oid = sha('c')) => ({ body: 'final-review: APPROVE tech-lead ' + oid, createdAt: at(h), author: OWNER_AUTHOR });
+const finalChanges = (h) => ({ body: 'final-review: CHANGES_REQUIRED tech-lead ' + sha('c'), createdAt: at(h), author: OWNER_AUTHOR });
 const smoke = (result, oid, h, extra = {}) => ({ body: 'smoke: ' + result + ' ' + oid, createdAt: at(h), author: { login: OWNER }, lastEditedAt: null, ...extra });
 const record = (initial, level, { so = 0, codex = 0, claude = 0 } = {}) => ({
   body: `review-record: nivel-inicial=${initial} nivel=${level} cruzada=APPROVE rodadas=1 final=APPROVE so-final=${so} chamadas=codex:${codex},claude:${claude}`,
-  createdAt: at(0),
+  createdAt: at(0), author: OWNER_AUTHOR,
 });
 
 // Default PR: media (via Gravidade), opened at 0h, merged at 10h, no comments.
@@ -335,17 +341,22 @@ test('17. verified smoke needs an allowed author and an unedited comment', () =>
   assert.equal(out.deploys.verified, 1);
 });
 
-test('18. render shows calls per delivery per cell and unlinked escapes per repository', () => {
+test('metrics-precision: F. render shows calls per delivery to one decimal place', () => {
   assert.equal(typeof render, 'function', 'metrics.mjs: falta render');
   const out = run([
     pr(170, { comments: [record('alta', 'alta', { codex: 1, claude: 0 })] }),
-    pr(171, { comments: [record('alta', 'alta', { codex: 3, claude: 2 })] }),
-    pr(172, { labels: ['escape'] }),
+    pr(171, { comments: [record('alta', 'alta', { codex: 2, claude: 2 })] }),
+    pr(173, { comments: [record('alta', 'alta', { codex: 1, claude: 0 })] }),
+    pr(172, { labels: ['escape'], comments: [record('media', 'media', { codex: 2 })] }),
   ]);
   const rows = render(out);
-  // alta: codex (1+3)/2 = 2, claude (0+2)/2 = 1, n = 2 PRs with a record
-  assert.ok(rows.some((r) => r.includes(R1) && / alta /.test(r) && r.includes('chamadas/entrega=codex:2,claude:1 (n=2)')), rows.join('\n'));
   assert.ok(rows.some((r) => r.includes(R1) && r.includes('escapes-sem-vinculo=1')), rows.join('\n'));
+  const callsPerDelivery = (level) => rows.find((r) => r.startsWith(`metrics: ${R1} ${level} `))
+    ?.match(/chamadas\/entrega=(\S+) \(n=(\d+)\)/)?.slice(1);
+  assert.deepEqual([callsPerDelivery('alta'), callsPerDelivery('media')], [
+    ['codex:1.3,claude:0.7', '3'],
+    ['codex:2.0,claude:0.0', '1'],
+  ]);
 });
 
 test('19. the ready-for-review message declares both cases that fall back to the PR opening', () => {
@@ -365,22 +376,250 @@ test('20. an open-PR query failure keeps the merged PRs and warns about the open
   assert.ok(warnings.some((w) => w.includes(R1) && /abertos/i.test(w)), warnings.join('\n'));
 });
 
-test('21. collection warns with repository and PR when comments hit the page limit', async () => {
-  assert.equal(typeof collect, 'function', 'metrics.mjs: falta collect');
+test('metrics-precision: A1. collection follows comment cursors to the end and counts second-page signals', async () => {
+  const calls = [];
   const gh = {
-    mergedPrs: async ({ page }) => (page === 1 ? [rawPr(7, { commentsPageInfo: { hasNextPage: true } }), rawPr(8)] : []),
+    mergedPrs: async ({ page }) => page === 1 ? [rawPr(1, {
+      body: 'Gravidade: media',
+      comments: Array.from({ length: 100 }, () => ({ body: 'Fixture comment', createdAt: at(0) })),
+      commentsPageInfo: { hasNextPage: true, endCursor: 'after-first' },
+    })] : [],
     openPrs: async () => [],
+    // Continuation mirrors the initial PR comment connection, addressed by its GraphQL cursor.
+    commentsPage: async ({ repo, number, after }) => {
+      calls.push({ repo, number, after });
+      if (after === 'after-first') {
+        return {
+          comments: [record('media', 'alta', { codex: 2 }), smoke('PASS', sha('d'), 3)],
+          commentsPageInfo: { hasNextPage: true, endCursor: 'after-second' },
+        };
+      }
+      return { comments: [{ body: 'Final fixture comment', createdAt: at(4) }], commentsPageInfo: { hasNextPage: false } };
+    },
   };
-  const { warnings } = await collect({ gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: [R1] });
-  assert.ok(warnings.some((w) => w.includes(R1) && w.includes('#7') && !w.includes('#8')), warnings.join('\n'));
+  const { prs, warnings } = await collect({ gh, since: '2026-02-01', repos: [R1] });
+  const out = run(prs);
+  assert.deepEqual({
+    calls, truncated: prs[0]?.truncated, warnings,
+    recordedCalls: out.byRepoLevel[R1]?.alta?.calls.codex, verified: out.deploys.verified,
+  }, {
+    calls: [
+      { repo: R1, number: 1, after: 'after-first' },
+      { repo: R1, number: 1, after: 'after-second' },
+    ],
+    truncated: false, warnings: [], recordedCalls: 2, verified: 1,
+  });
 });
 
-test('22. collection warns with the repository when the search reaches 1000 results', async () => {
-  assert.equal(typeof collect, 'function', 'metrics.mjs: falta collect');
-  const many = Array.from({ length: 1000 }, (_, i) => rawPr(i + 1));
-  const gh = { mergedPrs: async ({ page }) => many.slice((page - 1) * 30, page * 30), openPrs: async () => [] };
-  const { warnings } = await collect({ gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: [R1] });
-  assert.ok(warnings.some((w) => w.includes(R1) && /1\.?000/.test(w)), warnings.join('\n'));
+test('metrics-precision: A2. failed comment continuation leaves the PR truncated and warns', async () => {
+  const calls = [];
+  const gh = {
+    mergedPrs: async ({ page }) => (page === 1 ? [
+      rawPr(7, { commentsPageInfo: { hasNextPage: true, endCursor: 'after-first' } }), rawPr(8),
+    ] : []),
+    openPrs: async () => [],
+    commentsPage: async ({ repo, number, after }) => {
+      calls.push({ repo, number, after });
+      throw new Error('Fixture comment request failed');
+    },
+  };
+  const { prs, warnings } = await collect({ gh, linear: { issueCreatedAt: async () => at(0) }, since: '2026-02-01', repos: [R1] });
+  assert.deepEqual(prs.map(({ number, truncated }) => [number, truncated]), [[7, true], [8, false]]);
+  assert.ok(warnings.some((w) => w.includes(`${R1}#7 `) && w.includes('100')), warnings.join('\n'));
+  assert.deepEqual(calls, [{ repo: R1, number: 7, after: 'after-first' }]);
+});
+
+test('metrics-precision: A3. collection subdivides capped search windows and returns every PR once', async () => {
+  const many = Array.from({ length: 1002 }, (_, i) => rawPr(i + 1, {
+    body: '', mergedAt: at((i % 20 + 1) * 24 + 12),
+  }));
+  const ranges = [];
+  const gh = {
+    // The optional upper date bound complements the existing lower bound.
+    mergedPrs: async ({ since, until, page }) => {
+      if (page === 1) ranges.push({ since, until });
+      return many.filter(({ mergedAt }) => {
+        const day = mergedAt.slice(0, 10);
+        return day >= since && (!until || day <= until);
+      }).slice(0, 1000).slice((page - 1) * 30, page * 30);
+    },
+    openPrs: async () => [],
+  };
+  const { prs, truncatedRepos } = await collect({ gh, since: '2026-02-01', repos: [R1] });
+  assert.deepEqual({ count: prs.length, unique: new Set(prs.map(({ number }) => number)).size, truncated: truncatedRepos.has(R1) },
+    { count: 1002, unique: 1002, truncated: false });
+  assert.deepEqual(prs.map(({ number }) => number).sort((a, b) => a - b), many.map(({ number }) => number));
+  assert.ok(ranges.length > 1, 'the capped window must be subdivided');
+});
+
+test('metrics-precision: B. completed Codex runs on the same branch contribute 450 tokens to one delivery', () => {
+  const { byProvider } = run([pr(400, { headRefName: codexPublisher.branch })], {
+    metas: [
+      { ...codexPublisher, id: 'test-run', role: 'test', usage: { input_tokens: 100, output_tokens: 50 } },
+      { ...codexPublisher, usage: { input_tokens: 200, output_tokens: 100 } },
+    ],
+  });
+  assert.deepEqual(byProvider.codex, { deliveries: 1, tokensPerDelivery: 450 });
+});
+
+const OTHER_REPO = 'other-owner/app';
+const OTHER_ACCOUNT = 'other-account';
+const REPO_ACCOUNT = 'repo-account';
+const ARGOS = 'fixture-argos';
+const from = (comment, login) => ({ ...comment, author: { login } });
+const metricPr = (number, comments) => rawPr(number, {
+  body: 'Gravidade: media', createdAt: at(0), mergedAt: at(10),
+  commits: [{ committedDate: at(0) }], headRefOid: sha('c'), comments,
+});
+
+// Exercise the CLI's public main entry point with both subprocesses and local config isolated.
+async function runMetricsCli(t, prsByRepo, { argosAuthor = ARGOS } = {}) {
+  const owners = ['example-owner', 'other-owner'];
+  const accounts = { 'example-owner': REPO_ACCOUNT, 'other-owner': OTHER_ACCOUNT };
+  const config = { owners, accounts, ...(argosAuthor === null ? {} : { argosAuthor }) };
+  const configPath = join(homedir(), '.claude', 'context', 'config.json');
+  const readFileSync = fs.readFileSync;
+  const queries = [];
+  t.mock.method(fs, 'readFileSync', (path, ...args) =>
+    path === configPath ? JSON.stringify(config) : readFileSync(path, ...args));
+  t.mock.method(childProcess, 'execFileSync', (bin, args) => {
+    assert.equal(bin, 'gh', 'the fixture has no external subprocesses');
+    if (args[0] === 'auth' && args[1] === 'token') return 'fixture-token';
+    if (args[0] === 'repo' && args[1] === 'list') {
+      return JSON.stringify(Object.keys(prsByRepo).filter((repo) => repo.startsWith(`${args[2]}/`))
+        .map((nameWithOwner) => ({ nameWithOwner })));
+    }
+    assert.deepEqual(args.slice(0, 2), ['api', 'graphql']);
+    const query = args.find((arg) => arg.startsWith('query='))?.slice(6);
+    const search = args.find((arg) => arg.startsWith('q='))?.slice(2);
+    const repo = /(?:^|\s)repo:(\S+)/.exec(search)?.[1];
+    assert.ok(Object.hasOwn(prsByRepo, repo), 'expected a fixture repository');
+    queries.push({ repo, query, search });
+    const nodes = search.includes('is:merged') && !args.some((arg) => arg.startsWith('after='))
+      ? prsByRepo[repo].map((p) => ({
+        ...p, labels: { nodes: p.labels },
+        first: { nodes: [{ commit: p.commits[0] }] },
+        last: { nodes: [{ commit: p.commits.at(-1) }] },
+        comments: { nodes: p.comments, pageInfo: { hasNextPage: false } },
+      })) : [];
+    return JSON.stringify({ data: { search: { nodes, pageInfo: { hasNextPage: false } } } });
+  });
+  syncBuiltinESMExports();
+  try {
+    const { lines } = await main(['--since', '2026-02-01'], {
+      runsDir: () => join(import.meta.filename, 'missing-runs'),
+    });
+    return { lines, queries };
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+}
+
+test('metrics-precision: C1. the merged PR GraphQL query requests includesCreatedEdit on comments', async (t) => {
+  const { queries } = await runMetricsCli(t, { [R1]: [metricPr(401, [])] });
+  const { query } = queries.find(({ search }) => search.includes('is:merged')) ?? {};
+  assert.match(query ?? '', /comments\s*\([^)]*\)\s*\{[\s\S]*?\bnodes\s*\{(?:[^{}]|\{[^{}]*\})*\bincludesCreatedEdit\b/);
+});
+
+test('metrics-precision: C2. a creation-time edit flag disqualifies smoke even when the edit timestamp matches', async (t) => {
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [
+      metricPr(402, [from(smoke('PASS', sha('d'), 11, { lastEditedAt: at(11), includesCreatedEdit: true }), REPO_ACCOUNT)]),
+      metricPr(403, [from(smoke('PASS', sha('d'), 11, { includesCreatedEdit: false }), REPO_ACCOUNT)]),
+    ],
+  });
+  assert.match(lines.find((line) => line.startsWith('metrics: deploys ')) ?? '', /\bverificados=1\b/);
+});
+
+test('metrics-precision: C3. smoke counts only the repository account and Argos', async (t) => {
+  const signal = (login) => from(smoke('PASS', sha('d'), 11), login);
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [metricPr(404, [signal(REPO_ACCOUNT)]), metricPr(405, [signal(OTHER_ACCOUNT)]), metricPr(406, [signal(ARGOS)])],
+    [OTHER_REPO]: [metricPr(407, [signal(OTHER_ACCOUNT)]), metricPr(408, [signal(REPO_ACCOUNT)])],
+  });
+  assert.match(lines.find((line) => line.startsWith('metrics: deploys ')) ?? '', /\bverificados=3\b/);
+});
+
+test('metrics-precision: D. untrusted review-records do not affect level, calls, or so-final', async (t) => {
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [
+      metricPr(409, [
+        from(record('simples', 'media', { so: 1, codex: 1 }), REPO_ACCOUNT),
+        from({ ...record('media', 'alta', { so: 8, codex: 9, claude: 9 }), createdAt: at(1) }, OTHER_ACCOUNT),
+      ]),
+      metricPr(410, [from(record('simples', 'media', { so: 2, codex: 3, claude: 2 }), ARGOS)]),
+    ],
+  });
+  const rows = lines.filter((line) => line.startsWith(`metrics: ${R1} `));
+  assert.equal(rows.length, 1, rows.join('\n'));
+  assert.match(rows[0], / media n=2\b.*so-final=3 chamadas\/entrega=codex:2(?:\.0)?,claude:1(?:\.0)? \(n=2\)/);
+});
+
+test('metrics-precision: D. untrusted cross-review cannot start the review wait', async (t) => {
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [
+      metricPr(411, [from(cross(1), OTHER_ACCOUNT), from(cross(4), REPO_ACCOUNT)]),
+      metricPr(412, [from(cross(1), OTHER_ACCOUNT), from(cross(6), ARGOS)]),
+    ],
+  });
+  assert.match(lines.find((line) => line.startsWith(`metrics: ${R1} media `)) ?? '', / revisao=4\.0\/6\.0 /);
+});
+
+test('metrics-precision: D. untrusted final-review cannot shorten the merge wait', async (t) => {
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [
+      metricPr(413, [from(finalReview(4), REPO_ACCOUNT), from(finalReview(9), OTHER_ACCOUNT)]),
+      metricPr(414, [from(finalReview(6), ARGOS), from(finalReview(9), OTHER_ACCOUNT)]),
+    ],
+  });
+  assert.match(lines.find((line) => line.startsWith(`metrics: ${R1} media `)) ?? '', / merge=4\.0\/6\.0 /);
+});
+
+test('metrics-precision: E. missing argosAuthor warns and counts smoke from argos-bot', async (t) => {
+  const { lines } = await runMetricsCli(t, {
+    [R1]: [metricPr(415, [from(smoke('PASS', sha('d'), 11), 'argos-bot')])],
+  }, { argosAuthor: null });
+  assert.deepEqual({
+    warned: lines.some((line) => /aviso.*argosAuthor/i.test(line)),
+    verified: lines.find((line) => line.startsWith('metrics: deploys '))?.match(/\bverificados=(\d+)\b/)?.[1],
+  }, { warned: true, verified: '1' });
+});
+
+const plannerNow = T0 + 30 * 24 * 3600e3;
+const plannerRows = (out) => render(out).filter((line) => line.startsWith('gatilho: planner'));
+
+for (const { candidates, promoted, fraction, fired } of [
+  { candidates: 10, promoted: 1, fraction: 0.10, fired: false },
+  { candidates: 10, promoted: 2, fraction: 0.20, fired: true },
+  { candidates: 0, promoted: 0, fraction: 0, fired: false },
+]) {
+  test(`metrics-precision: G1/G2/G4. ${promoted} of ${candidates} candidates promoted yields fired=${fired}`, () => {
+    const prs = Array.from({ length: candidates }, (_, i) => pr(420 + i, {
+      mergedAt: at(20 * 24),
+      comments: [record('simples', i < promoted ? (i === 0 ? 'media' : 'alta') : 'simples')],
+    }));
+    const out = run([...prs, pr(430, { mergedAt: at(20 * 24), comments: [record('media', 'alta')] })],
+      { now: plannerNow });
+    assert.deepEqual({
+      trigger: out.plannerTrigger,
+      rows: plannerRows(out).map((line) => /\b20(?:[.,]0+)?\s*%/.test(line)),
+    }, {
+      trigger: { windowDays: 14, candidates, promoted, fraction, fired },
+      rows: fired ? [true] : [],
+    });
+  });
+}
+
+test('metrics-precision: G3. the planner window excludes older merges still present in 30-day metrics', () => {
+  const out = run([
+    pr(431, { mergedAt: at(17 * 24), comments: [record('simples', 'simples')] }),
+    pr(432, { mergedAt: at(15 * 24), comments: [record('simples', 'alta')] }),
+    pr(433, { mergedAt: null, comments: [record('simples', 'alta')] }),
+  ], { now: plannerNow });
+  assert.equal(out.byRepoLevel[R1].alta.count, 1, 'the older merge remains in the 30-day metrics');
+  assert.deepEqual(out.plannerTrigger, { windowDays: 14, candidates: 1, promoted: 0, fraction: 0, fired: false });
+  assert.deepEqual(plannerRows(out), []);
 });
 
 function shadowReview(result, oid, findings, h, extra = {}) {
