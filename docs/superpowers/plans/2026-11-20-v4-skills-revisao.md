@@ -154,6 +154,16 @@ Antes dos dois, a Task 4: atualizar o graphify e usar o `prs` e o hook `--strict
 - Resumo em texto: `npx --yes fallow@3.39.0 review --base <base>`
 - Linha de base: `graphify affected "<função>" --graph <grafo>/graphify-out/graph.json`
 
+**Execuções** (os comandos rodaram dentro de cada clone, com o HEAD em `--detach`; valem também para a seção do code-review-graph):
+
+| PR | Clone | HEAD testado | `<base>` | Grafo da linha de base |
+|---|---|---|---|---|
+| #98 | `scratchpad/t5/setup` | `6e77da5a02` | `f3b91a6d1d` | `C:/Users/alify/.claude/graphify-out/graph.json` |
+| #100 | `scratchpad/t5/setup` | `fd1542257b` | `f3b91a6d1d` | `C:/Users/alify/.claude/graphify-out/graph.json` |
+| #113 | `scratchpad/t5/backoffice` | `04a67ce` | `508c10b` | `C:/Users/alify/Documents/GitHub/backoffice/graphify-out/graph.json` |
+
+O #98 e o #100 foram reproduzidos pelo orquestrador em 23/11/2026, em cópias novas nos mesmos commits. As saídas tiveram os mesmos tamanhos: 3.514 B e 4.510 B no texto do fallow, 993 B e 961 B no brief do code-review-graph. O #113 não foi reproduzido.
+
 Os dois comandos do fallow saíram com código 0 nos 3 PRs (`review` sempre sai com 0). Tokens = bytes / 4.
 
 ### PR #98 (claude-setup, `metrics.mjs`): veredito warn, 2 arquivos, 97 linhas líquidas
@@ -186,7 +196,7 @@ Os dois comandos do fallow saíram com código 0 nos 3 PRs (`review` sempre sai 
 | Itens | 1 export sem uso, 1 grupo duplicado, 7 funções complexas |
 | 5 primeiros (texto) | export `setAccountTags` sem uso; duplicado `accounts.ts:233-237` x `253-257`; `SubjectCard` (27); `toRow` (13); `<arrow>` em `privacy-screen.tsx:40` (10) |
 | Achados reais | Não há achado conhecido. `focus.review_here` ordena `accounts.ts` (27 importadores) e `actions.ts` primeiro, e o bloco `decisions` pergunta se o contrato de `accounts.ts` quebra os 5 arquivos de fora. Essa parte é útil |
-| Ruído | em `accounts.ts` e `privacy-export.ts`, os itens do texto ficam fora das linhas mudadas (hunks 192 e 65-99). Em `privacy-screen.tsx` não conferi |
+| Ruído | em `accounts.ts` e `privacy-export.ts`, os itens do texto ficam fora das linhas mudadas (hunks 192 e 65-99). Em `privacy-screen.tsx` não conferi. Contagem de ruído do PR: Não medido, porque a conferência das linhas foi parcial e a saída foi apagada com os clones na limpeza do fim. |
 | Graphify | `deleteAccount` 2.251 B, `setAccountTags` 1.747 B, `exportSubject` sem nó (40 B): 4.038 B (~1.010 tokens); cita 8 arquivos de `clientes/[id]/`, `form-actions.ts` e cerca de 12 testes. O grafo é de 20/10/2026, anterior ao PR |
 
 ### O que o JSON traz além do texto
@@ -231,7 +241,7 @@ Todos saíram com código 0. Tokens = bytes / 4.
 | Banco | Não medido (o banco foi sobrescrito pelo do #100 no mesmo clone; o do #100, com 34 arquivos, tem 41,3 MB) |
 | Saída | brief 993 B (~248 tokens) · JSON 31.246 B (~7.812 tokens) |
 | Itens | 12 funções alteradas, 2 fluxos afetados, 5 buracos de teste, risco geral 0,60 |
-| 5 primeiros | `shadowReview` 0,60, `summarizeShadow` 0,60, `aggregate` 0,60, `collect` 0,60, `main` 0,55; os 5 sem teste |
+| 5 primeiros | `shadowReview` 0,60, `summarizeShadow` 0,60, `aggregate` 0,60, `collect` 0,60, `main` 0,55; os 5 sem teste. Chamadores de cada item: Não medido (ver limites). |
 | Achado real (`aggregate`/`collect`) | Sim, as duas funções, em 3º e 4º, empatadas em 0,60 com as outras duas. O brief só lista os nomes sem teste (inclui as duas) |
 | Ruído | 7 dos 12 itens são funções de teste ou auxiliares de teste; o risco não separa o que importa (4 funções com a mesma nota) |
 
@@ -242,7 +252,7 @@ Todos saíram com código 0. Tokens = bytes / 4.
 | Banco | 41,3 MB |
 | Saída | brief 961 B (~240 tokens) · JSON 37.869 B (~9.467 tokens) |
 | Itens | 21 funções alteradas, 3 fluxos, 2 buracos de teste, risco geral 0,50 |
-| 5 primeiros (prioridade) | `settleTask` 0,50 (sem teste), um teste de worktree 0,50, `readRoutingDecisions` 0,35, `alternative` 0,30 (sem teste), `runTask` 0,30 |
+| 5 primeiros (prioridade) | `settleTask` 0,50 (sem teste), um teste de worktree 0,50, `readRoutingDecisions` 0,35, `alternative` 0,30 (sem teste), `runTask` 0,30. Chamadores de cada item: Não medido (ver limites). |
 | Achados reais | `resumeTask`: sim, 6º, nota 0,30. `finish` (token nos hooks): não aparece, porque o PR não alterou as linhas dele (a ferramenta só lista função tocada pelo diff) |
 | Ruído | 16 dos 21 itens são testes ou auxiliares de teste |
 
@@ -253,7 +263,7 @@ Todos saíram com código 0. Tokens = bytes / 4.
 | Banco | 253,7 MB |
 | Saída | brief 945 B (~236 tokens) · JSON 261.981 B (~65.495 tokens) |
 | Itens | 20 funções alteradas, 10 fluxos, 3 buracos de teste (2 sem teste e 1 só por chamador), risco geral 0,65 |
-| 5 primeiros | `expected` 0,65 (alcançada só por chamador), `linkRequestAction` 0,60, `closeRequestAction` 0,60, `SubjectCard` 0,55 (sem teste), `deleteAccount` 0,50 |
+| 5 primeiros | `expected` 0,65 (alcançada só por chamador), `linkRequestAction` 0,60, `closeRequestAction` 0,60, `SubjectCard` 0,55 (sem teste), `deleteAccount` 0,50. Chamadores de cada item: Não medido (ver limites). |
 | Achado real | Nenhum conhecido. A lista põe as ações e o componente de privacidade antes dos testes, que é a ordem que um revisor quer |
 | Ruído | 12 dos 20 itens são testes. O painel "Token Savings" do brief marca 0% de economia neste PR (o contexto de grafo igualou o completo, por causa dos fluxos de 46 mil tokens) |
 
@@ -269,6 +279,7 @@ Todos saíram com código 0. Tokens = bytes / 4.
 - O risco é grosseiro (valores em degraus de 0,05, muitos empates).
 - A ferramenta olha só as funções tocadas pelo diff. O `finish` do #100, que tinha o defeito, ficou de fora; o fallow o citou por tamanho de arquivo.
 - Amostra de 2 PRs com achado.
+- **Não medido:** os chamadores de cada um dos 5 primeiros itens, nos três PRs, e a situação de cobertura dos itens que as tabelas não marcam como sem teste. Esses dados estavam no JSON completo, que foi apagado com os clones na limpeza do fim do teste.
 
 ### Recomendação: vale o teste A/B com revisor
 O brief custa ~240 tokens e 1,5 s por consulta, mas o build custa 10 s (89 s no backoffice) e um banco de 41 a 254 MB. Acertou as funções do #98 e o `resumeTask` do #100, com ruído de 60% a 76% (testes) e empates de risco; perde o `finish`. Só vale adotar se o A/B mostrar que a lista de buracos de teste muda o que o `tech-lead` acha.
@@ -293,7 +304,7 @@ O brief custa ~240 tokens e 1,5 s por consulta, mas o build custa 10 s (89 s no 
   - code-review-graph: o mesmo, mais o `detect-changes --brief` (2.3.9).
 - Medidas: tokens do subagente, chamadas de ferramenta, tempo e o que cada revisão achou.
 
-**Correção do gabarito do #100:** no commit testado, os achados reais são dois: o token herdado pelos hooks do git no `finish` e o `resumeTask` gravando sem a trava. O `resumeTask` recusando `DONE` e `failed` só passou a existir depois da primeira correção (53e3b76). Ele não vale para este commit, ao contrário do que as duas seções acima registram.
+**Correção do gabarito do #100:** no commit testado, os achados reais são dois: o token herdado pelos hooks do git no `finish` e o `resumeTask` gravando sem a trava. O `resumeTask` recusando `DONE` e `failed` só passou a existir depois da primeira correção (53e3b76). Ele não vale para este commit, ao contrário do que a seção do fallow registra.
 
 ### PR #98 (achado real: a coleta truncada só invalidava o `clean` de um nível)
 | Braço | Tokens | Chamadas | Tempo | Veredito | Achado real |
@@ -311,15 +322,16 @@ O brief custa ~240 tokens e 1,5 s por consulta, mas o build custa 10 s (89 s no 
 
 ### O que os números dizem
 - **Achados:** nenhuma ferramenta fez o revisor achar mais. No #98, só o controle classificou o defeito como Important. No #100, os três braços empataram.
-- **Tokens:** no #100 não houve economia, e o braço do fallow gastou 12% a mais. No #98, os braços com resumo gastaram de 9% a 15% menos, mas leram menos e perderam ou rebaixaram o achado.
+- **Tokens:** no #100 não houve economia, e o braço do fallow gastou 12% a mais. No #98, os braços com resumo gastaram de 9% a 15% menos, mas fizeram menos chamadas e perderam ou rebaixaram o achado.
 - **Uso do resumo:** dos quatro revisores que receberam um resumo, dois disseram que ele não mudou onde olharam, um que só mudou a ordem da leitura e um que concentrou a leitura nas funções marcadas. Nenhum dos seis consultou o graphify, porque o diff era pequeno.
-- **Custo de cada ferramenta:** o fallow acrescenta cerca de 1 mil tokens e 8 s por PR. O code-review-graph acrescenta cerca de 240 tokens, um `build` de 10 s a 89 s e um banco de 41 MB a 254 MB.
+- **Custo de cada ferramenta:** o fallow acrescenta cerca de 1 mil tokens e de 8 s a 12 s por PR. O code-review-graph acrescenta cerca de 240 tokens, um `build` de 10 s a 89 s e um banco de 41 MB a 254 MB.
 
 ### Limites do teste A/B
 - Uma revisão por braço e por PR. A diferença entre duas revisões iguais pode ser maior que a diferença entre os braços.
 - No #100, a lente do despacho citou as três áreas de risco (segredos no ambiente, concorrência na gravação, estados aceitos) para os três braços. Isso não muda a comparação entre eles, mas facilita os achados. No #98, a lente foi neutra.
 - Só PRs de alta, pequenos, em JavaScript sem `package.json`. Não houve teste com revisor em PR grande nem em TypeScript.
 - Os tokens são o total do subagente, informado pela ferramenta de agentes, e não só a leitura de código.
+- A Task 5 pede o ganho em arquivos abertos. O teste registrou as chamadas de ferramenta. Os arquivos que cada revisor declarou abrir foram quase os mesmos nos três braços: os cartões, o diff e trechos de um ou dois arquivos de código.
 
 ### Recomendação final: não adotar nenhuma das duas agora
-O teste não mostrou ganho em achados nem em tokens, e as duas ferramentas têm custo próprio: ruído de 60% a 80%, banco de até 254 MB e um segundo índice ao lado do graphify. Vale reabrir se aparecer um caso em que o diff seja grande demais para o revisor ler inteiro, com um teste nesse tipo de PR. Nenhuma skill foi instalada, e nada ficou gravado no setup. A decisão de adotar continua sendo do Alify.
+O teste não mostrou ganho em achados nem em tokens, e as duas ferramentas têm custo próprio: ruído de cerca de 60% a 80%, banco de até 254 MB e um segundo índice ao lado do graphify. Vale reabrir se aparecer um caso em que o diff seja grande demais para o revisor ler inteiro, com um teste nesse tipo de PR. Nenhuma skill foi instalada, e nada ficou gravado no setup. A decisão de adotar continua sendo do Alify.
