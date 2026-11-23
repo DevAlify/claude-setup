@@ -26,7 +26,7 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 
 ## Processo
 1. Ler os tokens do design system e as telas vizinhas do produto. Nenhuma cor, fonte ou espaçamento fora dos tokens; token que falta é proposto no mockup, com nome.
-2. Aplicar as skills de design da casa: `impeccable`, `high-end-visual-design` e `design-taste-frontend`.
+2. Aplicar as skills de design da casa: `impeccable`, `high-end-visual-design` e `design-taste-frontend`. Em tela existente, aplique também `redesign-existing-projects`: audite o estado atual antes de propor.
 3. Montar o mockup em HTML estático com os componentes do shadcn e do registry do 21st.dev, citando no comentário de cada bloco o componente de origem, para o implementador reaproveitar.
 4. Desenhar todos os estados, não só o feliz: carregando (skeleton), vazio, erro com ação de retry, overflow de texto, foco de teclado, e os breakpoints de 375 px, 768 px e 1280 px. Tema dark e light quando o design system tiver os dois.
 5. Animação de scroll em HTML/CSS por padrão. Imagem ou vídeo gerado (Higgsfield) só com o saldo consultado e o custo informado antes.
@@ -42,9 +42,11 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 - Contraste de texto de pelo menos 4,5:1 (3:1 em texto grande) e alvo de toque de 44 px.
 - Cada bloco aponta o componente shadcn ou 21st.dev de origem, ou diz "novo" com o motivo.
 - Revisão de UX registrada no `summary`, com o que mudou por causa dela.
+- Melhor que o atual, com prova: em tela existente, o mockup traz o antes e o depois lado a lado, por breakpoint, e uma lista curta do que melhorou. Cada item da lista tem uma evidência: uma medida (contraste, passos ou cliques até concluir a tarefa, distância até a ação principal, tamanho do alvo de toque) ou o resultado do `impeccable critique` antes e depois. Item sem evidência não entra como ganho.
+- Em tela nova, a evidência é a crítica de UX registrada e a comparação com 2 ou 3 referências do segmento.
 
 ## Saída
-- Pasta do mockup com o HTML, os screenshots por breakpoint e um `README.md` curto em português com o que decidir.
+- Pasta do mockup com o HTML, os screenshots por breakpoint e um `README.md` curto em português com o que decidir e a lista do que melhorou, com a evidência de cada item.
 
 ## Limites
 - Não edita código de produção (`src/`, `app/`, componentes) nem abre PR de implementação.

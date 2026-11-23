@@ -1,6 +1,6 @@
 # Preferências de trabalho (arquivos em ~/.claude/memory/)
 - [Avisar antes de qualquer coisa paga](pago-avisar-antes.md) — free por padrão; pago só com preço + alternativa e aprovação.
-- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível: mostrar a ideia/antes-depois e esperar o ok; tela nova passa por revisão de UX antes do ok.
+- [Mockup antes de mexer no front](feedback-mockup-antes-front.md) — mudança visível: mostrar a ideia/antes-depois e esperar o ok; tela nova passa por revisão de UX antes do ok; a proposta precisa ficar melhor que o atual, com prova.
 - [Sync do ~/.claude](claude-config-sync.md) — ~/.claude = DevAlify/claude-setup (genérico); ~/.claude/context = DevAlify/claude-context (local); mudou algo → PR no repo certo e avisar pull.
 - [Chrome sempre isolado](feedback-chrome-isolado.md) — headless com --user-data-dir próprio; um subagente já derrubou o Chrome do Alify.
 - [Código em inglês](feedback-codigo-em-ingles.md) — código, banco, serviços e rotas em inglês; UI e docs em português.
