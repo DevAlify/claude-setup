@@ -88,6 +88,31 @@ for (const [path, expected] of [
   });
 }
 
+for (const [path, expected] of [
+  ['settings.json', 'alta'],
+  ['skills/start/SKILL.md', 'alta'],
+  ['skills/setup-doctor/doctor.mjs', 'alta'],
+  ['memory/qualquer.md', 'media'],
+]) {
+  test(`valer-gaps: C. the shipped claude-setup rules give ${path} the ${expected} floor`, async () => {
+    const { floorLevel } = await loadGravity();
+    const { rules } = readGravityMap().repos['DevAlify/claude-setup'];
+    assert.equal(floorLevel([path], { rules }), expected);
+  });
+}
+
+for (const [repo, path] of [
+  ['DevAlify/claude-setup', '.gitignore'],
+  ['DevAlify/claude-context', 'config.json'],
+]) {
+  test(`valer-gaps: F. the shipped rules give ${repo} ${path} the alta floor`, async () => {
+    const map = readGravityMap();
+    const { floorLevel } = await loadGravity();
+    const rules = [...map.default, ...(map.repos[repo].rules ?? [])];
+    assert.equal(floorLevel([path], { rules }), 'alta');
+  });
+}
+
 test('floorLevel matches * and ** globs and leaves inputs unchanged', async () => {
   const { floorLevel } = await loadGravity();
   const policy = Object.freeze({

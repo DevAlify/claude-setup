@@ -19,17 +19,25 @@
       "requireV4": false,
       "deploy": false,
       "rules": [
+        { "pattern": ".gitignore", "level": "alta" },
         { "pattern": "hooks/**", "level": "alta" },
         { "pattern": "skills/delegate/**", "level": "alta" },
+        { "pattern": "settings.json", "level": "alta" },
+        { "pattern": "skills/start/**", "level": "alta" },
+        { "pattern": "skills/setup-doctor/**", "level": "alta" },
         { "pattern": "CLAUDE.md", "level": "media" },
-        { "pattern": "agents/**", "level": "media" }
+        { "pattern": "agents/**", "level": "media" },
+        { "pattern": "memory/**", "level": "media" }
       ]
     },
     "DevAlify/claude-context": {
       "mode": "aviso",
       "v4Levels": [],
       "requireV4": false,
-      "deploy": false
+      "deploy": false,
+      "rules": [
+        { "pattern": "config.json", "level": "alta" }
+      ]
     }
   }
 }

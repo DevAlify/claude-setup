@@ -47,7 +47,7 @@ export function parsePrFlow(body) {
 
 export function evaluateMerge({
   level, headSha, mainSha, comments = [], labels = [], reviewDecision,
-  requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
+  requiredGates = [], mode = "aviso", argosAuthor, allowedAuthors,
   flow, executor, cards = [], v4Levels = [], requireV4 = false,
 }) {
   const reasons = [];
@@ -82,6 +82,10 @@ export function evaluateMerge({
     return { ok: reasons.length === 0, reasons };
   }
 
+  if (reviewDecision === "CHANGES_REQUESTED") {
+    reasons.push("a revisão do GitHub solicita alterações no PR.");
+  }
+
   const abbreviatedSignals = [];
   const matchesHead = (sha, signal, authorizes) => {
     const normalizedSha = sha.toLowerCase();
@@ -102,8 +106,9 @@ export function evaluateMerge({
   let integrated = false;
 
   for (const { firstLine, lines, author } of entries) {
+    const unblocked = /^UNBLOCKED[ \t]+([0-9a-fA-F]{40})[ \t]+\S/.exec(firstLine);
     if (firstLine.startsWith("BLOCKED")) blocked = true;
-    else if (authors?.has(author) && /^UNBLOCKED[ \t]+[0-9a-fA-F]{7,40}[ \t]+\S/.test(firstLine)) blocked = false;
+    else if (authors?.has(author) && unblocked?.[1].toLowerCase() === head) blocked = false;
     const allowedAuthor = isAllowedAuthor(author);
 
     for (const line of lines) {
@@ -128,7 +133,7 @@ export function evaluateMerge({
     }
   }
 
-  if (blocked) reasons.push("há um BLOCKED sem UNBLOCKED posterior com SHA e motivo.");
+  if (blocked) reasons.push("há um BLOCKED sem UNBLOCKED posterior com o SHA completo do HEAD atual e motivo.");
   for (const [lens, verdict] of rechecks) {
     if (verdict === "CHANGES_REQUIRED") reasons.push(`recheck de ${lens} pede alterações no HEAD atual.`);
   }

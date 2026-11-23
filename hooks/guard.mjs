@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
+import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
 import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
@@ -399,7 +399,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
     } catch (error) {
       return rule("deny", `${String(error?.message ?? error).split("\n")[0]}. Confira o arquivo de configuração da política de merge.`);
     }
-    const { mode = "aviso", v4Levels = [], requireV4 = false } = policy;
+    const { mode = "aviso", v4Levels = [], requireV4 = false, rules = [] } = policy;
     ctx.deps.checkMergeDeadline?.();
     const input = {
       headSha: pr.headRefOid,
@@ -420,8 +420,19 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (matchHead !== pr.headRefOid) reasons.push(`use --match-head-commit ${pr.headRefOid} para fixar o HEAD revisado do PR.`);
       if (target && reasons.length) return rule("deny", reasons.join(" "));
     }
-    const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim();
-    const level = declaredLevel ?? pr.level;
+    const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
+    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
+      ? pr.files
+      : null;
+    let level = legacy ? declaredLevel : "alta";
+    if (files) {
+      const declared = String(declaredLevel ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart()
+        .replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0].replace(/\p{P}+$/u, "");
+      const paths = files.map((file) => typeof file?.path === "string" ? file.path : null);
+      // gh reports only the destination path for a rename.
+      const floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
+      level = effectiveLevel(declared, floor);
+    }
     const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
     const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
     let mainSha = pr.mainSha;
@@ -432,7 +443,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (!legacy) throw error;
       // In aviso, a missing base shows up in the integrate warning.
     }
-    const argosAuthor = ctx.deps.config?.argosAuthor ?? "argos-bot";
+    const argosAuthor = ctx.deps.config?.argosAuthor;
     const authors = {
       argosAuthor,
       allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
@@ -662,19 +673,22 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
         }
       }
       const key = `${owner}/${repo}`.toLowerCase();
-      return repos.find(([name]) => name.toLowerCase() === key)?.[1] ?? {};
+      const entry = repos.find(([name]) => name.toLowerCase() === key)?.[1] ?? {};
+      return { ...entry, rules: [...(map.default ?? []), ...(entry.rules ?? [])] };
     },
     mainSha: (owner, repo, host, dir) => {
       const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;
       return gh(["api", ...(host ? ["--hostname", host] : []), "--jq", ".object.sha", "--", path], owner, dir, "consultar o SHA da main").trim();
     },
     prInfo: (args, owner, dir) => {
-      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body,url"], owner, dir, "consultar o PR"));
+      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body,url,files,changedFiles"], owner, dir, "consultar o PR"));
       return {
         url: j.url,
         headRefOid: j.headRefOid,
         reviewDecision: j.reviewDecision,
         body: j.body,
+        files: j.files,
+        changedFiles: j.changedFiles,
         labels: (j.labels ?? []).map((l) => l.name),
         comments: (j.comments ?? []).map((c) => ({ body: c.body, author: c.author?.login })),
       };
