@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -18,6 +18,7 @@ const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_R
 const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
+const RECOVERY_TIMEOUT_MS = 10 * 60_000;
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
 // Allow up to 30 minutes for the previous deployment to report its smoke result.
 const SMOKE_TIMEOUT_MS = 30 * 60_000;
@@ -47,15 +48,36 @@ function remoteMain(git) {
   return git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main']).trim().split(/\s+/)[0];
 }
 
-function brokenMain(gh, repo, base) {
-  const output = JSON.parse(gh(['api', `repos/${repo}/commits/${base}/check-runs?per_page=100`, '--paginate', '--slurp']));
+function mainCheckRuns(gh, repo, base, filter) {
+  const endpoint = `repos/${repo}/commits/${base}/check-runs?per_page=100&filter=${filter}`;
+  const output = JSON.parse(gh(['api', endpoint, '--paginate', '--slurp']));
   const pages = Array.isArray(output) ? output : [output];
-  return pages.some(({ check_runs }) => check_runs.some(({ conclusion }) => FAILED_CONCLUSIONS.has(conclusion?.toUpperCase())));
+  return pages.flatMap(({ check_runs }) => check_runs);
 }
 
-function failedPrCheck({ __typename, conclusion, state }) {
-  if (__typename === 'CheckRun') return conclusion === 'ERROR' || FAILED_CONCLUSIONS.has(conclusion);
-  return __typename === 'StatusContext' && (state === 'FAILURE' || state === 'ERROR');
+function brokenMain(gh, repo, base) {
+  const cancelled = new Set();
+  const successful = new Set();
+  for (const { name, conclusion } of mainCheckRuns(gh, repo, base, 'latest')) {
+    const result = conclusion?.toUpperCase();
+    if (result === 'SUCCESS' && name) successful.add(name);
+    if (result === 'CANCELLED') cancelled.add(name);
+    else if (FAILED_CONCLUSIONS.has(result)) return true;
+  }
+
+  const unresolved = [...cancelled].filter((name) => !successful.has(name));
+  if (!unresolved.length) return false;
+
+  // The latest filter can hide earlier successful runs on the same commit.
+  for (const { name, conclusion } of mainCheckRuns(gh, repo, base, 'all')) {
+    if (name && conclusion?.toUpperCase() === 'SUCCESS') successful.add(name);
+  }
+  return unresolved.some((name) => !successful.has(name));
+}
+
+function failedPrCheck({ conclusion, state, status }) {
+  return FAILED_CONCLUSIONS.has(conclusion) || conclusion === 'ERROR'
+    || state === 'FAILURE' || state === 'ERROR' || (!conclusion && !state && !status);
 }
 
 function paths(git, range) {
@@ -148,7 +170,6 @@ function removeLock(path) {
 
 function expiredLock({ pid, since }, now) {
   if (now - since > LOCK_TIMEOUT_MS) return true;
-  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return false;
@@ -163,13 +184,28 @@ async function withLock(stateFile, now, work) {
   mkdirSync(dirname(stateFile), { recursive: true });
   const lock = `${stateFile}.lock`;
   const recovery = `${lock}.recovery`;
-  const owner = { pid: process.pid, since: Number(now) };
-  const create = () => writeFileSync(lock, JSON.stringify(owner), { flag: 'wx' });
+  const startedAt = Date.now();
+  const initialSince = Number(now);
+  const owner = { pid: process.pid, since: initialSince };
+  const invalidLock = () => new Error(`Trava inválida. Apague "${lock}" e "${recovery}" após confirmar que a fila está parada.`);
+  const readLock = () => {
+    let current;
+    try {
+      current = readJson(lock);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw invalidLock();
+    }
+    if (current !== undefined && (!Number.isInteger(current?.pid) || current.pid <= 0 || !Number.isFinite(current.since))) {
+      throw invalidLock();
+    }
+    return current;
+  };
   const ownsLock = () => {
-    const current = readJson(lock);
+    const current = readLock();
     return current?.pid === owner.pid && current.since === owner.since;
   };
-  const acquireRecovery = () => {
+  const openRecovery = () => {
     try {
       return openSync(recovery, 'wx');
     } catch (error) {
@@ -177,30 +213,45 @@ async function withLock(stateFile, now, work) {
       return undefined;
     }
   };
+  const acquireRecovery = () => {
+    const fd = openRecovery();
+    if (fd !== undefined) return fd;
+    const current = statSync(recovery, { throwIfNoEntry: false });
+    if (current && Date.now() - current.mtimeMs <= RECOVERY_TIMEOUT_MS) return undefined;
+    if (current) removeLock(recovery);
+    return openRecovery();
+  };
   const releaseRecovery = (fd) => {
     closeSync(fd);
     removeLock(recovery);
   };
   const busy = (current) => new Error(`Fila já em execução (pid ${current?.pid ?? 'desconhecido'}).`);
+  const existing = readLock();
+  if (existing && !expiredLock(existing, initialSince)) throw busy(existing);
+  const fd = acquireRecovery();
+  if (fd === undefined) throw busy(readLock());
   try {
-    create();
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    const existing = readJson(lock);
-    if (existing && !expiredLock(existing, owner.since)) throw busy(existing);
+    const current = readLock();
+    if (current && !expiredLock(current, initialSince)) throw busy(current);
+    writeState(lock, owner);
+  } finally {
+    releaseRecovery(fd);
+  }
+  const renewLock = () => {
+    const since = initialSince + (Date.now() - startedAt);
+    if (since <= owner.since) return;
     const fd = acquireRecovery();
-    if (fd === undefined) throw busy(readJson(lock));
+    if (fd === undefined) throw busy();
     try {
-      const current = readJson(lock);
-      if (current && !expiredLock(current, owner.since)) throw busy(current);
-      if (current) removeLock(lock);
-      create();
+      if (!ownsLock()) throw new Error('A fila perdeu a trava antes de renová-la.');
+      writeState(lock, { ...owner, since });
+      owner.since = since;
     } finally {
       releaseRecovery(fd);
     }
-  }
+  };
   try {
-    return await work(ownsLock);
+    return await work(ownsLock, renewLock);
   } finally {
     const fd = acquireRecovery();
     if (fd !== undefined) {
@@ -225,9 +276,10 @@ function writeState(stateFile, state, ownsLock) {
 }
 
 function updatePause(stateFile, repo, now, { pause, resume, level }) {
+  const findPause = (state) => level ? state?.pausedLevels?.[level] : state?.paused === true ? state : undefined;
   const update = (ownsLock) => {
     const saved = readJson(stateFile) ?? {};
-    const current = level ? saved.pausedLevels?.[level] : saved.paused === true && saved;
+    const current = findPause(saved);
     const target = level ? `nível ${level}` : `repositório ${repo}`;
     const next = { ...saved };
     let message;
@@ -252,6 +304,12 @@ function updatePause(stateFile, repo, now, { pause, resume, level }) {
       message = `RETOMADO ${scope}motivo anterior: ${current.reason} evidência: ${resume}`;
     }
     writeState(stateFile, next, ownsLock);
+    if (pause !== undefined) {
+      const persisted = findPause(readJson(stateFile));
+      if (persisted?.reason !== pause || persisted?.since !== now) {
+        throw new Error(`A pausa de ${target} não foi confirmada após a gravação. Repita o comando.`);
+      }
+    }
     return { lines: [`queue: ${repo} ${message}`], status: 'completed' };
   };
   if (pause === undefined) return withLock(stateFile, now, update);
@@ -268,10 +326,11 @@ async function processQueue({
 }, report) {
   const repo = repository(git);
   const stateFile = queueStateFile(stateDir, repo);
-  const run = async (ownsLock) => {
+  const run = async (ownsLock, renewLock) => {
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
+    report.simplePaused = Boolean(saved?.pausedLevels?.simples);
     let pauseReason = saved?.reason;
     const repositoryResume = saved?.lastResume?.level ? saved.lastRepositoryResume : saved?.lastResume;
     const pause = (reason) => {
@@ -329,6 +388,7 @@ async function processQueue({
       return previous;
     };
     for (const { number } of open) {
+      renewLock();
       if (!result.paused && checkedBase !== base) checkMain();
       const entry = { number, decision: 'WAIT', reasons: [], merged: false };
       const decide = (decision, ...reasons) => Object.assign(entry, { decision, reasons });
@@ -534,7 +594,7 @@ export async function main(args, { integrate, runsDir }) {
   if (level !== undefined && (level !== 'simples' || !(pausing || resuming))) {
     throw new Error('Use --level simples com --pause ou --resume.');
   }
-  if (/[\u0000-\u001f\u007f]/.test(pause ?? resume ?? '')) {
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(pause ?? resume ?? '')) {
     throw new Error('Motivo e evidência não podem conter caracteres de controle.');
   }
   if ((pausing && !pause.trim()) || (resuming && !resume.trim())) {
@@ -587,10 +647,12 @@ export async function main(args, { integrate, runsDir }) {
       }
     },
   }, report);
-  const lines = [`queue: ${result.repo} modo=${result.mode} pausado=${result.paused ? 'sim' : 'não'}`];
+  const simplePause = !apply && report.simplePaused ? ' nivel-simples=pausado' : '';
+  const lines = [`queue: ${result.repo} modo=${result.mode} pausado=${result.paused ? 'sim' : 'não'}${simplePause}`];
   for (const { number, decision, reasons, merged } of result.decisions) {
     const prefix = `queue: ${result.repo}#${number}`;
-    lines.push([prefix, decision, ...reasons.map((reason) => reason.replace(/\s+/g, ' '))].join(' '));
+    const safeReasons = reasons.map((reason) => reason.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').replace(/\s+/g, ' '));
+    lines.push([prefix, decision, ...safeReasons].join(' '));
     if (merged) lines.push(`${prefix} merged ${report.merges.get(number)}`);
   }
   if (report.pause) lines.push(`queue: ${result.repo} PAUSADO ${report.pause}`);

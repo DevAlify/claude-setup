@@ -679,6 +679,31 @@ test('metrics-precision: R4. a failed merged subwindow warns with the collection
   }, { hasCause: true, claimsLimit: false }, warnings.join('\n'));
 });
 
+test('queue-robust: 5 caps the collection diagnostic after redacting the token', async (t) => {
+  const token = 'fixture-collection-credential';
+  const previousToken = process.env.GH_TOKEN;
+  process.env.GH_TOKEN = token;
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.GH_TOKEN;
+    else process.env.GH_TOKEN = previousToken;
+  });
+  const prefix = 'x'.repeat(191);
+  const error = new Error(`${prefix} ${token} ${'y'.repeat(200)}`);
+  const { warnings } = await collectBusyRepo(t, error);
+  const diagnostic = warnings.find((line) => line.includes('coleta de mergeados falhou'))?.match(/ \((.*)\)$/s)?.[1];
+  assert.equal(diagnostic?.length, 200);
+  assert.equal(diagnostic, `${prefix} [oculto]`);
+});
+
+test('queue-robust: 5 removes control characters from the collection diagnostic', async (t) => {
+  const error = new Error('search\u0000\u001b\t\u001f\u007f\u0080\u009f\u2028\u2029 failed Authorization: Bearer fixture-header-value');
+  const { warnings } = await collectBusyRepo(t, error);
+  const warning = warnings.find((line) => line.includes('coleta de mergeados falhou'));
+  assert.ok(warning);
+  assert.doesNotMatch(warning, /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);
+  assert.ok(warning.endsWith('(search failed)'));
+});
+
 for (const { candidates, promoted, fraction, fired } of [
   { candidates: 10, promoted: 1, fraction: 0.10, fired: false },
   { candidates: 10, promoted: 2, fraction: 0.20, fired: true },

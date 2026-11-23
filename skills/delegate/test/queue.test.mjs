@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os, { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -625,6 +626,67 @@ function commandFixture(t, options) {
   return { ...queue, apply, command, read, save, setNow, stateDir, stateFile };
 }
 
+test('queue-robust: 4 strips controls from a declared gate in the decision output', async (t) => {
+  const queue = commandFixture(t);
+  const pr = queue.addPr(1, { body: 'Gravidade: simples\nGates: custom\u001b\u0080\u009f\u007fgate' });
+
+  const result = await queue.command();
+  const decisionLine = result.lines.find((line) => line.startsWith(`queue: ${REPO}#${pr.number} `));
+  assert.match(decisionLine, / BLOCK .*gate desconhecido: customgate\./);
+});
+
+for (const flag of ['--pause', '--resume']) {
+  for (const [name, controls] of [
+    ['C1', [0x80, 0x85, 0x9f]],
+    ['Unicode separators', [0x2028, 0x2029]],
+    ['bidirectional formatting', [0x202a, 0x202e, 0x2066, 0x2069]],
+  ]) {
+    test(`queue-robust: 4 ${flag} rejects ${name} without changing state`, async (t) => {
+      const queue = commandFixture(t);
+      const initialState = flag === '--resume' ? SAVED_PAUSE : { paused: false };
+      queue.save(initialState);
+
+      for (const control of controls) {
+        const input = `reason${String.fromCodePoint(control)}detail`;
+        await assertRejectedCommand(queue.command, [flag, input], /caracteres de controle/);
+        assert.deepEqual(queue.read(), initialState);
+      }
+    });
+  }
+}
+
+for (const scope of [[], ['--level', 'simples']]) {
+  const target = scope.length ? 'simple level' : 'repository';
+  test(`queue-robust: 4 ${target} pause fails if another write replaces it`, async (t) => {
+    const queue = commandFixture(t);
+    const competingState = scope.length
+      ? { pausedLevels: { simples: { reason: PAUSE_REASON, since: NOW + 1 } } }
+      : { paused: false };
+    const rename = fs.renameSync;
+    const race = t.mock.method(fs, 'renameSync', (from, to) => {
+      rename(from, to);
+      if (to === queue.stateFile) queue.save(competingState);
+    });
+    syncBuiltinESMExports();
+    try {
+      await assertRejectedCommand(queue.command, ['--pause', PAUSE_REASON, ...scope], /repita o comando/i);
+      assert.deepEqual(queue.read(), competingState);
+    } finally {
+      race.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+test('queue-robust: 4 reports a simple level pause on the simulation header', async (t) => {
+  const queue = commandFixture(t);
+  const header = `queue: ${REPO} modo=valer pausado=não`;
+  assert.equal((await queue.command()).lines[0], header);
+
+  await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+  assert.equal((await queue.command()).lines[0], `${header} nivel-simples=pausado`);
+});
+
 for (const levelResume of [false, true]) {
   const suffix = levelResume ? ' followed by a simple-level resume' : '';
 
@@ -1233,12 +1295,12 @@ test('valer without allowedAuthors blocks every PR and issues no merge', async (
 });
 
 for (const conclusion of ['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required']) {
-  test('broken main CI (' + conclusion + ') pauses a repository without deploy and every PR waits', async (t) => {
+  test('queue-robust: 1 broken main CI (' + conclusion + ') pauses a repository without deploy', async (t) => {
     const { addPr, checkRuns, local, run, github, stateFile } = fixture(t);
     addPr(1);
     addPr(2);
     checkRuns.set(local('rev-parse', MAIN).trim(), [
-      { name: 'lint', status: 'completed', conclusion: 'success' },
+      { name: conclusion === 'cancelled' ? 'lint' : 'ci', status: 'completed', conclusion: 'success' },
       { name: 'ci', status: 'completed', conclusion },
     ]);
 
@@ -1246,6 +1308,26 @@ for (const conclusion of ['failure', 'timed_out', 'cancelled', 'startup_failure'
     assertPaused(result, stateFile, /main/i);
     for (const number of [1, 2]) decision(result, number, 'WAIT');
     assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+for (const successIn of ['the latest runs', 'the run history']) {
+  test('queue-robust: 1 a same-name success in ' + successIn + ' clears a cancellation on main', async (t) => {
+    const { addPr, base, run, github, stateFile } = fixture(t);
+    const pr = addPr(1);
+    const cancelledPage = { check_runs: [{ name: 'ci', status: 'completed', conclusion: 'cancelled' }] };
+    const successPage = { check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] };
+    const gh = (args) => {
+      if (args[0] !== 'api' || !args[1].includes('/commits/' + base + '/check-runs')) return github.gh(args);
+      const includesSuccess = successIn === 'the latest runs' || args[1].includes('filter=all');
+      return JSON.stringify(includesSuccess ? [cancelledPage, successPage] : [cancelledPage]);
+    };
+
+    const result = await run({ apply: true, gh });
+    assert.equal(result.paused, false);
+    decision(result, 1, 'MERGE', undefined, true);
+    assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+    assert.equal(existsSync(stateFile), false);
   });
 }
 
@@ -1264,10 +1346,11 @@ for (const [name, runs] of [['empty', []], ['pending only', [{ name: 'ci', statu
 }
 
 for (const [name, fields] of [
-  ['pending check', { statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] }],
-  ['blocked merge state', { mergeStateStatus: 'BLOCKED' }],
+  ['stalled CI (pending check)', { statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] }],
+  ['queue-robust: 2 stalled CI (pending check without typename)', { statusCheckRollup: [{ name: 'ci', status: 'IN_PROGRESS' }] }],
+  ['stalled CI (blocked merge state)', { mergeStateStatus: 'BLOCKED' }],
 ]) {
-  test('stalled CI (' + name + ') needs final-review on the current HEAD', async (t) => {
+  test(name + ' needs final-review on the current HEAD', async (t) => {
     const { addPr, run } = fixture(t);
     const pr = addPr(1, fields);
 
@@ -1283,6 +1366,66 @@ for (const [name, fields] of [
 function deadPid() {
   return spawnSync(process.execPath, ['-e', '']).pid;
 }
+
+test('queue-robust: 3 clears an orphaned recovery lock before taking over', async (t) => {
+  const { addPr, run, stateFile } = fixture(t);
+  const lockFile = stateFile + '.lock';
+  const recoveryFile = lockFile + '.recovery';
+  writeFileSync(lockFile, JSON.stringify({ pid: process.pid, since: NOW - 3 * 3_600_000 }));
+  writeFileSync(recoveryFile, '');
+  const stale = new Date(Date.now() - 11 * 60_000);
+  utimesSync(recoveryFile, stale, stale);
+  addPr(1);
+
+  decision(await run(), 1, 'MERGE');
+  assert.equal(existsSync(recoveryFile), false);
+  assert.equal(existsSync(lockFile), false);
+});
+
+for (const contents of ['{"pid":', 'null', '{"pid":1}']) {
+  test('queue-robust: 3 names both lock paths for invalid lock data ' + contents, async (t) => {
+    const { run, stateFile } = fixture(t);
+    const lockFile = stateFile + '.lock';
+    const recoveryFile = lockFile + '.recovery';
+    writeFileSync(lockFile, contents);
+
+    await assert.rejects(run(), (error) => !(error instanceof SyntaxError)
+      && error.message.includes(lockFile) && error.message.includes(recoveryFile));
+    assert.equal(readFileSync(lockFile, 'utf8'), contents);
+  });
+}
+
+test('queue-robust: 3 renews ownership before processing the next PR', async (t) => {
+  const { addPr, github, run, stateFile } = fixture(t);
+  const lockFile = stateFile + '.lock';
+  const later = NOW + 3 * 3_600_000;
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  addPr(1, { isDraft: true });
+  const pr = addPr(2);
+  let contender;
+  let renewedLock;
+  const gh = (args) => {
+    if (args[0] === 'pr' && args[1] === 'view') {
+      if (args[2] === '1') clock = later;
+      if (args[2] === '2' && !contender) {
+        renewedLock = JSON.parse(readFileSync(lockFile, 'utf8'));
+        contender = run({ now: later }).then(() => undefined, (error) => error);
+      }
+    }
+    return github.gh(args);
+  };
+
+  const result = await run({ apply: true, gh }).finally(async () => {
+    assert.ok(contender);
+    assert.match((await contender)?.message ?? '', /Fila já em execução/);
+  });
+
+  assert.deepEqual(renewedLock, { pid: process.pid, since: later });
+  decision(result, 2, 'MERGE', undefined, true);
+  assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+  assert.equal(existsSync(lockFile), false);
+});
 
 for (const [name, owner] of [
   ['a dead owner', () => ({ pid: deadPid(), since: NOW - 60_000 })],
@@ -1330,8 +1473,12 @@ for (const [name, check] of [
   ['failed CheckRun', { __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
   ['StatusContext FAILURE', { __typename: 'StatusContext', context: 'ci', state: 'FAILURE' }],
   ['StatusContext ERROR', { __typename: 'StatusContext', context: 'ci', state: 'ERROR' }],
+  ['failure without typename', { name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
+  ['error state without typename', { context: 'ci', state: 'ERROR' }],
+  ['unknown format', { name: 'ci' }],
+  ['cancelled without typename', { name: 'ci', status: 'COMPLETED', conclusion: 'CANCELLED' }],
 ]) {
-  test('PR CI failure (' + name + ') blocks the PR even with final-review', async (t) => {
+  test('queue-robust: 2 PR CI failure (' + name + ') blocks the PR even with final-review', async (t) => {
     const { addPr, run, github } = fixture(t);
     const pr = addPr(1, { statusCheckRollup: [check] });
     finalReview(pr);
