@@ -227,24 +227,35 @@
 ## Status
 - **Feito:**
   - Tasks 1, 2, 3, 3b, 4, 5 (relatório), 6 e 7 (PRs #88 a #96);
-  - os Minor da V4 nos PRs #97 (`requireV4`), #98 (medição), #99 (mockup e texto) e #100 (reserva);
-  - este PR, de fechamento.
+  - os Minor da V4 nos PRs #97 (`requireV4`), #98 (medição), #99 (mockup e texto), #100 (reserva) e #101 (fechamento);
+  - o `mockup-designer` com a quarta skill de design e a prova de melhora (#102);
+  - os testes de adoção da Task 5 (#103): fallow e code-review-graph medidos em 3 PRs e num teste A/B com o `tech-lead`. Recomendação: não adotar nenhuma das duas agora. A decisão é do Alify;
+  - os quatro pontos de "Antes de qualquer `valer`" (este PR): `mode` e `v4Levels` inválidos bloqueiam, a `policy` injetada na fila é validada, o guard lê o mapa de `origin/main` e o motivo do bloqueio cita o `v4Levels`.
 - **Decidido pelo Alify em 22/11/2026:**
   - o mockup roda no Codex com gpt-6.2-astra high;
   - sempre que vai ao Claude (acima do teto, por `Requer:` ou com o Astra indisponível por `rate_limited` ou `model_unavailable`), roda em Fable, sem pedir ok;
   - com o Astra e o Fable indisponíveis pelo plano, vai ao melhor modelo disponível no esforço máximo.
-- **Autorização do `DELEGATE_IGNORE_RESERVE` nesta leva:** Alify, 22/11/2026: 'o limite do codex tá aqui, pode despachar'; vale para os cartões dos Minor da V4.
-- **Antes de qualquer `valer`:**
-  - `mode` e `v4Levels` ainda falham abertos no `loadPolicy` e no guard, como o `requireV4` antes do #97;
-  - a `policy` injetada na fila pula o `loadPolicy`;
-  - o guard lê o mapa do checkout vivo, e o `loadPolicy` lê de `origin/main`;
-  - com `v4Levels: []`, o aviso do guard em `aviso` ainda mostra o texto V3 para PR V4 médio (decisão de spec).
+  - o front precisa ficar melhor que o estado atual, com prova e evidência (no `mockup-designer` e na memória, #102).
+- **Autorização do `DELEGATE_IGNORE_RESERVE` nesta leva:** Alify, 22/11/2026: 'o limite do codex tá aqui, pode despachar'; vale para os cartões dos Minor da V4. Não foi usada nos PRs #102 em diante: o Codex estava em 24% da semana, com outra conta.
+- **Decidido pelo orquestrador neste PR, dentro da spec:**
+  - `v4Levels` só aceita `simples` e `media`. `alta` na lista é erro, porque a alta nunca tem final leve;
+  - quando o guard não consegue ler o mapa de `origin/main`, ele nega o merge. Antes, o mapa ausente só gerava aviso;
+  - o aviso do guard em `aviso` continua mostrando o que o `valer` negaria com o `v4Levels` real do repositório.
+- **Revisão sombra:**
+  - no #102, a sombra achou um Important que a revisão única deixou passar: uma exigência que o papel não cumpria no Codex, sem rede. A amostra de média do `claude-setup` recomeça do zero;
+  - no #103, a sombra não achou nada além da revisão única.
+- **Limites conhecidos, antes de qualquer `valer`:**
+  - o `hooks/guard.mjs` roda do checkout vivo do `~/.claude`. Só o mapa vem de `origin/main`;
+  - a referência local `refs/remotes/origin/main` do `~/.claude` pode ser reapontada à mão (`git update-ref`, `git fetch` com refspec, `git remote set-url`), e o guard não nega esses comandos. É o Important 1 do gate de segurança deste PR, aceito como limite;
+  - o mapa de `origin/main` é o da última busca. Depois de mudar o `mode` de um repositório, cada máquina precisa de `git fetch` no `~/.claude`, e o guard não avisa a idade da referência;
+  - o `~/.claude/context/config.json` local pode zerar os `owners` e desligar a regra de merge.
 - **Minor aceitos:**
   - a cadeia de `base` na medição só reconhece PRs mergeados dentro da janela coletada (afeta tokens, nunca o `clean`);
   - o `unedited()` aceita edição no mesmo segundo da criação;
   - o `settle` de `rate_limited` sem `resume` aceita um commit parcial do Codex (só contagem);
-  - execuções do Codex anteriores ao #100 não têm `baseSha` e só fecham com `settle BLOCKED`.
+  - execuções do Codex anteriores ao #100 não têm `baseSha` e só fecham com `settle BLOCKED`;
+  - a lista `skills` da função mockup no `roles.json` cita três skills, e o `mockup-designer` cita a quarta (`redesign-existing-projects`). Alinhar na próxima mudança do `roles.json`.
 - **Próximo:**
   - retirar o motivo `share` de `readRoutingDecisions` depois de 28/11/2026;
-  - os cartões de teste de adoção da Task 5 (`fallow-review` e `code-review-graph`);
-  - os itens de "Antes de qualquer `valer`".
+  - as Tasks 19 (com a UMB-248), 18 e 20 e a Onda 3 do plano da V3, pela ordem de impacto;
+  - as issues que bloqueiam o `valer`: UMB-244, UMB-245, UMB-246 e UMB-249.
