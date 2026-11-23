@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
 import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
@@ -530,7 +531,7 @@ export function decide({ tool, command, cwd }, deps) {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync, now = () => performance.now() } = {}) {
+export function realDeps(cwd, config, { exec = execFileSync, now = () => performance.now() } = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
   const deadline = now() + MERGE_TIMEOUT;
@@ -593,31 +594,42 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
         return false;
       }
     },
-    mergePolicy: (owner, repo, warn) => {
+    mergePolicy: (owner, repo) => {
       let raw;
       try {
-        raw = read(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8");
+        const cwd = resolve(import.meta.dirname, "..");
+        const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
+        raw = exec("git", ["show", "refs/remotes/origin/main:skills/delegate/gravity-map.json"], opts({ cwd, env: gitEnvWithoutRepoOverrides(), timeout, killSignal: "SIGKILL" }));
+        checkMergeDeadline();
       } catch (error) {
-        if (error.code !== "ENOENT") throw new Error(`não consegui ler gravity-map.json (${error.code ?? "erro de leitura"})`);
-        warn("[guard] gravity-map.json ausente. Política de merge em aviso.");
-        return {};
+        const detail = (error.stderr?.toString().trim() || error.message).split(/\r?\n/, 1)[0];
+        throw new Error(`não consegui ler gravity-map.json de origin/main: ${detail}. Confira se ~/.claude é o checkout do claude-setup e rode git fetch nele`, { cause: error });
       }
+      const invalidMap = (detail, options) => new Error(
+        `gravity-map.json inválido: ${detail}. Para liberar o merge, corrija o mapa na main com um merge pela interface do GitHub e rode git fetch no ~/.claude`,
+        options,
+      );
       let map;
       try {
         map = JSON.parse(raw);
       } catch {
-        throw new Error("gravity-map.json inválido: JSON malformado");
+        throw invalidMap("JSON malformado");
       }
       if (!isRecord(map) || (map.repos !== undefined && !isRecord(map.repos))) {
-        throw new Error("gravity-map.json inválido: esperado um objeto de configuração com repos como objeto");
+        throw invalidMap("esperado um objeto de configuração com repos como objeto");
       }
       const repos = Object.entries(map.repos ?? {});
       for (const [name, entry] of repos) {
         if (!isRecord(entry) || (entry.mode !== undefined && !["aviso", "valer"].includes(entry.mode))) {
-          throw new Error(`gravity-map.json inválido: configuração ou mode inválido para ${name}`);
+          throw invalidMap(`configuração ou mode inválido para ${name}`);
         }
         if (entry.requireV4 !== undefined && typeof entry.requireV4 !== "boolean") {
-          throw new Error(`gravity-map.json inválido: requireV4 deve ser booleano para ${name}`);
+          throw invalidMap(`requireV4 deve ser booleano para ${name}`);
+        }
+        try {
+          validatePolicy({ v4Levels: entry.v4Levels }, name);
+        } catch (error) {
+          throw invalidMap(`v4Levels deve ser uma lista de simples ou media para ${name}`, { cause: error });
         }
       }
       const key = `${owner}/${repo}`.toLowerCase();

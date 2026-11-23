@@ -158,6 +158,8 @@ Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `
 
 O hook [guard.mjs](hooks/guard.mjs) roda antes de todo comando de terminal do Claude Code (Bash e PowerShell). Está registrado em `settings.json`. A configuração base (`hooks/guard.config.json`, vazia) é sobrescrita por `~/.claude/context/config.json`, onde ficam os `owners` e as `accounts` da máquina.
 
+A regra de merge de cada repositório vem do `skills/delegate/gravity-map.json` de `origin/main`, lido por `git show`. Se a leitura falhar ou o mapa estiver inválido, o guard nega o merge e diz como sair.
+
 | Regra | Onde vale | O que faz |
 |---|---|---|
 | Comando destrutivo | Em qualquer repositório | Nega apagar raiz, home ou drive, `taskkill /IM`, `Stop-Process -Name`, reset de banco do Prisma, script da internet direto no shell e `DROP` ou `TRUNCATE` por linha de comando. Pede confirmação em `push --force`, `reset --hard`, `clean -f`, `checkout -- .` e afins. |

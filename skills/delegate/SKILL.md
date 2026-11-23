@@ -60,6 +60,8 @@ Uma revisão por PR, feita pelo fornecedor que não executou, com o teto de roda
 
 Em `aviso`, hoje o modo de todos os repositórios, a final leve (`cross-reviewer` no código do Codex, `codex` no do Claude) é a final do simples e da média desde o merge da Task 1, e o orquestrador faz o merge com ela. `v4Levels` (`gravity-map.json`, Task 6) controla somente o `valer`, que é o merge automático da fila. Em `valer`, a final leve só vale num nível listado em `v4Levels`; fora dele, a final é pesada (`tech-lead` ou `argos`). Até a Task 6, nenhum nível está liberado e nenhum repositório está em `valer`.
 
+O `gravity-map.json` que decide o `mode`, o `v4Levels` e o `requireV4` é o de `origin/main` do `~/.claude`, lido por `git show`, tanto pela fila quanto pelo guard. Uma edição local ou uma branch do setup não muda a regra. Valor inválido em qualquer um dos três campos bloqueia, em vez de virar o padrão. Se o guard não conseguir ler o mapa, ele nega o merge: rode `git fetch` no `~/.claude`.
+
 Num PR misto simples ou médio, em `aviso` a final leve é `cross-reviewer` com as duas cruzadas no HEAD; `v4Levels` controla somente `valer`, onde a final leve só vale em nível listado, e fora dele a final é pesada (`tech-lead` ou `argos`). Hoje todos os repositórios estão em `aviso` e nenhum nível está liberado até a Task 6.
 
 - No PR, registre `Fluxo: V4`, `Executor: codex|claude|misto` e `Cartões: <id> <executor>, ...`, a partir da saída da ponte de cada despacho (`executor` ou `routedTo`).

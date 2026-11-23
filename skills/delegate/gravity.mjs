@@ -22,15 +22,19 @@ export function normalizeLevel(cardText) {
   return LEVELS.includes(level) ? level : 'alta';
 }
 
-function git(repoDir, ...args) {
+export function gitEnvWithoutRepoOverrides() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (GIT_REPO_ENV.has(key.toUpperCase())) delete env[key];
   }
+  return env;
+}
+
+function git(repoDir, ...args) {
   try {
     return execFileSync('git', args, {
       cwd: repoDir,
-      env,
+      env: gitEnvWithoutRepoOverrides(),
       timeout: 10_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -57,6 +61,32 @@ function readPolicy(repoDir, path, optional = false) {
   }
 }
 
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+export function validatePolicy(policy, identity) {
+  if (!isPlainObject(policy)) {
+    throw new Error('Invalid gravity policy for ' + identity + ': expected a plain object');
+  }
+  const { mode = 'aviso', v4Levels = [], requireV4 = false } = policy;
+  if (mode !== 'aviso' && mode !== 'valer') {
+    const error = new Error('Invalid mode in gravity policy for ' + identity + ': expected aviso or valer');
+    // Keep the diagnostic first when the error is stringified.
+    error.name = '';
+    throw error;
+  }
+  if (!Array.isArray(v4Levels) || Array.from(v4Levels).some((level) => level !== 'simples' && level !== 'media')) {
+    throw new Error('Invalid v4Levels in gravity policy for ' + identity + ': expected an array of simples or media');
+  }
+  if (typeof requireV4 !== 'boolean') {
+    throw new Error('Invalid requireV4 in gravity policy for ' + identity + ': expected a boolean');
+  }
+  return { mode, v4Levels, requireV4 };
+}
+
 export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '../..') } = {}) {
   const global = readPolicy(setupDir, 'skills/delegate/gravity-map.json');
   const origin = git(repoDir, 'remote', 'get-url', 'origin').trim();
@@ -64,24 +94,21 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
     .exec(origin)?.[1].toLowerCase();
   if (!identity) throw new Error('Cannot determine repository identity from origin in ' + repoDir);
 
-  const repo = Object.entries(global.repos ?? {})
-    .find(([name]) => name.toLowerCase() === identity)?.[1];
-  const requireV4 = repo?.requireV4;
-  if (requireV4 !== undefined && typeof requireV4 !== 'boolean') {
-    throw new Error('Invalid requireV4 in gravity policy for ' + identity + ': expected a boolean');
-  }
+  const { repos = {} } = global;
+  if (!isPlainObject(repos)) throw new Error('Invalid repos in gravity policy: expected a plain object');
+  const entry = Object.entries(repos).find(([name]) => name.toLowerCase() === identity);
+  const repo = entry ? entry[1] : {};
+  const fields = validatePolicy(repo, identity);
   const local = readPolicy(repoDir, '.claude/gravity.json', true);
-  const rules = [...global.default, ...(repo?.rules ?? []), ...(local.rules ?? [])];
+  const rules = [...global.default, ...(repo.rules ?? []), ...(local.rules ?? [])];
   if (rules.some((rule) => !LEVELS.includes(rule?.level))) {
     throw new Error('Invalid rule level in gravity policy for ' + identity);
   }
 
   return {
     rules,
-    mode: repo?.mode ?? 'aviso',
-    v4Levels: repo?.v4Levels ?? [],
-    requireV4: requireV4 ?? false,
-    deploy: repo?.deploy ?? false,
+    ...fields,
+    deploy: repo.deploy ?? false,
   };
 }
 

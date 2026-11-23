@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { loadPolicy } from '../gravity.mjs';
+import { loadPolicy, validatePolicy } from '../gravity.mjs';
 import { fakeGh } from './fake-gh.mjs';
 
 const queueUrl = new URL('../queue.mjs', import.meta.url);
@@ -139,7 +139,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, req
       ...overrides,
     });
     assert.equal(result.repo, REPO);
-    if (overrides.policy !== undefined || !('policy' in overrides)) assert.equal(result.mode, mode);
+    if (!('policy' in overrides)) assert.equal(result.mode, mode);
     assert.equal(typeof result.paused, 'boolean');
     assert.ok(Array.isArray(result.decisions));
     return result;
@@ -193,6 +193,43 @@ test('arrival order uses createdAt and holds the child until its parent is merge
   Object.assign(parent, { state: 'MERGED', mergedAt: MERGED, mergeCommit: { oid: OLD_SHA } });
   decision(await run(), 2, 'MERGE');
 });
+
+for (const [field, invalid] of [
+  ['mode', 'VALER'],
+  ['v4Levels', ['urgente']],
+  ['requireV4', 'true'],
+]) {
+  test(`valer-hardening policy: queue blocks an injected ${field}=${JSON.stringify(invalid)}`, async (t) => {
+    const { addPr, policy, run } = fixture(t);
+    const pr = addPr(1);
+    finalReview(pr);
+
+    const omitted = { ...policy, mode: undefined, v4Levels: undefined, requireV4: undefined };
+    decision(await run({ policy: omitted }), pr.number, 'MERGE');
+
+    const malformed = { ...policy, [field]: invalid };
+    decision(await run({ policy: malformed }), pr.number, 'BLOCK', new RegExp(`\\b${field}\\b`));
+  });
+}
+
+for (const policy of ['valer', 5, []]) {
+  test(`valer-hardening sec: queue blocks an injected policy=${JSON.stringify(policy)} with the validation message`, async (t) => {
+    const { addPr, run } = fixture(t);
+    const pr = addPr(1);
+    finalReview(pr);
+
+    let result;
+    await assert.doesNotReject(async () => {
+      result = await run({ policy });
+    }, 'Expected the queue to return a BLOCK decision for malformed policy');
+    decision(result, pr.number, 'BLOCK');
+    assert.throws(() => validatePolicy(policy, REPO), (error) => {
+      assert.ok(error.message);
+      assert.ok(result.decisions[0].reasons.some((reason) => reason.includes(error.message)));
+      return true;
+    });
+  });
+}
 
 test('declared gravity controls approvals on documentation-only changes', async (t) => {
   const { addPr, run } = fixture(t);

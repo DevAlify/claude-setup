@@ -138,7 +138,8 @@ export function evaluateMerge({
         : undefined;
       if (!hasFinalReview(false, lightReviewer)) {
         const reviewers = lightReviewer ? `tech-lead, Argos ou ${lightReviewer}` : "tech-lead ou Argos";
-        reasons.push(`falta final-review APPROVE de ${reviewers} no HEAD atual.`);
+        const levelNote = effectiveLevel !== "alta" && !lightReviewer ? ` (nível ${effectiveLevel} fora de v4Levels)` : "";
+        reasons.push(`falta final-review APPROVE de ${reviewers} no HEAD atual${levelNote}.`);
       }
     }
   } else {
