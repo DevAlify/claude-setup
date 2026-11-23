@@ -3,6 +3,7 @@ const GATE_NAMES = new Set(["aceite", "ux", "dependencias", "seguranca"]);
 const EMPTY_GATES = new Set(["", "-", "nenhum", "none"]);
 const LEVELS = new Map([["simples", "simples"], ["media", "media"], ["alta", "alta"], ["alto", "alta"]]);
 const FINAL_REVIEW = /^final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})$/;
+const AVISO_REVIEWERS = ["cross-reviewer", "codex", "tech-lead"];
 
 export function normalizeLevel(level) {
   const value = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart();
@@ -74,11 +75,11 @@ export function evaluateMerge({
     const hasCurrentFinalReview = () => entries.some(({ lines, author }) => lines.some((line) => {
       const approval = FINAL_REVIEW.exec(line);
       if (!approval) return false;
-      const [, , sha] = approval;
-      return sha.length === 40 && sha.toLowerCase() === head && isAllowedAuthor(author);
+      const [, reviewer, sha] = approval;
+      return AVISO_REVIEWERS.includes(reviewer) && sha.length === 40 && sha.toLowerCase() === head && isAllowedAuthor(author);
     }));
     if (!reasons.length && reviewDecision !== "APPROVED" && !hasCurrentFinalReview()) {
-      reasons.push(`sem revisão final válida para o commit ${head}. Peça o parecer do revisor e registre um comentário no PR com uma linha: final-review: APPROVE <revisor> <sha> (sha = HEAD atual completo do PR, 40 hex). Push novo invalida a aprovação.`);
+      reasons.push(`sem revisão final válida para o commit ${head}. Peça o parecer do revisor e registre um comentário no PR com uma linha: final-review: APPROVE <revisor> <sha> (sha = HEAD atual completo do PR, 40 hex). Revisores aceitos: ${AVISO_REVIEWERS.join(", ")}. Push novo invalida a aprovação.`);
     }
     return { ok: reasons.length === 0, reasons };
   }

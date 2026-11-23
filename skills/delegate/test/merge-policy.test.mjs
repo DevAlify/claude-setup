@@ -370,6 +370,18 @@ function expectAvisoFinalReviewDenied(overrides) {
   assert.ok(reasons[0].includes('sha = HEAD atual completo do PR, 40 hex'), reasons[0]);
 }
 
+test('aviso-reviewer: only V4 reviewer names authorize the current HEAD from the owner', () => {
+  const reviewers = ['cross-reviewer', 'codex', 'tech-lead'];
+  const options = { mode: 'aviso', allowedAuthors: ['owner'] };
+  const approval = (reviewer) => comment(`final-review: APPROVE ${reviewer} ${HEAD}`, 'owner');
+
+  const [reason] = expectMerge(false, { ...options, comments: [approval('fulano')] });
+  for (const reviewer of reviewers) {
+    assert.ok(reason.includes(reviewer), reason);
+    expectMerge(true, { ...options, comments: [approval(reviewer)] });
+  }
+});
+
 for (const length of [7, 12, 39]) {
   test(`aviso-strict: A/E rejects a ${length}-character final-review HEAD prefix with full SHA guidance`, () => {
     expectAvisoFinalReviewDenied({
@@ -489,11 +501,11 @@ test('argos-removed: a high-risk PR in valer requires the owner to approve as te
   assert.ok(reasons.includes('falta final-review APPROVE de tech-lead no HEAD atual.'));
 });
 
-test('aviso-strict: B accepts an unknown reviewer when allowedAuthors is omitted', () => {
+test('aviso-strict: B accepts a known reviewer when allowedAuthors is omitted', () => {
   expectMerge(true, {
     mode: 'aviso',
     level: 'media',
-    comments: [comment(`final-review: APPROVE example-reviewer ${HEAD}`, 'example-author')],
+    comments: [comment(final.body, 'example-author')],
   });
 });
 
@@ -503,9 +515,9 @@ test('aviso-strict: B requires an allowed author for a regular final review', ()
   expectAvisoFinalReviewDenied({ ...options, comments: [comment(final.body, 'example-author')] });
 });
 
-test('aviso-strict: B requires the owner and full HEAD for a line naming Argos', () => {
+test('aviso-strict: B rejects a tech-lead line from the former Argos account or for an abbreviated HEAD', () => {
   const options = { allowedAuthors: ['reviewer'], argosAuthor: 'house-argos' };
-  const body = `final-review: APPROVE argos ${HEAD}`;
+  const { body } = final;
   expectMerge(true, { ...options, mode: 'aviso', comments: [comment(body)] });
   expectAvisoFinalReviewDenied({ ...options, comments: [comment(body, 'house-argos')] });
   expectAvisoFinalReviewDenied({ ...options, comments: [comment(body.replace(HEAD, HEAD.slice(0, 7)))] });
