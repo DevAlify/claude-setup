@@ -1233,12 +1233,12 @@ test('valer without allowedAuthors blocks every PR and issues no merge', async (
 });
 
 for (const conclusion of ['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required']) {
-  test('broken main CI (' + conclusion + ') pauses a repository without deploy and every PR waits', async (t) => {
+  test('queue-robust: 1 broken main CI (' + conclusion + ') pauses a repository without deploy', async (t) => {
     const { addPr, checkRuns, local, run, github, stateFile } = fixture(t);
     addPr(1);
     addPr(2);
     checkRuns.set(local('rev-parse', MAIN).trim(), [
-      { name: 'lint', status: 'completed', conclusion: 'success' },
+      { name: conclusion === 'cancelled' ? 'lint' : 'ci', status: 'completed', conclusion: 'success' },
       { name: 'ci', status: 'completed', conclusion },
     ]);
 
@@ -1246,6 +1246,26 @@ for (const conclusion of ['failure', 'timed_out', 'cancelled', 'startup_failure'
     assertPaused(result, stateFile, /main/i);
     for (const number of [1, 2]) decision(result, number, 'WAIT');
     assert.deepEqual(github.mergeCalls(), []);
+  });
+}
+
+for (const successIn of ['the latest runs', 'the run history']) {
+  test('queue-robust: 1 a same-name success in ' + successIn + ' clears a cancellation on main', async (t) => {
+    const { addPr, base, run, github, stateFile } = fixture(t);
+    const pr = addPr(1);
+    const cancelledPage = { check_runs: [{ name: 'ci', status: 'completed', conclusion: 'cancelled' }] };
+    const successPage = { check_runs: [{ name: 'ci', status: 'completed', conclusion: 'success' }] };
+    const gh = (args) => {
+      if (args[0] !== 'api' || !args[1].includes('/commits/' + base + '/check-runs')) return github.gh(args);
+      const includesSuccess = successIn === 'the latest runs' || args[1].includes('filter=all');
+      return JSON.stringify(includesSuccess ? [cancelledPage, successPage] : [cancelledPage]);
+    };
+
+    const result = await run({ apply: true, gh });
+    assert.equal(result.paused, false);
+    decision(result, 1, 'MERGE', undefined, true);
+    assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+    assert.equal(existsSync(stateFile), false);
   });
 }
 
@@ -1264,10 +1284,11 @@ for (const [name, runs] of [['empty', []], ['pending only', [{ name: 'ci', statu
 }
 
 for (const [name, fields] of [
-  ['pending check', { statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] }],
-  ['blocked merge state', { mergeStateStatus: 'BLOCKED' }],
+  ['stalled CI (pending check)', { statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] }],
+  ['queue-robust: 2 stalled CI (pending check without typename)', { statusCheckRollup: [{ name: 'ci', status: 'IN_PROGRESS' }] }],
+  ['stalled CI (blocked merge state)', { mergeStateStatus: 'BLOCKED' }],
 ]) {
-  test('stalled CI (' + name + ') needs final-review on the current HEAD', async (t) => {
+  test(name + ' needs final-review on the current HEAD', async (t) => {
     const { addPr, run } = fixture(t);
     const pr = addPr(1, fields);
 
@@ -1330,8 +1351,12 @@ for (const [name, check] of [
   ['failed CheckRun', { __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
   ['StatusContext FAILURE', { __typename: 'StatusContext', context: 'ci', state: 'FAILURE' }],
   ['StatusContext ERROR', { __typename: 'StatusContext', context: 'ci', state: 'ERROR' }],
+  ['failure without typename', { name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
+  ['error state without typename', { context: 'ci', state: 'ERROR' }],
+  ['unknown format', { name: 'ci' }],
+  ['cancelled without typename', { name: 'ci', status: 'COMPLETED', conclusion: 'CANCELLED' }],
 ]) {
-  test('PR CI failure (' + name + ') blocks the PR even with final-review', async (t) => {
+  test('queue-robust: 2 PR CI failure (' + name + ') blocks the PR even with final-review', async (t) => {
     const { addPr, run, github } = fixture(t);
     const pr = addPr(1, { statusCheckRollup: [check] });
     finalReview(pr);

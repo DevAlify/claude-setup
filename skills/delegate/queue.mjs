@@ -47,15 +47,36 @@ function remoteMain(git) {
   return git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main']).trim().split(/\s+/)[0];
 }
 
-function brokenMain(gh, repo, base) {
-  const output = JSON.parse(gh(['api', `repos/${repo}/commits/${base}/check-runs?per_page=100`, '--paginate', '--slurp']));
+function mainCheckRuns(gh, repo, base, filter) {
+  const endpoint = `repos/${repo}/commits/${base}/check-runs?per_page=100&filter=${filter}`;
+  const output = JSON.parse(gh(['api', endpoint, '--paginate', '--slurp']));
   const pages = Array.isArray(output) ? output : [output];
-  return pages.some(({ check_runs }) => check_runs.some(({ conclusion }) => FAILED_CONCLUSIONS.has(conclusion?.toUpperCase())));
+  return pages.flatMap(({ check_runs }) => check_runs);
 }
 
-function failedPrCheck({ __typename, conclusion, state }) {
-  if (__typename === 'CheckRun') return conclusion === 'ERROR' || FAILED_CONCLUSIONS.has(conclusion);
-  return __typename === 'StatusContext' && (state === 'FAILURE' || state === 'ERROR');
+function brokenMain(gh, repo, base) {
+  const cancelled = new Set();
+  const successful = new Set();
+  for (const { name, conclusion } of mainCheckRuns(gh, repo, base, 'latest')) {
+    const result = conclusion?.toUpperCase();
+    if (result === 'SUCCESS' && name) successful.add(name);
+    if (result === 'CANCELLED') cancelled.add(name);
+    else if (FAILED_CONCLUSIONS.has(result)) return true;
+  }
+
+  const unresolved = [...cancelled].filter((name) => !successful.has(name));
+  if (!unresolved.length) return false;
+
+  // The latest filter can hide earlier successful runs on the same commit.
+  for (const { name, conclusion } of mainCheckRuns(gh, repo, base, 'all')) {
+    if (name && conclusion?.toUpperCase() === 'SUCCESS') successful.add(name);
+  }
+  return unresolved.some((name) => !successful.has(name));
+}
+
+function failedPrCheck({ conclusion, state, status }) {
+  return FAILED_CONCLUSIONS.has(conclusion) || conclusion === 'ERROR'
+    || state === 'FAILURE' || state === 'ERROR' || (!conclusion && !state && !status);
 }
 
 function paths(git, range) {
