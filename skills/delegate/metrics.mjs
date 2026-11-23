@@ -6,9 +6,11 @@ import { parseArgs } from 'node:util';
 import { normalizeLevel } from './gravity.mjs';
 
 const HOUR = 3600e3;
+const DAY = 24 * HOUR;
+const PLANNER_WINDOW_DAYS = 14;
 const LEVELS = ['simples', 'media', 'alta'];
 const RECORD = /^review-record:[ \t]+(.*)$/;
-const SMOKE = /^smoke:[ \t]+(?:PASS|FAIL)[ \t]+([a-f0-9]{40})$/i;
+const SMOKE = /^smoke:[ \t]+(?:PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const SHADOW = /^shadow-review:[ \t]+(?:APPROVE|CHANGES_REQUIRED)[ \t]+tech-lead[ \t]+([a-fA-F0-9]{40})[ \t]+achados=(\d+)$/;
 const READY_APPROX = 'Pronto para revisão é aproximado pelo horário do último commit do cartão; vale a abertura do PR quando o PR está sem último commit ou quando o último commit veio depois da primeira revisão.';
 
@@ -109,7 +111,7 @@ function summarizeShadow(reviews, truncated) {
   };
 }
 
-export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = new Set(), now = Date.now(), allowedAuthors = [], authorsByRepo = new Map() }) {
+export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = new Set(), since, now = Date.now(), allowedAuthors = [], authorsByRepo = new Map() }) {
   const allowed = new Set(allowedAuthors.map((a) => a.toLowerCase()));
   const created = new Map(issues.map((i) => [i.id, i.createdAt]));
   const all = prs.map((p) => describe(p, authorsByRepo.get(p.repo) ?? allowed));
@@ -204,8 +206,12 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
   const verified = merged.filter((d) => d.verified);
   const fixed = verified.filter((v) => merged.some((f) => f.fixes === String(v.pr.number) && f.pr.repo === v.pr.repo
     && Date.parse(f.pr.mergedAt) > Date.parse(v.pr.mergedAt)));
-  const windowDays = 14;
-  const windowStart = now - windowDays * DAY;
+  const plannerStart = now - PLANNER_WINDOW_DAYS * DAY;
+  const collectedFrom = Date.parse(since);
+  const windowStart = collectedFrom > plannerStart ? collectedFrom : plannerStart;
+  const windowDays = Math.max(0, Math.floor((now - windowStart) / DAY));
+  const incomplete = windowDays < PLANNER_WINDOW_DAYS || truncatedRepos.size > 0 ||
+    merged.some(({ pr }) => pr.truncated && Date.parse(pr.mergedAt) >= windowStart && Date.parse(pr.mergedAt) <= now);
   const recentSimples = merged.filter(({ initial, pr }) => {
     const mergedAt = Date.parse(pr.mergedAt);
     return initial === 'simples' && mergedAt >= windowStart && mergedAt <= now;
@@ -222,7 +228,7 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
     byProvider: Object.fromEntries(Object.entries(tally).map(([k, v]) =>
       [k, { deliveries: v.deliveries, tokensPerDelivery: v.withUsage ? v.tokens / v.withUsage : 0 }])),
     deploys: { verified: verified.length, withHotfixOrRollback: fixed.length, fraction: verified.length ? fixed.length / verified.length : 0 },
-    plannerTrigger: { windowDays, candidates, promoted, fraction, fired: candidates > 0 && fraction > 0.10 },
+    plannerTrigger: { windowDays, candidates, promoted, fraction, fired: candidates > 0 && fraction > 0.10, incomplete },
   };
 }
 
@@ -247,7 +253,7 @@ export function render(out) {
   rows.push(`metrics: ${out.readyForReviewApprox}`);
   const trigger = out.plannerTrigger;
   if (trigger?.fired) {
-    rows.push(`gatilho: planner ${(trigger.fraction * 100).toFixed(2)}% (${trigger.promoted}/${trigger.candidates}) - apertar o critério do planner`);
+    rows.push(`gatilho: planner ${(trigger.fraction * 100).toFixed(2)}% (${trigger.promoted}/${trigger.candidates})${trigger.incomplete ? ' (parcial)' : ''} - apertar o critério do planner`);
   }
   return rows;
 }
@@ -256,11 +262,33 @@ const run = (bin, args, env) => execFileSync(bin, args, { env, encoding: 'utf8',
 
 const PAGE = 30;
 const SEARCH_LIMIT = 1000;
-const DAY = 24 * HOUR;
 const isoDay = (date) => new Date(date).toISOString().slice(0, 10);
 
-async function collectMerged(gh, repo, since, today) {
+function searchErrorMessage(error, env = process.env) {
+  // CLI stderr may include a request trace. Keep only the gh diagnostic.
+  const diagnostic = typeof error?.stderr === 'string'
+    ? error.stderr.split(/\r?\n/).find((line) => line.startsWith('gh: '))
+    : error?.message?.split(/\r?\n/)[0];
+  let message = (diagnostic ?? '').split(/\b(?:proxy-)?authorization["']?\s*:/i)[0]
+    .replace(/\b(?:Bearer|Basic|token)\s+\S+|\b(?:gh[pousr]_|github_pat_)[a-z0-9_]+/gi, '[oculto]');
+  for (const token of [env.GH_TOKEN, env.GITHUB_TOKEN]) {
+    if (token) message = message.replaceAll(token, '[oculto]');
+  }
+  return message.trim() || error?.code || error?.status || 'erro';
+}
+
+async function collectMerged(gh, repo, since, today, warnings) {
   const prs = new Map();
+  let hitLimit = false;
+  async function readSubwindow(from, until) {
+    try {
+      return await readWindow(from, until);
+    } catch (error) {
+      warnings.push(`gh: ${repo} coleta de mergeados falhou na janela ${from} a ${until} (${searchErrorMessage(error)})`);
+      return false;
+    }
+  }
+
   async function readWindow(from, until) {
     const raw = [];
     for (let page = 1; raw.length < SEARCH_LIMIT; page++) {
@@ -272,19 +300,26 @@ async function collectMerged(gh, repo, since, today) {
     if (until && raw.some(({ mergedAt }) => {
       const day = mergedAt?.slice(0, 10);
       return !day || day < from || day > until;
-    })) return false;
+    })) {
+      hitLimit = true;
+      return false;
+    }
     for (const pr of raw) prs.set(pr.number, pr);
     if (raw.length < SEARCH_LIMIT) return true;
 
     const start = Date.parse(from), end = Date.parse(until ?? today);
-    if (!(start < end)) return false;
+    if (!(start < end)) {
+      hitLimit = true;
+      return false;
+    }
     const midpoint = start + Math.floor((end - start) / DAY / 2) * DAY;
-    const olderComplete = await readWindow(from, isoDay(midpoint)).catch(() => false);
-    const newerComplete = await readWindow(isoDay(midpoint + DAY), until ?? today).catch(() => false);
+    const olderComplete = await readSubwindow(from, isoDay(midpoint));
+    const newerComplete = await readSubwindow(isoDay(midpoint + DAY), until ?? today);
     return olderComplete && newerComplete;
   }
 
   const complete = await readWindow(since);
+  if (hitLimit) warnings.push(`gh: ${repo} a busca atingiu o limite de 1.000 mergeados; o resultado pode estar truncado`);
   return { prs, complete };
 }
 
@@ -317,13 +352,10 @@ export async function collect({ gh, linear, since, repos }) {
   const today = isoDay(Date.now());
   for (const repo of repos) {
     try {
-      const { prs: raw, complete } = await collectMerged(gh, repo, since, today);
-      if (!complete) {
-        truncatedRepos.add(repo);
-        warnings.push(`gh: ${repo} a busca atingiu o limite de 1.000 mergeados; o resultado pode estar truncado`);
-      }
+      const { prs: raw, complete } = await collectMerged(gh, repo, since, today, warnings);
+      if (!complete) truncatedRepos.add(repo);
       try {
-        for (const pr of await gh.openPrs({ repo })) {
+        for (const pr of await gh.openPrs({ repo, warn: (message) => warnings.push(`gh: ${repo} ${message}`) })) {
           if (!raw.has(pr.number) && (pr.mergedAt || pr.state !== 'CLOSED')) raw.set(pr.number, pr);
         }
       } catch (error) {
@@ -338,6 +370,7 @@ export async function collect({ gh, linear, since, repos }) {
           comments: comments.map(({ body, createdAt, lastEditedAt, includesCreatedEdit, author }) => ({ body, createdAt, lastEditedAt, includesCreatedEdit, author })) });
       }
     } catch (error) {
+      truncatedRepos.add(repo);
       warnings.push(`gh: ${repo} ignorado (${error.code ?? error.status ?? 'erro'})`);
     }
   }
@@ -374,7 +407,13 @@ function realGh(envFor) {
   const fetchPage = (repo, q, after) => {
     const args = ['api', 'graphql', '-f', `query=${QUERY}`, '-f', `q=${q}`];
     if (after) args.push('-f', `after=${after}`);
-    const { search } = JSON.parse(run('gh', args, envFor(repo))).data;
+    const env = envFor(repo);
+    let search;
+    try {
+      ({ search } = JSON.parse(run('gh', args, env)).data);
+    } catch (error) {
+      throw Object.assign(new Error(searchErrorMessage(error, env)), { code: error.code, status: error.status });
+    }
     const prs = search.nodes.filter((n) => n.number).map((n) => ({ ...n, labels: n.labels.nodes,
       commits: [n.first.nodes[0]?.commit, n.last.nodes[0]?.commit].filter(Boolean), comments: n.comments.nodes, commentsPageInfo: n.comments.pageInfo }));
     return { prs, next: search.pageInfo.hasNextPage ? search.pageInfo.endCursor : undefined };
@@ -394,12 +433,22 @@ function realGh(envFor) {
       const { nodes, pageInfo } = JSON.parse(run('gh', args, envFor(repo))).data.repository.pullRequest.comments;
       return { comments: nodes, commentsPageInfo: pageInfo };
     },
-    async openPrs({ repo }) {
+    async openPrs({ repo, warn }) {
       const all = [];
+      const seen = new Set();
       for (let after; ;) {
         const { prs, next } = fetchPage(repo, `repo:${repo} is:pr is:open`, after);
+        if (all.length + prs.length >= SEARCH_LIMIT) {
+          warn('a busca de abertos atingiu o limite de 1.000 PRs; o resultado pode estar truncado');
+          return all.concat(prs.slice(0, SEARCH_LIMIT - all.length));
+        }
         all.push(...prs);
         if (!next) return all;
+        if (seen.has(next)) {
+          warn('a busca de abertos retornou um cursor repetido; o resultado pode estar truncado');
+          return all;
+        }
+        seen.add(next);
         after = next;
       }
     },
@@ -420,12 +469,13 @@ export async function main(args, { runsDir }) {
   try { config = JSON.parse(readFileSync(join(homedir(), '.claude', 'context', 'config.json'), 'utf8')); } catch { /* no local context: no owners */ }
   const warnings = [];
   const envs = new Map();
-  const argosAuthor = config.argosAuthor || 'argos-bot';
-  if (!config.argosAuthor) warnings.push('metrics: aviso: argosAuthor ausente, usando argos-bot.');
+  const argosAuthor = typeof config.argosAuthor === 'string' ? config.argosAuthor.trim() : '';
+  if (!argosAuthor) warnings.push('metrics: aviso: argosAuthor ausente. Os sinais do Argos não contam.');
   const accounts = new Map(Object.entries(config.accounts ?? {}).map(([owner, account]) => [owner.toLowerCase(), account]));
   const repos = [];
   for (const owner of config.owners ?? []) {
     const account = accounts.get(owner.toLowerCase());
+    if (!account) warnings.push(`metrics: aviso: dono ${owner} sem conta em accounts.`);
     try {
       const env = { ...process.env };
       if (account) env.GH_TOKEN = run('gh', ['auth', 'token', '--user', account], process.env).trim();
@@ -450,5 +500,9 @@ export async function main(args, { runsDir }) {
     const account = accounts.get(repo.split('/')[0].toLowerCase());
     return [repo, new Set([account, argosAuthor].filter(Boolean).map((login) => login.toLowerCase()))];
   }));
-  return { lines: [...warnings, ...render(aggregate({ prs, metas, issues, truncatedRepos, now: Date.now(), authorsByRepo }))], status: 'completed' };
+  const out = aggregate({ prs, metas, issues, truncatedRepos, since, now: Date.now(), authorsByRepo });
+  if (out.plannerTrigger.windowDays < PLANNER_WINDOW_DAYS) {
+    warnings.push(`metrics: aviso: plannerTrigger tem ${out.plannerTrigger.windowDays} dias dos ${PLANNER_WINDOW_DAYS} previstos.`);
+  }
+  return { lines: [...warnings, ...render(out)], status: 'completed' };
 }
