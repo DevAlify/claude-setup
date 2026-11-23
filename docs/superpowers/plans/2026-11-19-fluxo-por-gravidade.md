@@ -431,6 +431,8 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
   - Task 19, pausa e reversão por repositório, com a UMB-248 (#110);
   - Task 20, segurança periódica no lugar da trava da leva (#111);
   - Task 18, cancelada em 23/11/2026: o Alify aposentou o Argos (o `syphraax/ops#18` foi fechado sem merge).
+- **Feito nesta leva:** Argos fora dos textos (#117), do código (#119) e do contexto local (`claude-context` #10); guard com a pausa da fila, os gates pelos arquivos e as regras locais (#118); este PR: nome do revisor na final em `aviso`, dica do `--resume` com a evidência, `origin` com apelido ssh no guard, `..` dentro de nome no `gravity.mjs`, piso `alta` dos agentes revisores e exceção do passo 9 em `valer`.
+- **Infra do Argos (23/11/2026):** o serviço `pr-reviewer` foi apagado do Coolify da VPS da syphrax (app, containers e imagens). O token da API do Coolify em `/root/.coolify/api-token` foi gerado de novo pelo Alify; o anterior era recusado com 401.
 - **Issues que bloqueavam o `valer`, fechadas em 23/11/2026:**
   - UMB-244, health check e sinal do `release-verifier` (#105);
   - UMB-245, SHA completo nos sinais de aprovação em `valer` (#106);
@@ -447,17 +449,14 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
   - continua desligado: `valer` em qualquer repositório, `v4Levels` preenchido e `requireV4`.
 - **Ensaio da Task 19 no setup (23/11/2026):** `queue: DevAlify/claude-setup modo=aviso pausado=não`; `--pause`, simulação com `pausado=sim` e `--resume` com evidência funcionaram na máquina Windows.
 - **Ainda bloqueia o `valer`:**
-  - o guard lendo a pausa da fila, os gates pelos arquivos e as regras locais (PR em revisão em 23/11/2026);
-  - a exceção do PR só de texto (passo 9 da skill) precisa ser acertada com `memory/**` em `media`;
-  - decidir se os agentes revisores (`tech-lead`, `security-reviewer`, `cross-reviewer` e `release-verifier`) sobem para piso `alta`;
-  - a Onda 3 (Tasks 21 a 23): o critério de observação não pode ser cumprido antes de cinco dias com a medição corrigida, que entrou em 23/11/2026.
+  - a Onda 3 (Tasks 21 a 23) e o critério de observação: 10 PRs simples em pelo menos 5 dias, com `so-final=0`, contados a partir da medição corrigida de 23/11/2026.
 - **Minor aceitos nesta leva:**
-  - na fila: duas gravações de estado quase simultâneas podem se sobrepor; um merge já disparado não é interrompido pelo `--pause`; o instante da retomada vem do relógio local; o nome do arquivo de estado troca `/` por `-`; sobrou um padrão morto `argos-bot`, sem efeito;
+  - na fila: duas gravações de estado quase simultâneas podem se sobrepor; um merge já disparado não é interrompido pelo `--pause`; o instante da retomada vem do relógio local; o nome do arquivo de estado troca `/` por `-`;
   - no guard: `>|` é cortado como pipe e o `*` colado ao `>` some também em Bash (os dois já existiam);
   - na medição: `review-record` editado conta, e os campos do corpo do PR não filtram o autor do PR;
   - A UMB-247 continua juntando os Minor das Tasks 12, 13, 14 e 16.
 - **Lições desta leva, para os próximos cartões:**
-  - quatro revisões pegaram erro do cartão, não do executor: a frase "o FAIL prevalece" (#105), a recusa abreviada ignorada (#106), o fallback `argos-bot` pedido pela issue (#107) e a pausa do nível pelo nível final (#110). Em regra de merge, o cartão precisa separar aprovação de recusa e dizer de onde vem cada confiança;
+  - quatro revisões pegaram erro do cartão, não do executor: a frase "o FAIL prevalece" (#105), a recusa abreviada ignorada (#106), o fallback pedido pela issue (#107) e a pausa do nível pelo nível final (#110). Em regra de merge, o cartão precisa separar aprovação de recusa e dizer de onde vem cada confiança;
   - o Codex recusou montar entradas que forjam sinais; o teste com marcadores inertes prova a mesma propriedade;
   - um `gh pr merge` com redirecionamento era negado pelo guard com "falha no gh" (corrigido no #108).
-- **Próximo passo:** pela ordem de impacto: o PR do guard (a pausa da fila e os gates) em revisão; a exceção do PR de texto com `memory/**`; a decisão sobre os revisores em `alta`. A Onda 3 só depois disso e de cinco dias de medição.
+- **Próximo passo:** concluir a observação; depois de 28/11/2026, executar a Onda 3 e retirar o motivo `share`.
