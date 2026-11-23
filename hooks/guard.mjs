@@ -495,9 +495,9 @@ function mergeRule(tokens, ctx, cwd, warn) {
     }
     const simplePause = floor === "simples" && state?.pausedLevels?.simples;
     if (state?.paused === true) {
-      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com queue <repo> --resume.`);
+      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com delegate.mjs queue <repo> --resume "<evidência>".`);
     } else if (simplePause && !hasTechLeadApproval(input, authors.allowedAuthors)) {
-      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual.`);
+      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual. Retome com delegate.mjs queue <repo> --resume "<evidência>" --level simples.`);
     }
     if (!legacy && target && reasons.length) return rule("deny", withLocalPolicyIssue().join(" "));
     const advisoryResult = () => {

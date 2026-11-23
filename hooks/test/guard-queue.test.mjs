@@ -99,7 +99,7 @@ test("guard-queue: 1 valer blocks a paused repository", () => {
   const result = realMerge({ state: repoPause, prChanges: { comments: [...simpleSignals, sign(techLead)] } });
   assert.equal(result?.decision, "deny");
   assert.match(result.reason, /pausado.*maintenance window/i);
-  assert.match(result.reason, /queue <repo> --resume/);
+  assert.match(result.reason, /Retome com delegate\.mjs queue <repo> --resume "<evidência>"\./);
 });
 
 for (const [scenario, approval, guardConfig] of [
@@ -154,6 +154,7 @@ test("guard-queue: 1 a simple path floor is still paused when the declared level
   });
   assert.equal(result?.decision, "deny");
   assert.match(result.reason, /simples pausado/);
+  assert.match(result.reason, /Retome com delegate\.mjs queue <repo> --resume "<evidência>" --level simples\./);
 });
 
 for (const [scenario, state] of [["missing", undefined], ["resumed", { paused: false, reason: repoPause.reason }]]) {
