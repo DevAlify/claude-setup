@@ -455,7 +455,6 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
   - na fila: duas gravações de estado quase simultâneas podem se sobrepor; um merge já disparado não é interrompido pelo `--pause`; o instante da retomada vem do relógio local; o nome do arquivo de estado troca `/` por `-`; sobrou um padrão morto `argos-bot`, sem efeito;
   - no guard: `>|` é cortado como pipe e o `*` colado ao `>` some também em Bash (os dois já existiam);
   - na medição: `review-record` editado conta, e os campos do corpo do PR não filtram o autor do PR;
-  - nos textos: `skills/plan-with-proof/SKILL.md` e `agents/tech-lead.md` dizem "SHA do último commit" sem "completo"; o passo 4c do `start` cita o mapa com caminho relativo; o item "Mockup" da skill `delegate` traz a exceção do `Requer:` depois de "remova a worktree";
   - A UMB-247 continua juntando os Minor das Tasks 12, 13, 14 e 16.
 - **Lições desta leva, para os próximos cartões:**
   - quatro revisões pegaram erro do cartão, não do executor: a frase "o FAIL prevalece" (#105), a recusa abreviada ignorada (#106), o fallback `argos-bot` pedido pela issue (#107) e a pausa do nível pelo nível final (#110). Em regra de merge, o cartão precisa separar aprovação de recusa e dizer de onde vem cada confiança;
