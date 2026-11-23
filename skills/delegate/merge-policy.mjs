@@ -4,7 +4,7 @@ const EMPTY_GATES = new Set(["", "-", "nenhum", "none"]);
 const LEVELS = new Map([["simples", "simples"], ["media", "media"], ["alta", "alta"], ["alto", "alta"]]);
 const FINAL_REVIEW = /^final-review:\s*APPROVE\s+(\S+)\s+([0-9a-fA-F]{7,40})$/;
 
-function normalizeLevel(level) {
+export function normalizeLevel(level) {
   const value = String(level ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart();
   const firstTerm = value.replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0];
   return LEVELS.get(firstTerm.replace(/\p{P}+$/u, "")) ?? "alta";

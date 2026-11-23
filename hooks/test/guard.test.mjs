@@ -364,9 +364,11 @@ test("merge integration: invalid PR URL denies in valer and preserves approval i
 const REAL_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer" } } });
 const AVISO_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso" } } });
 const GRAVITY_MAP_REF = "refs/remotes/origin/main:skills/delegate/gravity-map.json";
+const LOCAL_POLICY_PATH = ".claude/gravity.json";
+const LOCAL_POLICY_REF = `refs/remotes/origin/main:${LOCAL_POLICY_PATH}`;
 async function realMerge({
   map = REAL_MAP, originMap = map ?? AVISO_MAP, showError, elapsed = [],
-  command = MATCHED_MERGE, checkout = "syphraax", prChanges, onGitShow, showStderr = showError,
+  command = MATCHED_MERGE, prChanges, onGitShow, showStderr = showError,
 } = {}) {
   const { realDeps } = await import("../guard.mjs");
   const calls = [];
@@ -383,6 +385,14 @@ async function realMerge({
     },
     exec: (bin, args, opts) => {
       if (bin === "git") {
+        if (args[0] === "show" && args[1] === LOCAL_POLICY_REF) {
+          const stderr = `fatal: path '${LOCAL_POLICY_PATH}' does not exist in 'refs/remotes/origin/main'\n`;
+          throw Object.assign(new Error(stderr.trim()), { status: 128, stderr });
+        }
+        if (args[0] === "ls-tree") {
+          assert.deepEqual(args, ["ls-tree", "refs/remotes/origin/main", "--", LOCAL_POLICY_PATH]);
+          return "";
+        }
         gitCalls.push({ args, cwd: opts.cwd });
         if (args[0] === "show") {
           onGitShow?.(args, opts.env ?? process.env);
@@ -391,7 +401,7 @@ async function realMerge({
         }
         assert.deepEqual(args, ["remote", "get-url", "origin"]);
         gitTimeouts.push(opts.timeout);
-        return `https://github.com/${checkout}/checkout-repo.git`;
+        return "https://github.com/syphraax/real-repo.git";
       }
       now += elapsed[calls.length] ?? 0;
       calls.push({ args, timeout: opts.timeout, token: args[0] === "auth" ? undefined : opts.env.GH_TOKEN });
@@ -510,7 +520,9 @@ test("V4 acceptance: guard in aviso uses the V4 final review for a medium PR", a
 });
 
 test("merge integration: token lookups are cached separately by owner over the decision", async () => {
-  const { result, calls } = await realMerge({ checkout: "DevAlify", command: `${MATCHED_MERGE}; ${MATCHED_MERGE}` });
+  // The lookup selector and the canonical PR URL exercise separate owner credentials.
+  const lookup = `${MATCHED_MERGE} --repo DevAlify/real-repo`;
+  const { result, calls } = await realMerge({ command: `${lookup}; ${lookup}` });
   assert.equal(result, null);
   assert.deepEqual(calls.map(({ args }) => args[0]), ["auth", "pr", "auth", "api", "pr", "api"]);
 });

@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
-import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
+import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, requiredGates, validatePolicy } from "../skills/delegate/gravity.mjs";
+import { evaluateMerge, maskHtmlComments, normalizeLevel, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
+import { queueStateFile } from "../skills/delegate/queue.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
 
@@ -352,8 +353,41 @@ const PR_URL = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+\/?$/i;
 const GH_TIMEOUT = 6_000;
 const GIT_TIMEOUT = 8_000;
 const MERGE_TIMEOUT = 15_000;
+const ORIGIN_MAIN = "refs/remotes/origin/main";
+const LOCAL_POLICY_PATH = ".claude/gravity.json";
 const accountFor = (config, owner) => Object.entries(config?.accounts ?? {})
   .find(([key]) => key.toLowerCase() === String(owner).toLowerCase())?.[1];
+
+function* policyLines(body) {
+  let fence;
+  for (const line of maskHtmlComments(body).split(/\r\n?|\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+    } else if (marker) {
+      fence = marker[1];
+    } else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(line)) {
+      yield line.trim();
+    }
+  }
+}
+
+function hasTechLeadApproval({ comments, headSha }, allowedAuthors) {
+  const authors = new Set(allowedAuthors.map((author) => author.toLowerCase()));
+  const head = headSha.toLowerCase();
+  for (const { body, author } of comments) {
+    if (!authors.has(author?.toLowerCase())) continue;
+    for (const line of policyLines(body)) {
+      const approval = /^final-review:[ \t]*APPROVE[ \t]+tech-lead[ \t]+([0-9a-fA-F]{40})$/.exec(line);
+      if (approval?.[1].toLowerCase() === head) return true;
+    }
+  }
+  return false;
+}
+
+const pauseDetail = (pause) => (typeof pause.reason === "string"
+  ? Array.from(pause.reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim()).slice(0, 200).join("")
+  : "") || "motivo não informado";
 
 function mergeRule(tokens, ctx, cwd, warn) {
   const pos = [];
@@ -376,6 +410,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
   const url = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+/i.exec(pos[2] ?? "");
   const parts = (repo ?? "").split("/");
   const host = parts.length === 3 ? parts.shift() : url?.[1];
+  let localPolicyIssue;
   try {
     const explicitOwner = (parts.length === 2 && parts[0]) || url?.[2];
     const owner = explicitOwner ?? ctx.owner(cwd);
@@ -416,49 +451,85 @@ function mergeRule(tokens, ctx, cwd, warn) {
     };
     const legacy = mode !== "valer" ? evaluateMerge({ ...input, ...authors, mode }) : null;
     const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
-    if (legacy && pr.body === undefined && pr.mainSha === undefined) return legacyDenial;
-    if (input.labels.includes("no-automerge") && legacyDenial) return legacyDenial;
+    const skipAdvisoryEvaluation = legacy && (
+      (pr.body === undefined && pr.mainSha === undefined) || (input.labels.includes("no-automerge") && legacyDenial)
+    );
+    const lookupMainSha = () => {
+      try {
+        return pr.mainSha ?? ctx.deps.mainSha?.(baseOwner, name, target ? "github.com" : host, cwd);
+      } catch (error) {
+        ctx.deps.checkMergeDeadline?.();
+        if (!legacy) throw error;
+        // In aviso, a missing base shows up in the integrate warning.
+      }
+    };
+    // Finish the legacy checks before spending the remaining budget on local rules in aviso.
+    const advisoryMainSha = legacy && !skipAdvisoryEvaluation ? lookupMainSha() : undefined;
+    if (legacy) ctx.deps.checkMergeDeadline?.();
 
     const reasons = [];
     if (!legacy) {
       if (!target) reasons.push("a URL do PR retornada pelo gh não identifica um repositório no GitHub.");
       if (matchHead !== pr.headRefOid) reasons.push(`use --match-head-commit ${pr.headRefOid} para fixar o HEAD revisado do PR.`);
-      if (target && reasons.length) return rule("deny", reasons.join(" "));
     }
-    const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
-    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
+    // Match the queue's high-risk declaration without changing the guard's Gravidade defaults.
+    const highRisk = [...policyLines(pr.body)].some((line) => /^(?:[-+*][ \t]+)?(?:Risco:|\*\*Risco:\*\*)[ \t]*alt[oa]\b/i.test(line));
+    const declaredLevel = highRisk ? "alta" : /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
+    // gh reports only the destination path for a rename.
+    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length &&
+      !pr.files.some((file) => file?.changeType === "RENAMED")
       ? pr.files
       : null;
-    let level = legacy ? declaredLevel : "alta";
-    if (files) {
-      const declared = String(declaredLevel ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart()
-        .replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0].replace(/\p{P}+$/u, "");
-      const paths = files.map((file) => typeof file?.path === "string" ? file.path : null);
-      // gh reports only the destination path for a rename.
-      const floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
-      level = effectiveLevel(declared, floor);
-    }
-    const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
-    const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
-    let mainSha = pr.mainSha;
+    const paths = files?.map((file) => typeof file?.path === "string" ? file.path : null);
+    const { rules: localRules = [], issue, checkoutUnknown } =
+      ctx.deps.localMergePolicy?.(baseOwner, target?.[2], cwd) ?? {};
+    localPolicyIssue = issue;
+    const withLocalPolicyIssue = () => [...reasons, ...(localPolicyIssue ? [localPolicyIssue] : [])];
+    const floor = !paths || (!legacy && localPolicyIssue)
+      ? "alta"
+      : floorLevel(paths, { rules: [...rules, ...localRules] });
+    const level = effectiveLevel(normalizeLevel(declaredLevel), floor);
+    let state;
     try {
-      if (target || legacy) mainSha ??= ctx.deps.mainSha?.(baseOwner, name, target ? "github.com" : host, cwd);
+      if (baseOwner && name) state = ctx.deps.queueState?.(`${baseOwner}/${name}`);
     } catch (error) {
-      ctx.deps.checkMergeDeadline?.();
-      if (!legacy) throw error;
-      // In aviso, a missing base shows up in the integrate warning.
+      reasons.push(error.message);
     }
+    const simplePause = floor === "simples" && state?.pausedLevels?.simples;
+    if (state?.paused === true) {
+      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com queue <repo> --resume.`);
+    } else if (simplePause && !hasTechLeadApproval(input, authors.allowedAuthors)) {
+      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual.`);
+    }
+    if (!legacy && target && reasons.length) return rule("deny", withLocalPolicyIssue().join(" "));
+    const advisoryResult = () => {
+      const warnings = withLocalPolicyIssue();
+      return warnings.length
+        ? { ...legacyDenial, warning: `[guard] política de merge em aviso. ${warnings.join(" ")}` }
+        : legacyDenial;
+    };
+    if (skipAdvisoryEvaluation) return advisoryResult();
+    const gatesLine = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
+    const declaredGates = gatesLine?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
+    const mainSha = legacy ? advisoryMainSha : target ? lookupMainSha() : pr.mainSha;
     const result = evaluateMerge({
-      ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
+      ...input, ...authors, level, mainSha, mode: "valer",
+      requiredGates: paths
+        ? requiredGates(paths, level, declaredGates)
+        : [...declaredGates, "dependencias"],
       requireV4: !legacy && requireV4,
     });
-    ctx.deps.checkMergeDeadline?.();
+    if (!legacy) ctx.deps.checkMergeDeadline?.();
     reasons.push(...result.reasons);
-    if (!legacy) return reasons.length ? rule("deny", reasons.join(" ")) : null;
-    if (result.ok) return legacyDenial;
-    return { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons.join(" ")}` };
+    if (!legacy && checkoutUnknown && !hasTechLeadApproval(input, authors.allowedAuthors)) {
+      reasons.push("Sem checkout confirmado, falta final-review APPROVE de tech-lead com o SHA completo do HEAD atual.");
+    }
+    if (!legacy) return reasons.length ? rule("deny", withLocalPolicyIssue().join(" ")) : null;
+    return advisoryResult();
   } catch (e) {
-    return rule("deny", `não consegui conferir a revisão (${String(e?.message ?? e).split("\n")[0]}). Rode gh auth status e tente de novo; sem conferência não há merge.`);
+    const detail = String(e?.message ?? e).split("\n")[0];
+    const context = localPolicyIssue ? ` ${localPolicyIssue}` : "";
+    return rule("deny", `não consegui conferir a revisão (${detail}). Rode gh auth status e tente de novo; sem conferência não há merge.${context}`);
   }
 }
 
@@ -562,7 +633,9 @@ export function decide({ tool, command, cwd }, deps) {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function realDeps(cwd, config, { exec = execFileSync, now = () => performance.now() } = {}) {
+export function realDeps(cwd, config, {
+  exec = execFileSync, now = () => performance.now(), readQueueState = (path) => readFileSync(path, "utf8"),
+} = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
   const deadline = now() + MERGE_TIMEOUT;
@@ -570,6 +643,12 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
     const remaining = Math.floor(deadline - now());
     if (remaining <= 0) throw new Error("a conferência do merge excedeu o prazo de 15 s");
     return remaining;
+  };
+  const readPolicyGit = (dir, args) => {
+    const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
+    const output = exec("git", args, opts({ cwd: dir, env: gitEnvWithoutRepoOverrides(), timeout, killSignal: "SIGKILL" }));
+    checkMergeDeadline();
+    return output;
   };
   const origin = (dir) => {
     const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
@@ -638,9 +717,7 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
       let raw;
       try {
         const cwd = resolve(import.meta.dirname, "..");
-        const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
-        raw = exec("git", ["show", "refs/remotes/origin/main:skills/delegate/gravity-map.json"], opts({ cwd, env: gitEnvWithoutRepoOverrides(), timeout, killSignal: "SIGKILL" }));
-        checkMergeDeadline();
+        raw = readPolicyGit(cwd, ["show", `${ORIGIN_MAIN}:skills/delegate/gravity-map.json`]);
       } catch (error) {
         const detail = (error.stderr?.toString().trim() || error.message).split(/\r?\n/, 1)[0];
         throw new Error(`não consegui ler gravity-map.json de origin/main: ${detail}. Confira se ~/.claude é o checkout do claude-setup e rode git fetch nele`, { cause: error });
@@ -675,6 +752,53 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
       const key = `${owner}/${repo}`.toLowerCase();
       const entry = repos.find(([name]) => name.toLowerCase() === key)?.[1] ?? {};
       return { ...entry, rules: [...(map.default ?? []), ...(entry.rules ?? [])] };
+    },
+    localMergePolicy: (owner, repo, dir) => {
+      const unknownCheckout = {
+        checkoutUnknown: true,
+        issue: `Não consegui identificar o checkout do repositório do PR para ler ${LOCAL_POLICY_PATH} de origin/main. Piso aplicado: alta.`,
+      };
+      if (!dir || !owner || !repo) return unknownCheckout;
+      try {
+        const origin = readPolicyGit(dir, ["remote", "get-url", "origin"]).trim();
+        const target = /^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?github\.com(?::\d+)?\/|(?:[^@/\s]+@)?github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin)?.[1];
+        if (target?.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return unknownCheckout;
+      } catch {
+        return unknownCheckout;
+      }
+
+      let raw;
+      try {
+        raw = readPolicyGit(dir, ["show", `${ORIGIN_MAIN}:${LOCAL_POLICY_PATH}`]);
+      } catch {
+        try {
+          if (readPolicyGit(dir, ["ls-tree", ORIGIN_MAIN, "--", LOCAL_POLICY_PATH]) === "") return {};
+        } catch {
+          // Only a successful tree lookup can establish that the file is absent.
+        }
+        return { issue: `Não consegui ler ${LOCAL_POLICY_PATH} de origin/main. Piso aplicado: alta.` };
+      }
+      try {
+        const local = JSON.parse(raw);
+        const localRules = local?.rules === undefined ? [] : local.rules;
+        if (isRecord(local) && Array.isArray(localRules) && localRules.every((entry) =>
+          isRecord(entry) && typeof entry.pattern === "string" && entry.pattern.trim() &&
+          ["simples", "media", "alta"].includes(entry.level))) return { rules: localRules };
+      } catch {
+        // Report invalid JSON and invalid rules with the same file-specific diagnostic.
+      }
+      return { issue: `${LOCAL_POLICY_PATH} inválido em origin/main. Piso aplicado: alta.` };
+    },
+    queueState: (repo) => {
+      const path = queueStateFile(repo);
+      try {
+        return JSON.parse(readQueueState(path));
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw new Error(`Não consegui ler o estado da fila em ${path}. Confira o arquivo antes de tentar de novo.`);
+        }
+        return undefined;
+      }
     },
     mainSha: (owner, repo, host, dir) => {
       const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;

@@ -9,6 +9,8 @@ const POLICY_MAIN = "b".repeat(40);
 const POLICY_URL = "https://github.com/DevAlify/claude-setup/pull/5";
 const MATCHED_MERGE = `gh pr merge 5 --merge --match-head-commit ${SHA}`;
 const GRAVITY_MAP_REF = "refs/remotes/origin/main:skills/delegate/gravity-map.json";
+const LOCAL_POLICY_PATH = ".claude/gravity.json";
+const LOCAL_POLICY_REF = `refs/remotes/origin/main:${LOCAL_POLICY_PATH}`;
 const REPO = "DevAlify/claude-setup";
 const gravityMap = new URL("../../skills/delegate/gravity-map.json", import.meta.url);
 
@@ -39,6 +41,14 @@ function realMerge({ mode = "valer", prChanges, guardConfig = config }) {
     now: () => 0,
     read: () => JSON.stringify(map),
     exec: (bin, args) => {
+      if (bin === "git" && args[0] === "show" && args[1] === LOCAL_POLICY_REF) {
+        const stderr = `fatal: path '${LOCAL_POLICY_PATH}' does not exist in 'refs/remotes/origin/main'\n`;
+        throw Object.assign(new Error(stderr.trim()), { status: 128, stderr });
+      }
+      if (bin === "git" && args[0] === "ls-tree") {
+        assert.deepEqual(args, ["ls-tree", "refs/remotes/origin/main", "--", LOCAL_POLICY_PATH]);
+        return "";
+      }
       if (bin === "git" && args[0] === "show") {
         assert.deepEqual(args, ["show", GRAVITY_MAP_REF]);
         return JSON.stringify(map);
