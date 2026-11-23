@@ -531,7 +531,7 @@ export function decide({ tool, command, cwd }, deps) {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync, now = () => performance.now() } = {}) {
+export function realDeps(cwd, config, { exec = execFileSync, now = () => performance.now() } = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
   const deadline = now() + MERGE_TIMEOUT;
@@ -594,14 +594,15 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
         return false;
       }
     },
-    mergePolicy: (owner, repo, warn) => {
+    mergePolicy: (owner, repo) => {
       let raw;
       try {
-        raw = read(new URL("../skills/delegate/gravity-map.json", import.meta.url), "utf8");
+        const cwd = resolve(import.meta.dirname, "..");
+        const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
+        raw = exec("git", ["show", "refs/remotes/origin/main:skills/delegate/gravity-map.json"], opts({ cwd, timeout, killSignal: "SIGKILL" }));
+        checkMergeDeadline();
       } catch (error) {
-        if (error.code !== "ENOENT") throw new Error(`não consegui ler gravity-map.json (${error.code ?? "erro de leitura"})`);
-        warn("[guard] gravity-map.json ausente. Política de merge em aviso.");
-        return {};
+        throw new Error("não consegui ler gravity-map.json de origin/main. Rode git fetch no ~/.claude", { cause: error });
       }
       let map;
       try {
