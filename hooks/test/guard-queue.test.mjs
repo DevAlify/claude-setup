@@ -170,3 +170,48 @@ test("guard-queue: 1 the displayed reason has no controls and is limited to 200 
   assert.match(result.reason, /x{200}(?!x)/);
   assert.doesNotMatch(result.reason, /x{201}|xend/);
 });
+
+for (const path of ["package.json", "app/package-lock.json"]) {
+  const files = [{ path, changeType: "MODIFIED" }];
+
+  test(`guard-queue: 2 valer requires the dependency gate for ${path}`, () => {
+    const result = realMerge({ prChanges: { files } });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /gate dependencias sem resultado/);
+  });
+
+  test(`guard-queue: 2 valer accepts the current HEAD dependency gate for ${path}`, () => {
+    const result = realMerge({ prChanges: {
+      files,
+      comments: [...simpleSignals, sign(`gate: dependencias PASS ${SHA}`)],
+    } });
+    assert.equal(result, null, result?.reason);
+  });
+}
+
+test("guard-queue: 2 valer keeps declared gates when inferring the dependency gate", () => {
+  const result = realMerge({ prChanges: {
+    files: [{ path: "package.json", changeType: "MODIFIED" }],
+    body: "Gravidade: simples\nGates: aceite",
+    comments: [...simpleSignals, sign(`gate: dependencias PASS ${SHA}`)],
+  } });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /gate aceite sem resultado/);
+});
+
+test("guard-queue: 2 valer requires no extra gate for a docs-only PR", () => {
+  const result = realMerge();
+  assert.equal(result, null, result?.reason);
+});
+
+test("guard-queue: 2 valer requires high-level plus declared gates when files are unavailable", () => {
+  const result = realMerge({ prChanges: {
+    files: undefined,
+    body: "Gravidade: simples\nGates: aceite",
+    comments: [...simpleSignals, sign(techLead)],
+  } });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /gate seguranca sem resultado/);
+  assert.match(result.reason, /gate aceite sem resultado/);
+  assert.doesNotMatch(result.reason, /gate dependencias/);
+});

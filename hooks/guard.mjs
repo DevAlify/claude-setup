@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
-import { evaluateMerge, maskHtmlComments, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
+import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, requiredGates, validatePolicy } from "../skills/delegate/gravity.mjs";
+import { evaluateMerge, maskHtmlComments, normalizeLevel, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
 import { queueStateFile } from "../skills/delegate/queue.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
@@ -452,15 +452,13 @@ function mergeRule(tokens, ctx, cwd, warn) {
     const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
       ? pr.files
       : null;
+    const paths = files?.map((file) => typeof file?.path === "string" ? file.path : null);
     let level = legacy ? declaredLevel : "alta";
     let floor = "alta";
     if (files) {
-      const declared = String(declaredLevel ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart()
-        .replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0].replace(/\p{P}+$/u, "");
-      const paths = files.map((file) => typeof file?.path === "string" ? file.path : null);
       // gh reports only the destination path for a rename.
       floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
-      level = effectiveLevel(declared, floor);
+      level = effectiveLevel(normalizeLevel(declaredLevel), floor);
     }
     let state;
     try {
@@ -481,8 +479,8 @@ function mergeRule(tokens, ctx, cwd, warn) {
     if ((legacy && pr.body === undefined && pr.mainSha === undefined) || (input.labels.includes("no-automerge") && legacyDenial)) {
       return advisoryResult();
     }
-    const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
-    const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
+    const gatesLine = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
+    const declaredGates = gatesLine?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
     let mainSha = pr.mainSha;
     try {
       if (target || legacy) mainSha ??= ctx.deps.mainSha?.(baseOwner, name, target ? "github.com" : host, cwd);
@@ -492,7 +490,8 @@ function mergeRule(tokens, ctx, cwd, warn) {
       // In aviso, a missing base shows up in the integrate warning.
     }
     const result = evaluateMerge({
-      ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
+      ...input, ...authors, level, mainSha, mode: "valer",
+      requiredGates: paths ? requiredGates(paths, level, declaredGates) : declaredGates,
       requireV4: !legacy && requireV4,
     });
     ctx.deps.checkMergeDeadline?.();
