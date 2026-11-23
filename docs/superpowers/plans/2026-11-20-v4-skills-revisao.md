@@ -142,3 +142,69 @@ Antes dos dois, a Task 4: atualizar o graphify e usar o `prs` e o hook `--strict
 - O motivo dos "Warn" do Snyk.
 - Se as auditorias do skills.sh cobrem os pacotes npm e PyPI que as skills chamam.
 - O preço do Fallow Cloud.
+
+## Resultado do teste: fallow-review (22/11/2026)
+
+**Versão:** `fallow@3.39.0` (publicada em 03/11/2026, 19 dias). O `review` existe nela, então não precisou da 3.45.0. Graphify 0.9.114.
+
+**Ambiente:** clones com `git clone --no-hardlinks` em `scratchpad/t5/setup` (claude-setup) e `scratchpad/t5/backoffice`, sem `npm install` (a ferramenta avisa que `node_modules` não existe; os imports de pacote podem sair imprecisos). Cada comando rodou com `env -u GH_TOKEN -u GITHUB_TOKEN` e `FALLOW_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1`. Estado testado: HEAD do PR em `--detach`.
+
+**Comandos** (`<base>` = base do PR):
+- JSON: `npx --yes fallow@3.39.0 review --base <base> --format json`
+- Resumo em texto: `npx --yes fallow@3.39.0 review --base <base>`
+- Linha de base: `graphify affected "<função>" --graph <grafo>/graphify-out/graph.json`
+
+Os dois comandos do fallow saíram com código 0 nos 3 PRs (`review` sempre sai com 0). Tokens = bytes / 4.
+
+### PR #98 (claude-setup, `metrics.mjs`): veredito warn, 2 arquivos, 97 linhas líquidas
+| Item | Valor |
+|---|---|
+| Tempo (2ª execução; a 1ª, com cache frio, não foi medida) | JSON 8,1 s · texto 7,8 s |
+| Saída | JSON 26.033 B (~6.508 tokens) · texto 3.514 B (~879 tokens) |
+| Itens | 2 arquivos sem uso, 1 grupo duplicado, 12 funções complexas |
+| 5 primeiros (texto) | `metrics.mjs` e `metrics.test.mjs` sem uso (falso positivo, ver limites); duplicado `metrics.mjs:19-23` x `queue.mjs:68-76`; `aggregate` (ciclomática 48, piorou); `collect` (24, piorou) |
+| Achado real (`clean` só de um nível, em `aggregate`/`collect`) | Mesmo arquivo e as duas funções, mas pela complexidade, não pelo defeito: `aggregate` é o 1º da lista de complexidade e `collect` o 2º, ambos marcados "worsened". O bloco `focus.review_here` do JSON põe `metrics.mjs` como único arquivo a olhar |
+| Ruído | cerca de 11 dos 15 itens (arquivos sem uso, bloco CSS, funções de teste e funções que o PR não mexeu) |
+| Graphify | `aggregate` 263 B, `collect` 261 B, `summarizeShadow` sem nó único (42 B): 566 B (~142 tokens); cita só `main()` em `metrics.mjs` |
+
+### PR #100 (claude-setup, `delegate.mjs`): veredito warn, 3 arquivos, 96 linhas líquidas
+| Item | Valor |
+|---|---|
+| Tempo (2ª execução) | JSON 9,0 s · texto 8,0 s |
+| Saída | JSON 33.156 B (~8.289 tokens) · texto 4.510 B (~1.128 tokens) |
+| Itens | 2 arquivos sem uso, 0 duplicados, 25 funções complexas |
+| 5 primeiros (texto) | `delegate.mjs` e `delegate.test.mjs` sem uso (falso positivo); `reviewTask` (62); `finish` (36); `summarize` (30) |
+| Achados reais | `finish` (hooks herdam o token): sim, 2º da lista de complexidade, mas só por ser grande; o PR não alterou essas linhas e o fallow não liga isso ao token. `resumeTask` (trava e `DONE`/`failed`): sim, 15º de 25, marcado "worsened" (linhas 19 para 28). `settleTask` também marcado "worsened" |
+| Ruído | cerca de 22 dos 27 itens |
+| Graphify | `finish` 436 B, `resumeTask` 288 B, `settleTask` sem nó (37 B): 761 B (~190 tokens); cita chamadores (`runCodex`, `runTask`, `reviewTask`, `resumeTask`) e o teste |
+
+### PR #113 (backoffice, TypeScript): veredito pass, 10 arquivos, 85 linhas líquidas, risco médio
+| Item | Valor |
+|---|---|
+| Tempo (2ª execução) | JSON 11,7 s · texto 12,0 s |
+| Saída | JSON 32.141 B (~8.035 tokens) · texto 3.677 B (~919 tokens) |
+| Itens | 1 export sem uso, 1 grupo duplicado, 7 funções complexas |
+| 5 primeiros (texto) | export `setAccountTags` sem uso; duplicado `accounts.ts:233-237` x `253-257`; `SubjectCard` (27); `toRow` (13); `<arrow>` em `privacy-screen.tsx:40` (10) |
+| Achados reais | Não há achado conhecido. `focus.review_here` ordena `accounts.ts` (27 importadores) e `actions.ts` primeiro, e o bloco `decisions` pergunta se o contrato de `accounts.ts` quebra os 5 arquivos de fora. Essa parte é útil |
+| Ruído | em `accounts.ts` e `privacy-export.ts`, os itens do texto ficam fora das linhas mudadas (hunks 192 e 65-99). Em `privacy-screen.tsx` não conferi |
+| Graphify | `deleteAccount` 2.251 B, `setAccountTags` 1.747 B, `exportSubject` sem nó (40 B): 4.038 B (~1.010 tokens); cita 8 arquivos de `clientes/[id]/`, `form-actions.ts` e cerca de 12 testes. O grafo é de 20/10/2026, anterior ao PR |
+
+### O que o JSON traz além do texto
+`focus` (arquivos ordenados por nota), `decisions` (perguntas estruturais), `impact_closure` (quem consome o que mudou), `triage` (`review_effort`: glance, glance, review) e `test_reach`. Isso custa de 6,5 mil a 8,3 mil tokens, o que é mais que o ganho provável em PR pequeno; o texto custa de 0,9 mil a 1,1 mil.
+
+### O que foi gravado em disco
+- `git -C C:/Users/alify/.claude status --porcelain`: idêntico antes e depois.
+- Clones: só `.fallow/` (cache `cache.bin`, `churn.bin`, `graph-cache.bin`; ignorado pelo git). `.git/hooks` sem hook novo.
+- Fora dos clones: `%APPDATA%/fallow/impact/` (2 arquivos `.lock` vazios), 9 entradas `fallow-audit-base-cache-*` em `%TEMP%` e o cache do `npx`. Nada na home do usuário nem em `.claude`.
+- Nenhum `fallow agent install`, MCP, hook, `CLAUDE.md`, `AGENTS.md`, login ou Fallow Cloud.
+
+### Limites do teste
+- **Não medido:** o efeito no `tech-lead` (tokens e achados com e sem o resumo). Esse é o teste A/B. Também não medi a 1ª execução (cache frio) por causa de um erro no meu cronômetro, nem a 3.45.0.
+- O claude-setup não tem `package.json` nem ponto de entrada, então "arquivos sem uso" e "exports 100% mortos" são falsos positivos. Em repositório Node sem manifesto, ignorar esse bloco.
+- Sem `node_modules`, e sem cobertura: o CRAP é estimado.
+- A lista de complexidade cobre o arquivo inteiro, não só as linhas alteradas. A pista útil é a etiqueta "worsened".
+- O fallow não achou nenhum dos defeitos pelo que eles são (token herdado, trava, estado), só apontou onde estavam. Foram 2 PRs com achado; amostra pequena.
+- O grafo do graphify é o da `main` atual (claude-setup, 21/11/2026) e o do backoffice de 20/10/2026, não o dos commits testados. O graphify não achou 3 das 8 funções pedidas (nome sem nó único ou arrow/componente).
+
+### Recomendação: vale o teste A/B com revisor
+O resumo em texto é barato (~1 mil tokens, 8 a 12 s) e apontou o arquivo certo nos 2 PRs com achado, mas por complexidade, com 70 a 80% de ruído. O que o graphify não dá (`focus`, `decisions`, `impact_closure`) só está no JSON, que custa ~8 mil tokens. Só adotar se o A/B mostrar menos tokens ou mais achados do `tech-lead`; antes, filtrar por "worsened" e pelas linhas do diff.
