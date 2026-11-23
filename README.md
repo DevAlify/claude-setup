@@ -85,7 +85,7 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [acceptance-tester](agents/acceptance-tester.md) | Qualidade | Sonnet, medium | só Claude (navegador) | Confere cada critério de aceite na aplicação rodando. |
 | [cross-reviewer](agents/cross-reviewer.md) | Qualidade | Sonnet, medium | Sol, low ou medium | Revisão cruzada entre fornecedores. Não edita. |
 | [tech-lead](agents/tech-lead.md) | Qualidade | Opus, medium | Sol, high | Revisão final de PR `agent/*` e de repositório fora da organização. |
-| [security-reviewer](agents/security-reviewer.md) | Segurança | Sonnet, high | Sol, high | Segurança por leva e em toda tarefa de risco alto. Não edita. |
+| [security-reviewer](agents/security-reviewer.md) | Segurança | Sonnet, high | Sol, high | Segurança em toda tarefa de risco alto e auditoria periódica da main. Não edita. |
 | [dependency-auditor](agents/dependency-auditor.md) | Segurança | Sonnet, low | só Claude (internet) | Licença, manutenção e vulnerabilidade de dependência nova. |
 | [release-verifier](agents/release-verifier.md) | Operações | Haiku, low | só Claude (rede e Linear) | Health check e smoke depois do merge. |
 | [docs-writer](agents/docs-writer.md) | Operações | Haiku, low | Luna, low | Changelog e documentação, em commit próprio. |
@@ -129,7 +129,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Aceite na aplicação rodando | `acceptance-tester` | Em tarefa com tela ou fluxo de usuário |
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
-| Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por leva |
+| Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por semana, sobre a main |
 | Revisão final | `tech-lead` ou o revisor automático do contexto | Em todo PR |
 | Merge | Hook | Em todo `gh pr merge` |
 | Pós-deploy | `release-verifier` | Depois de todo merge com deploy |

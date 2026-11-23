@@ -1,6 +1,6 @@
 ---
 name: cross-reviewer
-description: Revisor entre fornecedores. Use como revisão única e final do simples e da média feitos pelo Codex, iterando até o teto, e para revisar partes do PR misto. Só revisa; não edita arquivos, não commita e não opina sobre estilo. NÃO faz a revisão alta nem a de segurança por leva (security-reviewer).
+description: Revisor entre fornecedores. Use como revisão única e final do simples e da média feitos pelo Codex, iterando até o teto, e para revisar partes do PR misto. Só revisa; não edita arquivos, não commita e não opina sobre estilo. NÃO faz a revisão alta nem a de segurança (security-reviewer).
 tools: Read, Grep, Glob, Bash
 model: sonnet
 effort: medium
