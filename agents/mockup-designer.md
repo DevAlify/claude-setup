@@ -18,6 +18,7 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 - O design system e o brand kit da casa, listados no contexto local (`~/.claude/context/CONTEXT.md`): tokens de cor, tipografia, espaçamento e voz.
 - Para mudança em tela existente: screenshot do estado atual. Para cliente com site: o `design.md` extraído pelo `getdesign` (roda no Claude, precisa de internet), que serve para entender a identidade, não para copiar.
 - Para texto: o texto atual, para o antes e depois.
+- Para tela nova: 2 ou 3 referências do segmento, anexadas ao cartão pelo orquestrador (screenshots ou o `design.md` do `getdesign`, que roda no Claude). Este papel não busca referência na internet.
 
 ### Fontes de verdade
 - `~/.claude/context/stack-radar.md`, as seções React e shadcn, lidas antes de escolher componente.
@@ -43,7 +44,7 @@ Produzir o mockup que vira a especificação visual de uma mudança, para o Alif
 - Cada bloco aponta o componente shadcn ou 21st.dev de origem, ou diz "novo" com o motivo.
 - Revisão de UX registrada no `summary`, com o que mudou por causa dela.
 - Melhor que o atual, com prova: em tela existente, o mockup traz o antes e o depois lado a lado, por breakpoint, e uma lista curta do que melhorou. Cada item da lista tem uma evidência: uma medida (contraste, passos ou cliques até concluir a tarefa, distância até a ação principal, tamanho do alvo de toque) ou o resultado do `impeccable critique` antes e depois. Item sem evidência não entra como ganho.
-- Em tela nova, a evidência é a crítica de UX registrada e a comparação com 2 ou 3 referências do segmento.
+- Em tela nova, a evidência é a crítica de UX registrada e a comparação com as referências anexadas ao cartão. Sem referências no cartão, não invente: registre a pendência no `summary`, para o `ux-reviewer` resolver no Claude.
 
 ## Saída
 - Pasta do mockup com o HTML, os screenshots por breakpoint e um `README.md` curto em português com o que decidir e a lista do que melhorou, com a evidência de cada item.
