@@ -112,7 +112,10 @@ function tokenize(s) {
     }
     if (c === '"' || c === "'") (q = c), (has = true), (quoted = true);
     else if (/\s/.test(c)) push();
-    else if (c === ">" || c === "<" || (c === "&" && s[i + 1] === ">")) {
+    else if (c === "\\" && (s[i + 1] === ">" || s[i + 1] === "<")) {
+      cur += s[++i];
+      has = true;
+    } else if (c === ">" || c === "<" || (c === "&" && s[i + 1] === ">")) {
       // Drop the operator and consume its target as one shell word.
       if ((c === ">" || c === "<") && !quoted && /^(\d+|\*)$/.test(cur)) has = false;
       push();

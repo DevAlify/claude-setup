@@ -14,7 +14,10 @@ const run = (command, over = {}) => decide({ tool: "Bash", command, cwd: "/x" },
   hasCommits: () => true,
   ...over,
 });
-const REDIRECTS = ["2>&1 | tail -5", ">/dev/null", "2>/dev/null", "2> err.txt", "> out.txt 2>&1", "&>log.txt", "1>&2", "< /dev/null"];
+const REDIRECTS = [
+  "2>&1 | tail -5", ">/dev/null", "2>/dev/null", "2> err.txt", "> out.txt 2>&1", "&>log.txt", "1>&2", "< /dev/null",
+  ">>f", "&>>f", "<<<x", "*>&1",
+];
 
 test("merge gate: redirections are not passed to gh pr view as PR selectors", () => {
   const base = `GH_TOKEN=$(gh auth token --user DevAlify) gh pr merge 105 --repo DevAlify/claude-setup --merge --match-head-commit ${SHA}`;
@@ -63,6 +66,57 @@ test("push to main: a redirection does not hide the current branch", () => {
   for (const r of REDIRECTS) {
     const c = `git push origin ${r}`;
     assert.equal(run(c, { branch: () => "main" })?.decision, "deny", c);
+  }
+});
+
+for (const [command, reason] of [
+  [String.raw`git push -o a\> origin main`, /push para a main/],
+  [String.raw`git push -o a\> origin HEAD:main`, /push para a main/],
+  [String.raw`gh pr merge 5 --repo DevAlify/r --subject x\> --squash`, /squash merge/],
+  [String.raw`gh pr merge 5 --repo DevAlify/r --subject x\< --squash`, /squash merge/],
+  [String.raw`git commit -m 'fix: x'\> -a`, /commit -a\/-am/],
+]) {
+  test(`escaped angle bracket preserves protected arguments: ${command}`, () => {
+    const result = run(command, {
+      prInfo: () => ({ headRefOid: SHA, reviewDecision: "APPROVED", labels: [], comments: [] }),
+    });
+    assert.match(result?.reason ?? "", reason);
+    assert.equal(result.decision, "deny");
+  });
+}
+
+test("push to main: a redirection does not hide an explicit refspec", () => {
+  for (const command of [
+    "git push origin >x main",
+    "git push origin main>f",
+    "git push origin HEAD:main>f",
+    "git push origin >>x main",
+    "git push origin &>>f main",
+    "git push origin <<<x main",
+  ]) {
+    const result = run(command);
+    assert.equal(result?.decision, "deny", command);
+    assert.match(result.reason, /push para a main/, command);
+  }
+});
+
+test("push to main: a stderr filename is not a refspec", () => {
+  const command = "git push origin 2>main";
+  assert.equal(run(command), null);
+  const result = run(command, { branch: () => "main" });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /push para a main/);
+});
+
+test("a redirection between arguments preserves blocked flags", () => {
+  for (const [command, reason] of [
+    ["git add >x -A", /git add em massa/],
+    ["git commit >x -a", /commit -a\/-am/],
+    ["gh pr merge 5 --repo DevAlify/r >x --squash", /squash merge/],
+  ]) {
+    const result = run(command);
+    assert.equal(result?.decision, "deny", command);
+    assert.match(result.reason, reason, command);
   }
 });
 
