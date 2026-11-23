@@ -264,7 +264,10 @@ async function withLock(stateFile, now, work) {
   }
 }
 
-function queueStateFile(stateDir, repo) {
+export function queueStateFile(repo, stateDir = join(
+  process.env.AGENT_RUNS_DIR ?? join(process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'state'), 'agent-runs'),
+  'queue',
+)) {
   return join(stateDir, `${repo.toLowerCase().replace('/', '-')}.json`);
 }
 
@@ -325,7 +328,7 @@ async function processQueue({
   repoDir, apply, gh, git, integrate, policy, stateDir, now, allowedAuthors, smokeTimeoutMs = SMOKE_TIMEOUT_MS,
 }, report) {
   const repo = repository(git);
-  const stateFile = queueStateFile(stateDir, repo);
+  const stateFile = queueStateFile(repo, stateDir);
   const run = async (ownsLock, renewLock) => {
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
@@ -617,7 +620,7 @@ export async function main(args, { integrate, runsDir }) {
   const git = (args) => execute('git', args);
   const repo = repository(git);
   const stateDir = join(runsDir(), 'queue');
-  if (pausing || resuming) return updatePause(queueStateFile(stateDir, repo), repo, Date.now(), values);
+  if (pausing || resuming) return updatePause(queueStateFile(repo, stateDir), repo, Date.now(), values);
   const config = readJson(join(homedir(), '.claude', 'context', 'config.json'));
   const owner = repo.split('/')[0].toLowerCase();
   const account = Object.entries(config?.accounts ?? {}).find(([name]) => name.toLowerCase() === owner)?.[1];

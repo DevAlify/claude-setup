@@ -7,7 +7,8 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { effectiveLevel, floorLevel, gitEnvWithoutRepoOverrides, validatePolicy } from "../skills/delegate/gravity.mjs";
-import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
+import { evaluateMerge, maskHtmlComments, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
+import { queueStateFile } from "../skills/delegate/queue.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
 
@@ -355,6 +356,31 @@ const MERGE_TIMEOUT = 15_000;
 const accountFor = (config, owner) => Object.entries(config?.accounts ?? {})
   .find(([key]) => key.toLowerCase() === String(owner).toLowerCase())?.[1];
 
+function hasTechLeadApproval({ comments, headSha }, allowedAuthors) {
+  const authors = new Set(allowedAuthors.map((author) => author.toLowerCase()));
+  const head = headSha.toLowerCase();
+  for (const { body, author } of comments) {
+    if (!authors.has(author?.toLowerCase())) continue;
+    let fence;
+    for (const line of maskHtmlComments(body).split(/\r\n?|\n/)) {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+      } else if (marker) {
+        fence = marker[1];
+      } else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(line)) {
+        const approval = /^final-review:[ \t]*APPROVE[ \t]+tech-lead[ \t]+([0-9a-fA-F]{40})$/.exec(line.trim());
+        if (approval?.[1].toLowerCase() === head) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const pauseDetail = (pause) => (typeof pause.reason === "string"
+  ? Array.from(pause.reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim()).slice(0, 200).join("")
+  : "") || "motivo não informado";
+
 function mergeRule(tokens, ctx, cwd, warn) {
   const pos = [];
   const flags = [];
@@ -416,27 +442,44 @@ function mergeRule(tokens, ctx, cwd, warn) {
     };
     const legacy = mode !== "valer" ? evaluateMerge({ ...input, ...authors, mode }) : null;
     const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
-    if (legacy && pr.body === undefined && pr.mainSha === undefined) return legacyDenial;
-    if (input.labels.includes("no-automerge") && legacyDenial) return legacyDenial;
 
     const reasons = [];
     if (!legacy) {
       if (!target) reasons.push("a URL do PR retornada pelo gh não identifica um repositório no GitHub.");
       if (matchHead !== pr.headRefOid) reasons.push(`use --match-head-commit ${pr.headRefOid} para fixar o HEAD revisado do PR.`);
-      if (target && reasons.length) return rule("deny", reasons.join(" "));
     }
     const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
     const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
       ? pr.files
       : null;
     let level = legacy ? declaredLevel : "alta";
+    let floor = "alta";
     if (files) {
       const declared = String(declaredLevel ?? "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trimStart()
         .replace(/^(?:gravidade|nivel):\s*/, "").split(/\s+/, 1)[0].replace(/\p{P}+$/u, "");
       const paths = files.map((file) => typeof file?.path === "string" ? file.path : null);
       // gh reports only the destination path for a rename.
-      const floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
+      floor = files.some((file) => file?.changeType === "RENAMED") ? "alta" : floorLevel(paths, { rules });
       level = effectiveLevel(declared, floor);
+    }
+    let state;
+    try {
+      if (baseOwner && name) state = ctx.deps.queueState?.(`${baseOwner}/${name}`);
+    } catch (error) {
+      reasons.push(error.message);
+    }
+    const simplePause = floor === "simples" && state?.pausedLevels?.simples;
+    if (state?.paused === true) {
+      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com queue <repo> --resume.`);
+    } else if (simplePause && !hasTechLeadApproval(input, authors.allowedAuthors)) {
+      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual.`);
+    }
+    if (!legacy && target && reasons.length) return rule("deny", reasons.join(" "));
+    const advisoryResult = () => reasons.length
+      ? { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons.join(" ")}` }
+      : legacyDenial;
+    if ((legacy && pr.body === undefined && pr.mainSha === undefined) || (input.labels.includes("no-automerge") && legacyDenial)) {
+      return advisoryResult();
     }
     const declaredGates = /^Gates:[ \t]*([^\r\n]*)/im.exec(pr.body ?? "")?.[1];
     const requiredGates = declaredGates?.split(/[\s,]+/).filter(Boolean) ?? pr.requiredGates ?? [];
@@ -455,8 +498,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
     ctx.deps.checkMergeDeadline?.();
     reasons.push(...result.reasons);
     if (!legacy) return reasons.length ? rule("deny", reasons.join(" ")) : null;
-    if (result.ok) return legacyDenial;
-    return { ...legacyDenial, warning: `[guard] política de merge em aviso. ${reasons.join(" ")}` };
+    return advisoryResult();
   } catch (e) {
     return rule("deny", `não consegui conferir a revisão (${String(e?.message ?? e).split("\n")[0]}). Rode gh auth status e tente de novo; sem conferência não há merge.`);
   }
@@ -562,7 +604,9 @@ export function decide({ tool, command, cwd }, deps) {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function realDeps(cwd, config, { exec = execFileSync, now = () => performance.now() } = {}) {
+export function realDeps(cwd, config, {
+  exec = execFileSync, now = () => performance.now(), readQueueState = (path) => readFileSync(path, "utf8"),
+} = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
   const deadline = now() + MERGE_TIMEOUT;
@@ -675,6 +719,17 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
       const key = `${owner}/${repo}`.toLowerCase();
       const entry = repos.find(([name]) => name.toLowerCase() === key)?.[1] ?? {};
       return { ...entry, rules: [...(map.default ?? []), ...(entry.rules ?? [])] };
+    },
+    queueState: (repo) => {
+      const path = queueStateFile(repo);
+      try {
+        return JSON.parse(readQueueState(path));
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw new Error(`Não consegui ler o estado da fila em ${path}. Confira o arquivo antes de tentar de novo.`);
+        }
+        return undefined;
+      }
     },
     mainSha: (owner, repo, host, dir) => {
       const path = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/main`;
