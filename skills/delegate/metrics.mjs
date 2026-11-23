@@ -274,7 +274,8 @@ function searchErrorMessage(error, env = process.env) {
   for (const token of [env.GH_TOKEN, env.GITHUB_TOKEN]) {
     if (token) message = message.replaceAll(token, '[oculto]');
   }
-  return message.trim() || error?.code || error?.status || 'erro';
+  const detail = String(message.trim() || error?.code || error?.status || 'erro');
+  return detail.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, 200) || 'erro';
 }
 
 async function collectMerged(gh, repo, since, today, warnings) {
