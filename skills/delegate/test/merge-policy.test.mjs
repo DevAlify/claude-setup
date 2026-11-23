@@ -160,6 +160,24 @@ test('V4 valer 4: a medium PR outside v4Levels requires a tech-lead final instea
   expectMerge(true, { ...codexV4, comments: approvals });
 });
 
+const legacyFinalReason = 'falta final-review APPROVE de tech-lead ou Argos no HEAD atual.';
+
+for (const level of ['media', 'simples']) {
+  test(`valer-hardening text: a V4 Codex ${level} PR outside v4Levels explains its block`, () => {
+    const comments = [...ready, lightFinal('cross-reviewer')];
+    const options = { ...codexV4, level, v4Levels: [], comments };
+    if (level === 'media') {
+      assert.deepEqual(expectMerge(false, { ...options, flow: undefined }), [legacyFinalReason]);
+      assert.deepEqual(expectMerge(false, {
+        ...options, level: 'alta', comments: [leadCross, integrate, security, lightFinal('cross-reviewer')],
+      }), [legacyFinalReason]);
+    }
+    assert.deepEqual(expectMerge(false, options), [
+      `falta final-review APPROVE de tech-lead ou Argos no HEAD atual (nível ${level} fora de v4Levels).`,
+    ]);
+  });
+}
+
 test('V4 valer 5: a Claude medium PR outside v4Levels accepts a Codex cross-review with a tech-lead final', () => {
   const options = { ...claudeV4, v4Levels: [] };
   expectMerge(true, { ...options, comments: [codexCross, integrate, final] });

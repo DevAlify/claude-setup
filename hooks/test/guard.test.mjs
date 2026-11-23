@@ -340,9 +340,15 @@ test("merge integration: invalid PR URL denies in valer and preserves approval i
 });
 
 const REAL_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "valer" } } });
-async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE, checkout = "syphraax", prChanges } = {}) {
+const AVISO_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso" } } });
+const GRAVITY_MAP_REF = "refs/remotes/origin/main:skills/delegate/gravity-map.json";
+async function realMerge({
+  map = REAL_MAP, originMap = map ?? AVISO_MAP, showError, elapsed = [],
+  command = MATCHED_MERGE, checkout = "syphraax", prChanges,
+} = {}) {
   const { realDeps } = await import("../guard.mjs");
   const calls = [];
+  const gitCalls = [];
   const gitTimeouts = [];
   let now = 0;
   const pr = declaredPr({ reviewDecision: "APPROVED", ...prChanges });
@@ -355,6 +361,11 @@ async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE
     },
     exec: (bin, args, opts) => {
       if (bin === "git") {
+        gitCalls.push({ args, cwd: opts.cwd });
+        if (args[0] === "show") {
+          if (showError) throw Object.assign(new Error(showError), { status: 128, stderr: showError });
+          return originMap;
+        }
         assert.deepEqual(args, ["remote", "get-url", "origin"]);
         gitTimeouts.push(opts.timeout);
         return `https://github.com/${checkout}/checkout-repo.git`;
@@ -366,7 +377,7 @@ async function realMerge({ map = REAL_MAP, elapsed = [], command = MATCHED_MERGE
       return JSON.stringify(info({ ...pr, comments: pr.comments.map(({ body, author }) => ({ body, author: { login: author } })) }));
     },
   });
-  return { result: decide({ tool: "Bash", command, cwd: "/x" }, deps), calls, gitTimeouts };
+  return { result: decide({ tool: "Bash", command, cwd: "/x" }, deps), calls, gitCalls, gitTimeouts };
 }
 
 test("merge integration: gh requests url and reuses the owner token with six-second call limits", async () => {
@@ -424,6 +435,38 @@ test('V4 acceptance: guard denies merge when requireV4 is a string', async () =>
   assert.match(result.reason, /\brequireV4\b/);
 });
 
+for (const v4Levels of ["simples", ["simples", 3], ["urgente"], ["alta"], null]) {
+  test(`valer-hardening policy: guard rejects v4Levels=${JSON.stringify(v4Levels)} in another map entry`, async () => {
+    const map = JSON.stringify({
+      repos: {
+        "syphraax/real-repo": { mode: "valer", v4Levels: [] },
+        "example-org/other": { mode: "aviso", v4Levels },
+      },
+    });
+    const { result } = await realMerge({ map });
+    assert.equal(result?.decision, "deny", "An invalid map entry must deny an otherwise eligible merge");
+    assert.match(result.reason, /gravity-map\.json inválido/);
+    assert.match(result.reason, /\bv4Levels\b/);
+  });
+}
+
+test("valer-hardening text: guard in aviso warns about a V4 Codex medium PR outside v4Levels", async () => {
+  const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso", v4Levels: [] } } });
+  const { result } = await realMerge({
+    map,
+    prChanges: {
+      body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex",
+      reviewDecision: "",
+      comments: [
+        ...declaredPr().comments.slice(0, 2),
+        { body: `final-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
+      ],
+    },
+  });
+  assert.equal(result?.decision, undefined);
+  assert.match(result?.warning ?? "", /falta final-review APPROVE de tech-lead ou Argos no HEAD atual \(nível media fora de v4Levels\)\./);
+});
+
 test("V4 acceptance: guard in aviso uses the V4 final review for a medium PR", async () => {
   const map = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso", v4Levels: ["media"] } } });
   const v3Body = "Gravidade: media";
@@ -463,10 +506,32 @@ test("merge integration: git remote lookups share the deadline with gh", async (
   assert.deepEqual(gitTimeouts, [8000, 4500]);
 });
 
-test("merge integration: missing map warns and malformed maps deny with a map-specific reason", async () => {
-  const { result } = await realMerge({ map: null, command: "gh pr merge 5 --merge" });
-  assert.equal(result?.decision, undefined);
-  assert.match(result.warning, /gravity-map\.json.*ausente.*aviso/);
+test("valer-hardening source: guard reads the remote-tracking map from the setup directory without fetching", async () => {
+  const { result, gitCalls } = await realMerge();
+  assert.equal(result, null);
+  const shows = gitCalls.filter(({ args }) => args[0] === "show");
+  assert.deepEqual(shows, [{
+    args: ["show", GRAVITY_MAP_REF],
+    cwd: resolve(import.meta.dirname, "../.."),
+  }]);
+  assert.equal(gitCalls.some(({ args }) => args[0] === "fetch"), false);
+});
+
+test("valer-hardening source: guard applies valer from origin/main over aviso from the live checkout", async () => {
+  const { result } = await realMerge({
+    map: AVISO_MAP, originMap: REAL_MAP, command: "gh pr merge 5 --merge",
+  });
+  assert.equal(result?.decision, "deny");
+  assert.match(result.reason, /--match-head-commit/);
+});
+
+function assertMissingMapDenies(result) {
+  assert.equal(result?.decision, "deny", "A failed git show must deny the merge");
+  assert.match(result.reason, /gravity-map\.json/);
+  assert.match(result.reason, /git fetch/);
+}
+
+test("valer-hardening source: guard denies missing or malformed maps with a map-specific reason", async () => {
   for (const map of ["{", "[]", '{"repos":{"syphraax/real-repo":{"mode":"invalid"}}}']) {
     const malformed = await realMerge({ map });
     assert.equal(malformed.result?.decision, "deny");
@@ -474,7 +539,22 @@ test("merge integration: missing map warns and malformed maps deny with a map-sp
     assert.doesNotMatch(malformed.result.reason, /gh auth status/);
     assert.equal(malformed.calls.length, 2);
   }
+  const { result } = await realMerge({
+    map: null, command: "gh pr merge 5 --merge",
+    showError: "fatal: path 'skills/delegate/gravity-map.json' does not exist in 'refs/remotes/origin/main'",
+  });
+  assertMissingMapDenies(result);
 });
+
+for (const [cause, showError] of [
+  ["remote-tracking ref is missing", "fatal: invalid object name 'refs/remotes/origin/main'"],
+  ["setup directory is not a repository", "fatal: not a git repository (or any of the parent directories): .git"],
+]) {
+  test(`valer-hardening source: guard denies when the ${cause}`, async () => {
+    const { result } = await realMerge({ map: AVISO_MAP, showError });
+    assertMissingMapDenies(result);
+  });
+}
 
 const TOK = "GH_TOKEN=$(gh auth token --user DevAlify)";
 test("command substitution in env prefix does not hide the command", () => {
