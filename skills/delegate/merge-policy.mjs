@@ -83,10 +83,12 @@ export function evaluateMerge({
   }
 
   const abbreviatedSignals = [];
-  const matchesHead = (sha, signal) => {
+  const matchesHead = (sha, signal, authorizes) => {
     const normalizedSha = sha.toLowerCase();
     if (sha.length === 40) return normalizedSha === head;
-    if (head.startsWith(normalizedSha)) abbreviatedSignals.push(signal);
+    if (!head.startsWith(normalizedSha)) return false;
+    if (!authorizes) return true;
+    abbreviatedSignals.push(signal);
     return false;
   };
   const finalReviewers = new Set();
@@ -109,16 +111,16 @@ export function evaluateMerge({
       if (final) {
         const [, reviewer, sha] = final;
         const allowedFinalAuthor = reviewer === "argos" ? argosLogin && author === argosLogin : allowedAuthor;
-        if (allowedFinalAuthor && matchesHead(sha, "final-review")) finalReviewers.add(reviewer);
+        if (allowedFinalAuthor && matchesHead(sha, "final-review", true)) finalReviewers.add(reviewer);
         continue;
       }
       if (!allowedAuthor) continue;
       const cross = /^cross-review:\s+([A-Z_]+)\s+(\S+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
-      if (cross && matchesHead(cross[3], "cross-review")) crossReviews.set(cross[2], cross[1]);
+      if (cross && matchesHead(cross[3], "cross-review", AUTHORIZING.has(cross[1]))) crossReviews.set(cross[2], cross[1]);
       const gate = /^gate:\s+(\S+)\s+([A-Z_]+)\s+([0-9a-fA-F]{7,40})$/.exec(line);
-      if (gate && GATE_NAMES.has(gate[1]) && matchesHead(gate[3], "gate")) gates.set(gate[1], gate[2]);
+      if (gate && GATE_NAMES.has(gate[1]) && matchesHead(gate[3], "gate", AUTHORIZING.has(gate[2]))) gates.set(gate[1], gate[2]);
       const recheck = /^recheck:\s+(\S+)\s+(APPROVE|CHANGES_REQUIRED)\s+([0-9a-fA-F]{7,40})$/.exec(line);
-      if (recheck && matchesHead(recheck[3], "recheck")) rechecks.set(recheck[1], recheck[2]);
+      if (recheck && matchesHead(recheck[3], "recheck", recheck[2] === "APPROVE")) rechecks.set(recheck[1], recheck[2]);
       const integrate = /^integrate:\s+PASS\s+head=([0-9a-fA-F]{40})\s+base=([0-9a-fA-F]{40})$/.exec(line);
       if (integrate && integrate[1].toLowerCase() === head && integrate[2].toLowerCase() === mainSha?.toLowerCase()) {
         integrated = true;
@@ -174,7 +176,7 @@ export function evaluateMerge({
   }
   if (!reasons.length) return { ok: true, reasons };
   for (const signal of abbreviatedSignals) {
-    reasons.push(`${signal} com SHA abreviado. Registre o sinal com o SHA completo (40 hex) do HEAD atual.`);
+    reasons.push(`${signal} com SHA abreviado. Registre o sinal com o SHA completo (40 hex) do HEAD atual ${head}.`);
   }
   return { ok: false, reasons };
 }
