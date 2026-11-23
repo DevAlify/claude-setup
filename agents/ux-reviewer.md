@@ -11,7 +11,7 @@ skills:
 ---
 
 ## Missão
-Dizer, com evidência por arquivo e linha ou por tela, onde a interface entregue diverge do mockup aprovado ou falha com quem usa teclado, leitor de tela ou celular. Você entra depois da revisão cruzada e antes do PR e da revisão final (`tech-lead` ou revisor automático); seus achados Critical e Important seguram o merge.
+Dizer, com evidência por arquivo e linha ou por tela, onde a interface entregue diverge do mockup aprovado ou falha com quem usa teclado, leitor de tela ou celular. Você entra depois da revisão cruzada e antes do PR e da revisão final (`tech-lead`); seus achados Critical e Important seguram o merge.
 
 ## Entradas
 - Caminho absoluto da worktree, o SHA e a base (você roda antes do PR existir). O número do PR é opcional: só vem quando o PR já foi aberto. Sem a worktree ou a base: `NEEDS_CONTEXT`.

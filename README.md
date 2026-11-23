@@ -28,7 +28,7 @@ Os princípios da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carre
 |---|---|---|---|
 | 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: pesquisadores só dos eixos da demanda (stack, infraestrutura, risco), `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
 | 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
-| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead` ou o revisor automático do contexto), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
+| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead`), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 
 Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1. Nos dois caminhos, o pacote do planejamento vai num PR só e recebe uma revisão geral do Codex (`delegate.mjs review --plan`), uma rodada, antes da execução. Onde o superpowers e a casa cobrem a mesma etapa, vale a casa (seção "Superpowers dentro da casa" do `CLAUDE.md`).
 
@@ -130,7 +130,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
 | Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por semana, sobre a main |
-| Revisão final | `tech-lead` ou o revisor automático do contexto | Em todo PR |
+| Revisão final | `tech-lead` | Em todo PR |
 | Merge | Hook | Em todo `gh pr merge` |
 | Pós-deploy | `release-verifier` | Depois de todo merge com deploy |
 
@@ -167,7 +167,7 @@ A regra de merge de cada repositório vem do `skills/delegate/gravity-map.json` 
 | Nada direto na main | Repositórios dos donos listados em `owners` | Nega `git commit` estando na `main` ou `master` (o primeiro commit de repositório vazio passa) e `git push` com destino `main` ou `master`. |
 | Gate de merge | Repositórios dos donos listados em `owners` | Nega `gh pr merge` com squash ou rebase, com a label `no-automerge` ou sem a aprovação registrada no PR. |
 
-A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`, com o SHA completo do último commit (40 hexadecimais). Em `valer`, um sinal com SHA abreviado não vale. `GUARD_MERGE_GATE=off` desliga só o gate.
+A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`. O sinal leva o SHA completo do último commit (40 hexadecimais) e só vale publicado pela conta do dono do repositório. `GUARD_MERGE_GATE=off` desliga só o gate.
 
 Limites: o hook analisa texto. Comando ofuscado, script em arquivo e merge por `gh api` não são vistos. Ele segura erro e pressa; não é controle de segurança.
 
@@ -286,7 +286,7 @@ Tudo que é de uma empresa, máquina ou projeto fica em `~/.claude/context/`, fo
 
 | Arquivo | Uso |
 |---|---|
-| `CONTEXT.md` | Empresa, infra, contas, Linear, revisor automático, grafos. Importado pelo `CLAUDE.md`. |
+| `CONTEXT.md` | Empresa, infra, contas, Linear, grafos. Importado pelo `CLAUDE.md`. |
 | `config.json` | `owners` e `accounts` (hook e doctor) e `ssh` (apelidos que o doctor confere). |
 | `memory/`, `projects/` | Memória de empresa e de projetos. |
 | `stack-radar.md` | Radar da stack, mantido pelo `stack-curator`. |
