@@ -2,7 +2,7 @@
   "_routing": {"parallel":{"codex":5,"claude":2}},
   "spec": {"executor":"claude","model":"opus"},
   "final-review": {"executor":"claude","model":"opus","effort":"medium","agent":"tech-lead","codex":{"model":"gpt-6.2-sol","effort":"high"}},
-  "mockup": {"executor":"codex","model":"gpt-6.2-astra","effort":"high","agent":"mockup-designer","maxWeekly":40,"fallback":[{"executor":"claude","model":"fable","agent":"mockup-designer"}],"skills":["impeccable","high-end-visual-design","design-taste-frontend"]},
+  "mockup": {"executor":"claude","model":"fable","effort":"high","agent":"mockup-designer","reserve":true,"codex":{"model":"gpt-6.2-astra","effort":"high"},"maxWeekly":40,"lastResort":[{"executor":"claude","model":"opus","effort":"max","agent":"mockup-designer"},{"executor":"codex","model":"gpt-6.2-sol","effort":"high","agent":"mockup-designer"}],"skills":["impeccable","high-end-visual-design","design-taste-frontend","redesign-existing-projects"]},
   "frontend": {"executor":"codex","model":"gpt-6.2-sol","effort":"medium","agent":"frontend-implementer","maxWeekly":70,"fallback":[{"executor":"claude","model":"sonnet","agent":"frontend-implementer"}],"skills":["impeccable","test-driven-development","verification-before-completion"]},
   "backend": {"executor":"codex","model":"gpt-6.2-sol","effort":"medium","agent":"backend-engineer","maxWeekly":70,"fallback":[{"executor":"claude","model":"sonnet","agent":"backend-engineer"}],"skills":["test-driven-development","verification-before-completion"]},
   "mechanical": {"executor":"codex","model":"gpt-6-luna","effort":"low","agent":"mechanical","maxWeekly":85,"fallback":[{"executor":"claude","model":"haiku","agent":"mechanical"}],"skills":["ponytail"]},

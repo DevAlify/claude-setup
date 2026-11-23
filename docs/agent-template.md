@@ -9,7 +9,7 @@ Todo arquivo em `agents/` e em `agents/on-demand/` segue este molde. O `sync-cod
 | `name` | Igual ao nome do arquivo, em inglês, minúsculo e com hífen. |
 | `description` | Em português. Diz quando acionar e o que o agente NÃO faz. Agente sob demanda começa com "Sob demanda:". É o texto que o orquestrador lê para escolher o agente: uma frase que separa este papel dos outros. |
 | `tools` | O mínimo que o papel exige. Revisor não recebe `Edit` nem `Write`. Ferramenta MCP entra pelo nome completo (ex.: `mcp__<servidor>__<ferramenta>`). |
-| `model` | Apelido (`haiku`, `sonnet`, `opus`), nunca o ID com versão. `fable` não é padrão de nenhum papel: só por escalada, com o ok do Alify, exceto o `mockup-designer`, no plano B do mockup (autorização de 22/11/2026). |
+| `model` | Apelido (`haiku`, `sonnet`, `opus`), nunca o ID com versão. `fable` só é padrão do `mockup-designer` (autorização do Alify de 22 e 23/11/2026); nos outros papéis, só por escalada, com o ok do Alify. |
 | `effort` | `low`, `medium` ou `high`, conforme a tabela da seção 5 da spec. |
 | `maxTurns` | Entre 20 e 80. Teto de segurança contra laço, não meta: tarefa mecânica fica perto de 20, implementação e revisão de leva perto de 60. |
 | `skills` | Opcional. Lista YAML de no máximo duas skills locais (pastas de `skills/`) essenciais ao papel. A skill entra inteira no contexto do agente: prefira as pequenas. Skill de plugin (superpowers, ponytail) não entra aqui: quando o método dela for essencial, os passos vão no `## Processo`. |

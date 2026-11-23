@@ -13,9 +13,9 @@ Decisões do Alify em 21/10/2026, depois da medição de 14 dias: a sessão de o
 - **Revisão V4:** uma revisão por PR, do fornecedor que não executou (o Claude no código do Codex, o Codex no do Claude), teto pelo nível: simples, 1 rodada e 1 conferência; média e alta, 2 rodadas. Nunca se reabre ciclo. Depois do teto, quem confere a correção é o fornecedor oposto ao autor dela, conforme a skill `delegate`.
 - Exceção do PR só de texto pequeno, sem código nem regra de revisão ou merge: condições completas na skill `delegate`; o `APPROVE` do Codex na cruzada vale como final quando elegível.
 - `security-reviewer` (Sonnet) uma vez por leva grande e sob demanda.
-- Plano B nunca em Opus; mockup espera o reinício semanal.
+- Plano B nunca em Opus, exceto no último recurso do mockup. O mockup roda no Claude Fable por padrão; sem o Fable no plano, no Astra (Codex); sem os dois, em Opus no esforço máximo ou no Sol (decisão do Alify de 23/11/2026).
 - `delegate.mjs usage --claude` no início de cada sessão e resumo semanal no Linear. Linha de base (08 a 22/10/2026): `main:opus` 75% do consumo, 2,14 bi de cache lido em 14 dias.
-- Fable só por escalada, com o ok do Alify antes (crédito pago), exceto o `mockup-designer` no plano B do mockup (autorização de 22/11/2026). Contas: 3×Pro; comparar com 1×Max 5x depois da primeira semana medida, com preço da página oficial.
+- Fable só por escalada, com o ok do Alify antes (crédito pago), exceto o `mockup-designer`, em que é o padrão (autorização de 22 e 23/11/2026). Contas: 3×Pro; comparar com 1×Max 5x depois da primeira semana medida, com preço da página oficial.
 
 **Why:** o dinheiro, não o trabalho, era o limite; e os cortes acima tiram repetição, não proteção (TDD, cruzada, final e suíte continuam).
 

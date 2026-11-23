@@ -60,7 +60,7 @@ O `.gitignore` é uma lista de permissão: só o que está na tabela vai para o 
 
 São 32 agentes: 24 no núcleo e 8 sob demanda. Todo agente segue o [molde](docs/agent-template.md): frontmatter com `name`, `description`, `tools`, `model`, `effort` e `maxTurns` (e, quando cabe, `skills` e `memory`), e o corpo com Missão, Entradas, Processo, Barra de qualidade, Saída, Limites e Retorno. O `sync-codex.mjs` recusa agente fora do molde.
 
-Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; Astra, como o Fable, só por escalada e no mockup. Onde aparece "só Claude", o papel precisa de algo que a área isolada do Codex não tem.
+Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; o Fable só por escalada e como padrão do mockup; o Astra só como fallback do mockup e por escalada. Onde aparece "só Claude", o papel precisa de algo que a área isolada do Codex não tem.
 
 ### Núcleo
 
@@ -73,7 +73,7 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [architect](agents/architect.md) | Arquitetura | Opus, high (Fable por escalada) | Sol, high (Astra por escalada) | Decide em ADR com pelo menos três alternativas e faz o pre-mortem. |
 | [verifier](agents/verifier.md) | Arquitetura | Sonnet, high | só Claude (internet) | Abre cada fonte, refaz cada conta e tenta refutar a decisão. |
 | [planner](agents/planner.md) | Arquitetura | Opus, medium | Sol, high | Fatia a spec aprovada em cartões atômicos. |
-| [mockup-designer](agents/mockup-designer.md) | Design | Fable, high (plano B) | Astra, high | Mockup para aprovação antes de qualquer mudança visível. |
+| [mockup-designer](agents/mockup-designer.md) | Design | Fable, high (padrão) | Astra, high (fallback) | Mockup para aprovação antes de qualquer mudança visível. |
 | [ux-reviewer](agents/ux-reviewer.md) | Design | Sonnet, medium | só Claude (navegador) | Fidelidade ao mockup, estados, teclado, contraste e larguras, em todo PR com mudança visível. |
 | [backend-engineer](agents/backend-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Implementa backend a partir de spec ou plano aprovado. |
 | [frontend-implementer](agents/frontend-implementer.md) | Engenharia | Sonnet, medium | Sol, medium | Transcreve mockup aprovado em componentes de produção. |
@@ -141,7 +141,7 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | Função | Executor | Modelo e esforço | Agente | Teto semanal | Plano B |
 |---|---|---|---|---|---|
 | `spec` | Claude | Opus | (brainstorming, writing-plans) | | |
-| `mockup` | Codex | gpt-6.2-astra, high | mockup-designer; skills de design | 40% | Claude Fable (mockup-designer), acima do teto, por `Requer:` ou com o Astra indisponível; sem Fable, o melhor modelo no esforço máximo |
+| `mockup` | Claude | Fable, high | mockup-designer; skills de design | 40% (só do Astra) | Codex Astra high, com `Executor: codex` no cartão, quando o plano do Claude não tem o Fable; sem os dois, Opus no esforço máximo ou Sol high |
 | `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
 | `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | mechanical; ponytail | 85% | o outro fornecedor |
@@ -152,7 +152,7 @@ O `roles.json` descreve o time inteiro em três tipos de função: executor Code
 
 **Quem implementa cada tarefa**, nesta ordem: o campo `Requer:` do cartão manda para o Claude; o fornecedor acima do teto cede ao outro; o restante vai para o Codex. O paralelismo segue `_routing.parallel` no `roles.json`: até 5 execuções do Codex e 2 do Claude, respeitadas pelo orquestrador.
 
-Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify, exceto o `mockup-designer`, no plano B do mockup (autorização de 22/11/2026); indisponível, o papel roda em `opus`.
+Nos agentes do Claude, o modelo segue o apelido (`haiku`, `sonnet`, `opus`). O `fable` só entra por escalada, com o ok do Alify, exceto o `mockup-designer`, em que é o padrão (autorização de 22 e 23/11/2026); indisponível, o papel de escalada roda em `opus` e o mockup vai ao Astra.
 
 ## Travas automáticas
 

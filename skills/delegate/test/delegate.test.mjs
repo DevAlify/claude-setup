@@ -967,10 +967,20 @@ test('readUsage ignores later events of other limits (premium) and keeps the cod
 });
 
 const routingRoles = JSON.parse(readFileSync(join(TEST_DIR, '..', 'roles.json'), 'utf8'));
+const mockupFable = { executor: 'claude', model: 'fable', effort: 'high', agent: 'mockup-designer' };
+const mockupOpus = { executor: 'claude', model: 'opus', effort: 'max', agent: 'mockup-designer' };
+
+function routeIdentity({ executor, model, effort, agent }) {
+  return { executor, model, effort, agent };
+}
+
+for (const weekly of [39, 50, 75]) {
+  test(`mockup-fable: D routes the default role to Claude Fable at ${weekly}%`, () => {
+    assert.deepEqual(routeIdentity(bridge.route(resolveRole('mockup'), routingRoles, { weekly })), mockupFable);
+  });
+}
+
 for (const [name, weekly, executor, model, effort, agent] of [
-  ['mockup', 39, 'codex', 'gpt-6.2-astra', 'high', 'mockup-designer'],
-  ['mockup', 50, 'claude', 'fable', undefined, 'mockup-designer'],
-  ['mockup', 75, 'claude', 'fable', undefined, 'mockup-designer'],
   ['backend', 70, 'claude', 'sonnet', undefined, 'backend-engineer'],
   ['frontend', 70, 'claude', 'sonnet', undefined, 'frontend-implementer'],
   ['mechanical', 80, 'codex', 'gpt-6-luna', 'low', 'mechanical'],
@@ -982,10 +992,21 @@ for (const [name, weekly, executor, model, effort, agent] of [
   assert.deepEqual({ executor: result.executor, model: result.model, effort: result.effort, agent: result.agent }, { executor, model, effort, agent });
 });
 
-test('mockup fallback in roles.json is exactly Claude Fable with mockup-designer', () => {
-  assert.deepEqual(routingRoles.mockup.fallback, [
-    { executor: 'claude', model: 'fable', agent: 'mockup-designer' },
-  ]);
+test('mockup-fable: A and D define the exact mockup role with Fable as its default', () => {
+  assert.deepEqual(routingRoles.mockup, {
+    ...mockupFable,
+    reserve: true,
+    codex: { model: 'gpt-6.2-astra', effort: 'high' },
+    maxWeekly: 40,
+    lastResort: [
+      mockupOpus,
+      { executor: 'codex', model: 'gpt-6.2-sol', effort: 'high', agent: 'mockup-designer' },
+    ],
+    skills: ['impeccable', 'high-end-visual-design', 'design-taste-frontend', 'redesign-existing-projects'],
+  });
+  for (const key of ['reserve', 'lastResort']) {
+    assert.deepEqual(Object.keys(routingRoles).filter(name => Object.hasOwn(routingRoles[name], key)), ['mockup'], key);
+  }
 });
 
 test('no fallback in roles.json routes to Opus', () => {
@@ -1143,26 +1164,127 @@ test('runTask returns waiting without touching git when the route is wait', asyn
   assert.equal(git('worktree', 'list').toString().trim().split('\n').length, 1);
 });
 
-test('route treats an expired reading as zero and is independent of the environment', () => {
-  assert.equal(typeof bridge.route, 'function');
-  assert.equal(bridge.route(resolveRole('mockup'), routingRoles, { weekly: 99, weeklyResetsAt: 1 }, 1001).model, 'gpt-6.2-astra');
+test('mockup-fable: D resolves the default role to Fable with an expired weekly reading', () => {
+  const usage = { weekly: 99, weeklyResetsAt: 1 };
+  assert.equal(bridge.route(resolveRole('backend'), routingRoles, usage, 1001).model, 'gpt-6.2-sol');
+  assert.deepEqual(routeIdentity(bridge.route(resolveRole('mockup'), routingRoles, usage, 1001)), mockupFable);
 });
 
-test('run reserves mockup above the cap in Claude Fable', async () => {
-  const { card, git } = sandbox();
-  writeFileSync(card, readFileSync(card, 'utf8').replace('Função: backend', 'Função: mockup'));
-  const result = await runTask({ cardPath: card, usage: { weekly: 50 } });
-  const { status, executor, model, routedTo } = result;
-  assert.deepEqual({ status, executor, model, agent: routedTo?.agent },
-    { status: 'reserved', executor: 'claude', model: 'fable', agent: 'mockup-designer' });
+function mockupFixture(t, { forced = false, requiresInternet = false } = {}) {
+  const fixture = sandbox();
+  t.after(() => fs.rmSync(fixture.base, { recursive: true, force: true }));
+  forcedCard(fixture.card, 'mockup', forced ? 'codex' : null);
+  if (requiresInternet) fs.appendFileSync(fixture.card, 'Requer: internet\n');
+  return fixture;
+}
 
+function assertMockupReservation(result, destination, reason) {
+  assert.equal(result.status, 'reserved');
+  assert.equal(result.reason, reason);
+  assert.deepEqual(routeIdentity(result.routedTo), destination);
   const saved = metaOf(result.id);
-  assert.equal(saved.branch, `agent/${result.id}`);
-  assert.equal(saved.branch, result.branch);
-  assert.equal(saved.worktree, result.worktree);
-  assert.ok(typeof saved.worktree === 'string' && existsSync(saved.worktree));
-  assert.equal(worktreeGit(saved, 'branch', '--show-current'), saved.branch);
-  assert.ok(git('worktree', 'list', '--porcelain').toString().split(/\r?\n/).includes(`branch refs/heads/${saved.branch}`));
+  assert.deepEqual(saved, result);
+  assert.equal(existsSync(join(process.env.AGENT_RUNS_DIR, result.id, 'events.jsonl')), false);
+}
+
+function assertMockupAstra(result) {
+  assert.equal(result.status, 'DONE', result.message);
+  assert.equal(result.executor, 'codex');
+  assert.equal(result.model, 'gpt-6.2-astra');
+  assert.equal(result.effort, 'high');
+  assert.equal(metaOf(result.id).forced, true);
+  assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, result.id, 'received-prompt.txt')));
+}
+
+for (const weekly of [0, 90]) for (const ignore of ['0', '1']) {
+  test(`mockup-fable: B1, B9 and D reserve default Fable at ${weekly}% with override=${ignore}`, async t => {
+    const { card, git } = mockupFixture(t);
+    const result = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: ignore }, () => runTask({ cardPath: card, usage: { weekly } }));
+
+    assertMockupReservation(result, mockupFable, 'default');
+    assert.equal(result.branch, `agent/${result.id}`);
+    assert.ok(existsSync(result.worktree));
+    assert.equal(worktreeGit(result, 'branch', '--show-current'), result.branch);
+    assert.ok(git('worktree', 'list', '--porcelain').toString().split(/\r?\n/).includes(`branch refs/heads/${result.branch}`));
+    assert.deepEqual(bridge.readRoutingDecisions(), { codex: 0, claude: 0 });
+  });
+}
+
+test('mockup-fable: B2 and B9 run forced Astra just below the weekly cap', async t => {
+  const { card } = mockupFixture(t, { forced: true });
+  const result = await runTask({ cardPath: card, usage: { weekly: 39 } });
+  assertMockupAstra(result);
+  assert.deepEqual(bridge.readRoutingDecisions(), { codex: 0, claude: 0 });
+});
+
+for (const weekly of [40, 90]) {
+  test(`mockup-fable: B3 and B9 reserve forced mockup for Opus at ${weekly}%`, async t => {
+    const { card } = mockupFixture(t, { forced: true });
+    const result = await runTask({ cardPath: card, usage: { weekly } });
+    assertMockupReservation(result, mockupOpus, 'ceiling');
+    assert.deepEqual(bridge.readRoutingDecisions(), { codex: 0, claude: 0 });
+  });
+}
+
+test('mockup-fable: B3 overrides the ceiling for forced Astra', async t => {
+  const { card } = mockupFixture(t, { forced: true });
+  const result = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: '1' }, () => runTask({ cardPath: card, usage: { weekly: 40 } }));
+  assertMockupAstra(result);
+});
+
+for (const ignore of ['0', '1']) {
+  test(`mockup-fable: B4 reserves Fable for internet with override=${ignore}`, async t => {
+    const { card } = mockupFixture(t, { forced: true, requiresInternet: true });
+    const result = await withSecretEnv({ DELEGATE_IGNORE_RESERVE: ignore }, () => runTask({ cardPath: card, usage: { weekly: 90 } }));
+    assertMockupReservation(result, mockupFable, 'requires');
+  });
+}
+
+for (const status of ['DONE', 'BLOCKED']) {
+  test(`mockup-fable: B5 settles the default reservation as ${status}`, async t => {
+    const { card } = mockupFixture(t);
+    const result = await runTask({ cardPath: card, usage: { weekly: 0 } });
+    assertMockupReservation(result, mockupFable, 'default');
+
+    let args = [];
+    if (status === 'DONE') {
+      assertSettleRefused(settleCli(result.id, 'DONE'));
+      const base = settleCli(result.id, 'DONE', '--commit', result.baseSha);
+      assertSettleRefused(base);
+      assert.match(base.stderr, /new descendant/);
+      assert.equal(metaOf(result.id).status, 'reserved');
+      commitFile(result.worktree, 'claude-change.txt');
+      args = ['--commit', worktreeGit(result, 'rev-parse', 'HEAD')];
+    }
+    const settled = settleCli(result.id, status, ...args);
+    assert.equal(settled.status, 0, settled.stderr);
+    const saved = metaOf(result.id);
+    assert.equal(saved.status, status);
+    assert.equal(saved.commit, args[1]);
+  });
+}
+
+test('mockup-fable: B6 settles a rate-limited Astra run with Opus as the destination', async t => {
+  const { card } = mockupFixture(t, { forced: true });
+  const result = await withSecretEnv({ FAKE_CODEX_FAIL: '1' }, () => runTask({ cardPath: card, usage: { weekly: 39 } }));
+  assert.equal(result.status, 'rate_limited');
+  commitFile(result.worktree, 'claude-change.txt');
+  const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+  const settled = settleCli(result.id, 'DONE', '--commit', commit);
+  assert.equal(settled.status, 0, settled.stderr);
+  const saved = metaOf(result.id);
+  assert.deepEqual(routeIdentity(saved.routedTo), mockupOpus);
+  assert.equal(saved.status, 'DONE');
+  assert.equal(saved.reason, 'rate_limited');
+  assert.equal(saved.commit, commit);
+});
+
+test('mockup-fable: B8 usage reports Claude Fable as the mockup route', t => {
+  const { base } = mockupFixture(t);
+  const env = { ...process.env, HOME: base, USERPROFILE: base };
+  const { routes } = JSON.parse(execFileSync(process.execPath, [CLI, 'usage'], { encoding: 'utf8', env }));
+  const { executor, model } = routes.mockup;
+  assert.deepEqual({ executor, model }, { executor: 'claude', model: 'fable' });
 });
 
 test('DELEGATE_IGNORE_RESERVE forces the original role in run and resume', async () => {
@@ -2651,10 +2773,10 @@ test('a mockup reserved above the ceiling does not count as a Claude decision', 
   assert.deepEqual(bridge.readRoutingDecisions(process.env.AGENT_RUNS_DIR), { codex: 0, claude: 0 });
 });
 
-test('fable appears only in the mockup fallback and in the mockup-designer agent', () => {
-  const inRoles = Object.entries(routingRoles).filter(([, r]) => JSON.stringify(r).includes('fable')).map(([name]) => name);
-  assert.deepEqual(inRoles, ['mockup']);
-  assert.ok(!JSON.stringify({ ...routingRoles.mockup, fallback: undefined }).includes('fable'));
+test('mockup-fable: D allows Fable only as the mockup model and in the mockup-designer agent', () => {
+  assert.equal(routingRoles.mockup.model, 'fable');
+  const { model, ...otherMockupFields } = routingRoles.mockup;
+  assert.doesNotMatch(JSON.stringify({ ...routingRoles, mockup: otherMockupFields }), /"fable"/);
   const agentsDir = join(TEST_DIR, '..', '..', '..', 'agents');
   const withFable = fs.readdirSync(agentsDir).filter(f => f.endsWith('.md')
     && /^model:\s*fable\s*$/m.test(readFileSync(join(agentsDir, f), 'utf8').split(/^---\s*$/m)[1] ?? ''));

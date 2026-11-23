@@ -90,9 +90,9 @@ export function sync({
 } = {}) {
   claudeHome = resolve(claudeHome);
   const all = Object.entries(JSON.parse(readFileSync(rolesPath, 'utf8'))).filter(([name]) => !name.startsWith('_'));
-  const roles = all.filter(([, role]) => role?.executor === 'codex'); // skills are checked only for these
-  // Agents mirrored to Codex: Codex executors plus Claude roles with a Codex equivalent.
-  const agents = [...new Set(all.filter(([, role]) => role?.executor === 'codex' || role?.codex).filter(([, role]) => role.agent).map(([, role]) => role.agent))];
+  // Check skills and mirror agents for every role that can run on Codex.
+  const roles = all.filter(([, role]) => role?.executor === 'codex' || role?.codex);
+  const agents = [...new Set(roles.filter(([, role]) => role.agent).map(([, role]) => role.agent))];
   const problems = [];
   const converted = new Map();
   for (const name of agents) {
