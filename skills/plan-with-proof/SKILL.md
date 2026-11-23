@@ -41,7 +41,7 @@ Fora disso (decisão fácil de reverter e dentro da stack da casa), seguir o cam
    - Despachar `planner` com os caminhos da spec e do ADR. O plano sai com uma tarefa (`### Task N`, no formato do cartão) por mudança lógica e termina em `## Status`.
    - ADR, relatórios e spec entram em commit próprio (`docs: ...`), separado do plano.
    - **Pacote num PR só.** Brief, relatórios, verifier, pre-mortem, ADR, spec e plano vão juntos num PR; nenhum documento vai a revisão sozinho.
-   - **Revisão geral, uma rodada.** `node ~/.claude/skills/delegate/delegate.mjs review <worktree> origin/main --plan` em background. Ela vale como revisão final desse PR: com `APPROVE`, comente no PR `final-review: APPROVE codex <sha>`, com o SHA do último commit. Nos repositórios do revisor automático descrito no contexto local, a revisão dele é essa e o Codex não é chamado. `CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`.
+   - **Revisão geral, uma rodada.** `node ~/.claude/skills/delegate/delegate.mjs review <worktree> origin/main --plan` em background. Ela vale como revisão final desse PR: com `APPROVE`, comente no PR `final-review: APPROVE codex <sha>`, com o SHA completo do último commit. `CHANGES_REQUIRED`: corrija e rode `--previous <id>` (2ª e última rodada, incremental). Plano que muda de forma relevante depois do `APPROVE`: nova revisão `--plan` completa, sem `--previous`.
    - **Única revisão de desenho (V3).** Na implementação, a cruzada confere o PR contra o plano e não rediscute o desenho. Por exceção, a revisão do plano é do Astra, com o ok do Alify registrado no PR. A exceção vale quando o plano muda o processo da casa ou traz decisão alta difícil de reverter. Os detalhes estão na skill `delegate`, em "Revisão geral do planejamento".
 
 ## Com REFUTADO
@@ -57,4 +57,4 @@ A spec não avança. Duas rodadas de verificação no máximo:
 - [ ] Veredito `PROVADO` ou `PROVADO_COM_RESSALVAS` gravado.
 - [ ] Pre-mortem com 5 causas e 4 cenários.
 - [ ] Spec aprovada, ADR `aceita` e plano com `## Status`.
-- [ ] Pacote num PR só, com a revisão geral aprovada (`final-review: APPROVE codex <sha>`) ou a do revisor automático.
+- [ ] Pacote num PR só, com a revisão geral aprovada (`final-review: APPROVE codex <sha>`).
