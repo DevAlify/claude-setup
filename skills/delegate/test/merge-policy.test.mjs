@@ -363,17 +363,34 @@ for (const { name, options, approval, missingReason } of sha40Signals) {
   });
 }
 
-test('sha40: B aviso accepts a seven-character final-review and asks for the full HEAD when missing', () => {
-  const options = { mode: 'aviso' };
-  expectMerge(true, {
-    ...options,
-    comments: [comment(`final-review: APPROVE tech-lead ${HEAD.slice(0, 7)}`)],
-  });
+function expectAvisoFinalReviewDenied(overrides) {
+  const reasons = expectMerge(false, { mode: 'aviso', ...overrides });
+  assert.equal(reasons.length, 1);
+  assert.match(reasons[0], new RegExp(`^sem revisão final válida para o commit ${HEAD}\\.`));
+  assert.ok(reasons[0].includes('sha = HEAD atual completo do PR, 40 hex'), reasons[0]);
+}
 
-  const message = expectMerge(false, { ...options, comments: [] }).join('\n');
-  assert.ok(message.includes(HEAD), message);
-  assert.ok(message.includes('sha = HEAD atual completo do PR, 40 hex'), message);
-  assert.doesNotMatch(message, /7 a 40 hex/);
+for (const length of [7, 12, 39]) {
+  test(`aviso-strict: A/E rejects a ${length}-character final-review HEAD prefix with full SHA guidance`, () => {
+    expectAvisoFinalReviewDenied({
+      comments: [comment(`final-review: APPROVE tech-lead ${HEAD.slice(0, length)}`)],
+    });
+  });
+}
+
+test('aviso-strict: A rejects the full SHA of a different commit', () => {
+  const differentSha = `${HEAD.slice(0, -1)}b`;
+  expectAvisoFinalReviewDenied({ comments: [comment(`final-review: APPROVE tech-lead ${differentSha}`)] });
+});
+
+test('aviso-strict: A accepts the full HEAD SHA regardless of case', () => {
+  expectMerge(true, { mode: 'aviso', comments: [final] });
+  expectMerge(true, { mode: 'aviso', comments: [comment(`final-review: APPROVE tech-lead ${HEAD.toUpperCase()}`)] });
+  expectMerge(true, { mode: 'aviso', headSha: HEAD.toUpperCase(), comments: [final] });
+});
+
+test('aviso-strict: C accepts GitHub APPROVED without a final-review comment', () => {
+  expectMerge(true, { mode: 'aviso', reviewDecision: 'APPROVED', allowedAuthors: ['reviewer'], comments: [] });
 });
 
 test('sha40: C valer blocks five approvals with seven-character HEAD prefixes', () => {
@@ -477,12 +494,25 @@ test('valer-gaps: A. valer accepts a final review from the configured Argos auth
   });
 });
 
-test('valer-gaps: A. aviso accepts a current Argos final review from any author', () => {
+test('aviso-strict: B preserves legacy Argos approval when allowedAuthors is omitted', () => {
   expectMerge(true, {
     mode: 'aviso',
     level: 'media',
     comments: [comment(`final-review: APPROVE argos ${HEAD}`, 'example-author')],
   });
+});
+
+test('aviso-strict: B requires an allowed author for a regular final review', () => {
+  const options = { allowedAuthors: ['reviewer'] };
+  expectMerge(true, { ...options, mode: 'aviso', comments: [final] });
+  expectAvisoFinalReviewDenied({ ...options, comments: [comment(final.body, 'example-author')] });
+});
+
+test('aviso-strict: B requires the configured Argos author even if another author is allowed', () => {
+  const options = { allowedAuthors: ['reviewer', 'house-argos'], argosAuthor: 'house-argos' };
+  const body = `final-review: APPROVE argos ${HEAD}`;
+  expectMerge(true, { ...options, mode: 'aviso', comments: [comment(body, options.argosAuthor)] });
+  expectAvisoFinalReviewDenied({ ...options, comments: [comment(body, 'reviewer')] });
 });
 
 test('Argos authorship: a comment claiming to be Argos from another author is blocked', () => {

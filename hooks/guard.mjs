@@ -409,7 +409,12 @@ function mergeRule(tokens, ctx, cwd, warn) {
       ...parsePrFlow(pr.body),
       v4Levels,
     };
-    const legacy = mode !== "valer" ? evaluateMerge({ ...input, mode }) : null;
+    const argosAuthor = ctx.deps.config?.argosAuthor;
+    const authors = {
+      argosAuthor,
+      allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
+    };
+    const legacy = mode !== "valer" ? evaluateMerge({ ...input, ...authors, mode }) : null;
     const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
     if (legacy && pr.body === undefined && pr.mainSha === undefined) return legacyDenial;
     if (input.labels.includes("no-automerge") && legacyDenial) return legacyDenial;
@@ -443,11 +448,6 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (!legacy) throw error;
       // In aviso, a missing base shows up in the integrate warning.
     }
-    const argosAuthor = ctx.deps.config?.argosAuthor;
-    const authors = {
-      argosAuthor,
-      allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
-    };
     const result = evaluateMerge({
       ...input, ...authors, level, requiredGates, mainSha, mode: "valer",
       requireV4: !legacy && requireV4,

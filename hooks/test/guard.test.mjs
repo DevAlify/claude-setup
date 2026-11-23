@@ -169,9 +169,9 @@ test("rule 3 label", () => {
   assert.equal(merge("gh pr merge 5 --merge", { labels: ["no-automerge"], reviewDecision: "APPROVED" })?.decision, "deny");
 });
 test("rule 3 approval comment", () => {
-  const ok = `ok\nfinal-review: APPROVE argos ${SHA.slice(0, 7)}\nthx`;
+  const ok = { body: `ok\nfinal-review: APPROVE tech-lead ${SHA}\nthx`, author: "DevAlify" };
   assert.equal(merge("gh pr merge 5 --merge", { comments: [ok] }), null);
-  assert.equal(merge("gh pr merge 5 --merge", { comments: [`final-review: APPROVE argos ${SHA}`] }), null);
+  assert.equal(merge("gh pr merge 5 --merge", { comments: [`final-review: APPROVE argos ${SHA}`] })?.decision, "deny");
   const old = merge("gh pr merge 5 --merge", { comments: ["final-review: APPROVE argos bbbbbbb"] });
   assert.equal(old.decision, "deny");
   assert.match(old.reason, /final-review: APPROVE <revisor> <sha>/);
@@ -230,10 +230,10 @@ test("merge policy guard: default aviso preserves approval and reports the missi
   assert.match(messages.join("\n"), /final-review|revis[aã]o final|final review/i);
 });
 
-test("V4 compatibility: guard in aviso accepts a current final-review from any reviewer", () => {
+test("V4 compatibility: guard in aviso accepts a current final-review from any reviewer when posted by the owner", () => {
   const result = policyMerge({
     body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex",
-    comments: [{ body: `final-review: APPROVE example-reviewer ${SHA}`, author: "example-author" }],
+    comments: [{ body: `final-review: APPROVE example-reviewer ${SHA}`, author: "DevAlify" }],
   }, { policyMode: () => "aviso" });
   assert.notEqual(result?.decision, "deny");
   assert.notEqual(result?.decision, "ask");
@@ -242,11 +242,12 @@ test("V4 compatibility: guard in aviso accepts a current final-review from any r
 test("pause-resume: T4 D2 aviso allows manual merge with current tech-lead, Argos or cross-reviewer approval", () => {
   const modeByRepo = new Map([["devalify/repo", "aviso"]]);
   const deps = {
+    config: { ...config, argosAuthor: "argos-bot" },
     policyMode: (owner, repo) => modeByRepo.get(`${owner.toLowerCase()}/${repo}`) ?? "valer",
   };
   const pr = { body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex" };
 
-  for (const [reviewer, author] of [["tech-lead", "DevAlify"], ["argos", "argos-bot"], ["cross-reviewer", "reviewer"]]) {
+  for (const [reviewer, author] of [["tech-lead", "DevAlify"], ["argos", "argos-bot"], ["cross-reviewer", "DevAlify"]]) {
     const result = policyMerge({
       ...pr,
       comments: [{ body: `final-review: APPROVE ${reviewer} ${SHA}`, author }],
