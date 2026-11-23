@@ -293,10 +293,10 @@ test("merge integration: PR URL supplies the repo for mode and main, and configu
   assert.deepEqual(lookups, [["syphraax", "real-repo"], ["syphraax", "real-repo"]]);
 });
 
-test("merge integration: valer accepts the default Argos author and the equals form of the head flag", () => {
+test("merge integration: valer accepts the configured Argos author and the equals form of the head flag", () => {
   const pr = declaredPr();
-  pr.comments[3].author = "argos-bot";
-  assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit="), pr, { config }), null);
+  const guardConfig = { ...config, argosAuthor: "house-argos" };
+  assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit="), pr, { config: guardConfig }), null);
 });
 
 test("merge integration: valer compares the owner and Argos logins case-insensitively", () => {

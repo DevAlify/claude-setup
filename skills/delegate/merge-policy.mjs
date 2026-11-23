@@ -47,7 +47,7 @@ export function parsePrFlow(body) {
 
 export function evaluateMerge({
   level, headSha, mainSha, comments = [], labels = [], reviewDecision,
-  requiredGates = [], mode = "aviso", argosAuthor = "argos-bot", allowedAuthors,
+  requiredGates = [], mode = "aviso", argosAuthor, allowedAuthors,
   flow, executor, cards = [], v4Levels = [], requireV4 = false,
 }) {
   const reasons = [];

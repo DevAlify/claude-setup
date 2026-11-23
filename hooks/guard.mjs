@@ -432,7 +432,7 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (!legacy) throw error;
       // In aviso, a missing base shows up in the integrate warning.
     }
-    const argosAuthor = ctx.deps.config?.argosAuthor ?? "argos-bot";
+    const argosAuthor = ctx.deps.config?.argosAuthor;
     const authors = {
       argosAuthor,
       allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
