@@ -14,7 +14,7 @@ Modelos (17/11/2026): **gpt-6.2-astra** = o mais potente, compete com o **Fable*
 
 **Lição (17/11/2026):** modelo novo que responde `model_not_found` ("is not supported when using Codex with a ChatGPT account") pode ser só o **CLI desatualizado**, não a conta. O `gpt-6.2-sol` e o `gpt-6.2-astra` davam esse erro no CLI 0.159.3 e passaram a responder no 0.169.0. Antes de concluir que o modelo não está disponível, atualizar o CLI (`npm i -g @openai/codex@<versão>`). O app desktop e a extensão do VS Code têm binário próprio e não se atualizam com isso.
 
-Limites oficiais, Plus, mensagens locais por 5h (learn.chatgpt.com/docs/pricing, 01/10/2026): Astra 5-45, Sol 15-160, Luna 350-3.000. Luna custa ~20x menos que Sol por token (Sol 50/2,5/250 créditos por milhão de input/cached/output; Luna 2,5/0,25/12,5). Astra é escasso: só para mockup e decisão difícil.
+Limites oficiais, Plus, mensagens locais por 5h (learn.chatgpt.com/docs/pricing, 01/10/2026): Astra 5-45, Sol 15-160, Luna 350-3.000. Luna custa ~20x menos que Sol por token (Sol 50/2,5/250 créditos por milhão de input/cached/output; Luna 2,5/0,25/12,5). Astra é escasso: só como fallback do mockup (o padrão é o Claude Fable desde 23/11/2026) e para decisão difícil.
 
 Local e nuvem **dividem o mesmo pote**, e tarefa na nuvem gasta mais. Por isso o Codex roda **local** e o Claude roda na nuvem dele (mesmo limite em qualquer lugar). Sites de terceiros diziam o contrário: errado.
 
