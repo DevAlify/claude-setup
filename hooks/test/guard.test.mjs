@@ -239,14 +239,14 @@ test("V4 compatibility: guard in aviso accepts a current final-review from any r
   assert.notEqual(result?.decision, "ask");
 });
 
-test("pause-resume: D2 aviso allows manual merge with current tech-lead or Argos approval only", () => {
+test("pause-resume: T4 D2 aviso allows manual merge with current tech-lead, Argos or cross-reviewer approval", () => {
   const modeByRepo = new Map([["devalify/repo", "aviso"]]);
   const deps = {
     policyMode: (owner, repo) => modeByRepo.get(`${owner.toLowerCase()}/${repo}`) ?? "valer",
   };
   const pr = { body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex" };
 
-  for (const [reviewer, author] of [["tech-lead", "DevAlify"], ["argos", "argos-bot"]]) {
+  for (const [reviewer, author] of [["tech-lead", "DevAlify"], ["argos", "argos-bot"], ["cross-reviewer", "reviewer"]]) {
     const result = policyMerge({
       ...pr,
       comments: [{ body: `final-review: APPROVE ${reviewer} ${SHA}`, author }],
