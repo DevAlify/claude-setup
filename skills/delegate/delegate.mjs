@@ -117,11 +117,13 @@ export function readClaudeUsage(projectsDir = join(homedir(), '.claude', 'projec
   return { days, byModel, byAgent, topAgents: subagents.slice(0, 5) };
 }
 
+const routeTarget = ({ executor, model, effort, agent }) => ({ executor, model, effort, agent });
+
 export function route(role, roles, usage, now = Date.now()) {
-  const original = { executor: role.executor, model: role.model, effort: role.effort, agent: role.agent, reason: null };
+  const original = { ...routeTarget(role), reason: null };
   const weekly = usage?.weeklyResetsAt && usage.weeklyResetsAt * 1000 <= now ? 0 : usage?.weekly ?? 0;
   if (role.name === 'review' || role.executor !== 'codex' || role.maxWeekly == null || weekly < role.maxWeekly) return original;
-  for (const alternative of role.fallback ?? []) {
+  for (const alternative of role.lastResort ?? role.fallback ?? []) {
     if (alternative.executor === 'wait') {
       const resets = usage?.weeklyResetsAt ? ` (reinicia em ${new Date(usage.weeklyResetsAt * 1000).toISOString()})` : '';
       return { executor: 'wait', model: null, effort: null, agent: null,
@@ -130,7 +132,7 @@ export function route(role, roles, usage, now = Date.now()) {
     // Match the destination model's capped roles; review has no ceiling and cannot lend its exemption.
     const ceilings = roleEntries(roles).map(([, r]) => r).filter(r => r.executor === 'codex' && r.model === alternative.model && r.maxWeekly != null).map(r => r.maxWeekly);
     if (alternative.executor === 'codex' && (!ceilings.length || weekly >= Math.min(...ceilings))) continue;
-    return { executor: alternative.executor, model: alternative.model, effort: alternative.effort, agent: alternative.agent,
+    return { ...routeTarget(alternative),
       reason: `reserva de revisão: uso semanal em ${weekly}% (teto ${role.maxWeekly}%); usar ${alternative.executor} ${alternative.model}${alternative.agent ? ` com agente ${alternative.agent}` : ''} (DELEGATE_IGNORE_RESERVE=1 força o papel original)` };
   }
   throw new Error(`role ${role.name}: no fallback fits weekly usage ${weekly}%`);
@@ -138,7 +140,7 @@ export function route(role, roles, usage, now = Date.now()) {
 
 const taskRoute = (role, usage) => route(role, roles(), process.env.DELEGATE_IGNORE_RESERVE === '1' ? null : usage);
 const routingMeta = (original, destination) => ({ model: destination.model, effort: destination.effort,
-  routedFrom: { executor: original.executor, model: original.model, effort: original.effort, agent: original.agent }, routedTo: destination });
+  routedFrom: routeTarget(original), routedTo: destination });
 
 /** `forced` is the card's "Executor:" value: "codex" runs a Claude role on its Codex equivalent. */
 export function resolveRole(name, forced = '') {
@@ -151,6 +153,7 @@ export function resolveRole(name, forced = '') {
     const { codex, ...claude } = role;
     return { name, ...claude, executor: 'codex', model: codex.model, effort: codex.effort, forced: true };
   }
+  if (role.executor === 'claude' && role.reserve) return { name, ...role };
   throw new Error(`role "${name}" runs on ${role.executor}, not codex`);
 }
 
@@ -295,10 +298,16 @@ export function readRoutingDecisions(dir = runsDir(), { now = Date.now(), roles:
 }
 
 function implementationRoute(original, card, usage) {
-  const fallback = original.fallback?.find(alternative => alternative.executor === 'claude');
+  if (original.executor === 'claude') {
+    const model = original.model.replace(/^./, initial => initial.toUpperCase());
+    return { ...routeTarget(original), reservationReason: 'default',
+      reason: `Padrão: Claude ${model}. Se o plano não incluir ${model}, reenvie o cartão com Executor: codex.` };
+  }
   const requires = cardField(card, 'Requer');
-  if (fallback && requires) {
-    return { ...fallback, reason: `Requer: ${requires}; usar claude ${fallback.model}`, reservationReason: 'requires' };
+  if (requires) {
+    const fallback = original.reserve ? routeTarget(roles()[original.name])
+      : original.fallback?.find(alternative => alternative.executor === 'claude');
+    if (fallback) return { ...fallback, reason: `Requer: ${requires}; usar claude ${fallback.model}`, reservationReason: 'requires' };
   }
   const destination = taskRoute(original, usage);
   if (destination.executor === 'claude') return { ...destination, reservationReason: 'ceiling' };
@@ -623,8 +632,12 @@ function settleTask(args) {
       meta.commit = sha;
     }
     if (meta.status === 'rate_limited') {
-      const fallback = roles()[meta.role]?.fallback?.find(alternative => alternative.executor === 'claude');
-      Object.assign(meta, { executor: 'claude', reason: 'rate_limited', routedTo: fallback ?? { executor: 'claude' } });
+      const role = roles()[meta.role];
+      const alternatives = (meta.forced ? role?.lastResort : undefined) ?? role?.fallback;
+      const fallback = alternatives?.find(alternative => alternative.executor === 'claude');
+      // Legacy runs could use Codex before a Claude reservation became the default.
+      const routedTo = fallback ?? (role?.reserve ? routeTarget(role) : { executor: 'claude' });
+      Object.assign(meta, { executor: 'claude', reason: 'rate_limited', routedTo });
     }
     Object.assign(meta, { status, endedAt: now() });
   });
