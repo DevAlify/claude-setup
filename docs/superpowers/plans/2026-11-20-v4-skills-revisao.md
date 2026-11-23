@@ -208,3 +208,74 @@ Os dois comandos do fallow saíram com código 0 nos 3 PRs (`review` sempre sai 
 
 ### Recomendação: vale o teste A/B com revisor
 O resumo em texto é barato (~1 mil tokens, 8 a 12 s) e apontou o arquivo certo nos 2 PRs com achado, mas por complexidade, com 70 a 80% de ruído. O que o graphify não dá (`focus`, `decisions`, `impact_closure`) só está no JSON, que custa ~8 mil tokens. Só adotar se o A/B mostrar menos tokens ou mais achados do `tech-lead`; antes, filtrar por "worsened" e pelas linhas do diff.
+
+## Resultado do teste: code-review-graph (22/11/2026)
+
+**Versão:** `code-review-graph==2.3.9` (publicada em 18/09/2026, 65 dias). Tem `build` e `detect-changes --brief --base`, então não precisou da 2.4.0. Graphify 0.9.114, com os números da seção do fallow.
+
+**Ambiente:** mesmos clones de `scratchpad/t5/`, sem `npm install`. Todo comando com `env -u GH_TOKEN -u GITHUB_TOKEN`, `CRG_HOME=t5/crg_home`, sem extras (o `igraph` não estava instalado e a ferramenta usou detecção de comunidades por arquivo) e sem chave de embeddings. Execução efêmera, sem `uv tool install` e sem `install`.
+
+**Comandos** (`<base>` = base do PR; `C` = `uvx --from code-review-graph==2.3.9 code-review-graph`):
+- `C build`, dentro do clone, no HEAD do PR em `--detach`
+- `C detect-changes --brief --base <base>` (resumo)
+- `C detect-changes --base <base>` (JSON completo)
+
+Todos saíram com código 0. Tokens = bytes / 4.
+
+**1ª execução, cache frio do `uvx`:** `C --help` levou 12,3 s, com 7 pacotes baixados (cerca de 34 MiB; o maior é `tree-sitter-language-pack`, 16,1 MiB) e 80 pacotes instalados em 1,2 s. Com cache quente, `detect-changes --help` levou 0,8 s.
+
+### PR #98 (`metrics.mjs`)
+| Item | Valor |
+|---|---|
+| Tempo | build 9,8 s (34 arquivos, 1.790 nós, 17.727 arestas) · brief 1,5 s · JSON 1,4 s |
+| Banco | Não medido (o banco foi sobrescrito pelo do #100 no mesmo clone; o do #100, com 34 arquivos, tem 41,3 MB) |
+| Saída | brief 993 B (~248 tokens) · JSON 31.246 B (~7.812 tokens) |
+| Itens | 12 funções alteradas, 2 fluxos afetados, 5 buracos de teste, risco geral 0,60 |
+| 5 primeiros | `shadowReview` 0,60, `summarizeShadow` 0,60, `aggregate` 0,60, `collect` 0,60, `main` 0,55; os 5 sem teste |
+| Achado real (`aggregate`/`collect`) | Sim, as duas funções, em 3º e 4º, empatadas em 0,60 com as outras duas. O brief só lista os nomes sem teste (inclui as duas) |
+| Ruído | 7 dos 12 itens são funções de teste ou auxiliares de teste; o risco não separa o que importa (4 funções com a mesma nota) |
+
+### PR #100 (`delegate.mjs`)
+| Item | Valor |
+|---|---|
+| Tempo | build 10,0 s (34 arquivos, 1.796 nós, 17.689 arestas) · brief 1,5 s · JSON 1,7 s |
+| Banco | 41,3 MB |
+| Saída | brief 961 B (~240 tokens) · JSON 37.869 B (~9.467 tokens) |
+| Itens | 21 funções alteradas, 3 fluxos, 2 buracos de teste, risco geral 0,50 |
+| 5 primeiros (prioridade) | `settleTask` 0,50 (sem teste), um teste de worktree 0,50, `readRoutingDecisions` 0,35, `alternative` 0,30 (sem teste), `runTask` 0,30 |
+| Achados reais | `resumeTask`: sim, 6º, nota 0,30. `finish` (token nos hooks): não aparece, porque o PR não alterou as linhas dele (a ferramenta só lista função tocada pelo diff) |
+| Ruído | 16 dos 21 itens são testes ou auxiliares de teste |
+
+### PR #113 (backoffice, TypeScript)
+| Item | Valor |
+|---|---|
+| Tempo | build 88,9 s (800 arquivos, 8.336 nós, 116.587 arestas) · brief 1,7 s · JSON 1,8 s |
+| Banco | 253,7 MB |
+| Saída | brief 945 B (~236 tokens) · JSON 261.981 B (~65.495 tokens) |
+| Itens | 20 funções alteradas, 10 fluxos, 3 buracos de teste (2 sem teste e 1 só por chamador), risco geral 0,65 |
+| 5 primeiros | `expected` 0,65 (alcançada só por chamador), `linkRequestAction` 0,60, `closeRequestAction` 0,60, `SubjectCard` 0,55 (sem teste), `deleteAccount` 0,50 |
+| Achado real | Nenhum conhecido. A lista põe as ações e o componente de privacidade antes dos testes, que é a ordem que um revisor quer |
+| Ruído | 12 dos 20 itens são testes. O painel "Token Savings" do brief marca 0% de economia neste PR (o contexto de grafo igualou o completo, por causa dos fluxos de 46 mil tokens) |
+
+### O que foi gravado em disco
+- `git -C C:/Users/alify/.claude status --porcelain`: idêntico antes e depois.
+- Clones: só `.code-review-graph/` (o banco `graph.db`) em cada um, ignorado pelo git; `.git/hooks` sem hook novo. Nenhum `.mcp.json`, `CLAUDE.md` ou `AGENTS.md`.
+- Fora dos clones: `crg_home/` ficou vazio; não surgiu `~/.code-review-graph` nem outra pasta na home. Só o cache do `uv` (baixado, não apagado, por regra).
+- Limpeza do fim: pasta `t5/` apagada (com os clones e os bancos), mais o que o fallow deixou fora dela (`%APPDATA%/fallow/` e `fallow-audit-base-cache-*` em `%TEMP%`).
+
+### Limites do teste
+- **Não medido:** o efeito no `tech-lead` (tokens e achados com e sem o resumo), o tamanho do banco do #98, a 2.4.0, e `--churn`, `--verify` e `embed` (exigem extras ou rede).
+- O brief só lista os nomes sem teste, não os 5 de maior risco. A ordem por risco está no JSON.
+- O risco é grosseiro (valores em degraus de 0,05, muitos empates).
+- A ferramenta olha só as funções tocadas pelo diff. O `finish` do #100, que tinha o defeito, ficou de fora; o fallow o citou por tamanho de arquivo.
+- Amostra de 2 PRs com achado.
+
+### Recomendação: vale o teste A/B com revisor
+O brief custa ~240 tokens e 1,5 s por consulta, mas o build custa 10 s (89 s no backoffice) e um banco de 41 a 254 MB. Acertou as funções do #98 e o `resumeTask` do #100, com ruído de 60% a 76% (testes) e empates de risco; perde o `finish`. Só vale adotar se o A/B mostrar que a lista de buracos de teste muda o que o `tech-lead` acha.
+
+### Comparação nos mesmos PRs
+| PR | fallow (texto / JSON, tokens) | code-review-graph (brief / JSON, tokens) | graphify (tokens) |
+|---|---|---|---|
+| #98 | ~879 / ~6.508 · 7,8 s · `aggregate` 1º, `collect` 2º (por complexidade) | ~248 / ~7.812 · build 9,8 s + 1,5 s · `aggregate` 3º, `collect` 4º (empatadas) | ~142 · `aggregate` e `collect` sem ranking, só chamadores |
+| #100 | ~1.128 / ~8.289 · 8,0 s · `finish` 2º, `resumeTask` 15º | ~240 / ~9.467 · build 10,0 s + 1,5 s · `resumeTask` 6º, `finish` ausente | ~190 · chamadores de `finish` e `resumeTask` |
+| #113 | ~919 / ~8.035 · 12,0 s · sem achado conhecido | ~236 / ~65.495 · build 88,9 s + 1,7 s | ~1.010 · chamadores de `deleteAccount` e `setAccountTags` (grafo de 20/10) |
