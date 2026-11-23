@@ -473,9 +473,12 @@ const metricPr = (number, comments) => rawPr(number, {
 });
 
 // Exercise the CLI's public main entry point with both subprocesses and local config isolated.
-async function runMetricsCli(t, prsByRepo, { argosAuthor = ARGOS } = {}) {
+async function runMetricsCli(t, prsByRepo, {
+  argosAuthor = ARGOS, since = '2026-02-01', unmappedOwner, openPage,
+} = {}) {
   const owners = ['example-owner', 'other-owner'];
   const accounts = { 'example-owner': REPO_ACCOUNT, 'other-owner': OTHER_ACCOUNT };
+  if (unmappedOwner) owners.push(unmappedOwner);
   const config = { owners, accounts, ...(argosAuthor === null ? {} : { argosAuthor }) };
   const configPath = join(homedir(), '.claude', 'context', 'config.json');
   const readFileSync = fs.readFileSync;
@@ -495,18 +498,23 @@ async function runMetricsCli(t, prsByRepo, { argosAuthor = ARGOS } = {}) {
     const repo = /(?:^|\s)repo:(\S+)/.exec(search)?.[1];
     assert.ok(Object.hasOwn(prsByRepo, repo), 'expected a fixture repository');
     queries.push({ repo, query, search });
-    const nodes = search.includes('is:merged') && !args.some((arg) => arg.startsWith('after='))
-      ? prsByRepo[repo].map((p) => ({
-        ...p, labels: { nodes: p.labels },
-        first: { nodes: [{ commit: p.commits[0] }] },
-        last: { nodes: [{ commit: p.commits.at(-1) }] },
-        comments: { nodes: p.comments, pageInfo: { hasNextPage: false } },
-      })) : [];
-    return JSON.stringify({ data: { search: { nodes, pageInfo: { hasNextPage: false } } } });
+    const after = args.find((arg) => arg.startsWith('after='))?.slice(6);
+    const page = search.includes('is:open')
+      ? openPage?.({ repo, after })
+      : { prs: after ? [] : prsByRepo[repo] };
+    const { prs = [], next } = page ?? {};
+    const nodes = prs.map((p) => ({
+      ...p, labels: { nodes: p.labels },
+      first: { nodes: [{ commit: p.commits[0] }] },
+      last: { nodes: [{ commit: p.commits.at(-1) }] },
+      comments: { nodes: p.comments, pageInfo: { hasNextPage: false } },
+    }));
+    const pageInfo = { hasNextPage: Boolean(next), endCursor: next ?? null };
+    return JSON.stringify({ data: { search: { nodes, pageInfo } } });
   });
   syncBuiltinESMExports();
   try {
-    const { lines } = await main(['--since', '2026-02-01'], {
+    const { lines } = await main(['--since', since], {
       runsDir: () => join(import.meta.filename, 'missing-runs'),
     });
     return { lines, queries };
@@ -576,25 +584,107 @@ test('metrics-precision: D. untrusted final-review cannot shorten the merge wait
   assert.match(lines.find((line) => line.startsWith(`metrics: ${R1} media `)) ?? '', / merge=4\.0\/6\.0 /);
 });
 
-test('metrics-precision: E. missing argosAuthor warns and counts smoke from argos-bot', async (t) => {
-  const { lines } = await runMetricsCli(t, {
-    [R1]: [metricPr(415, [from(smoke('PASS', sha('d'), 11), 'argos-bot')])],
-  }, { argosAuthor: null });
-  assert.deepEqual({
-    warned: lines.some((line) => /aviso.*argosAuthor/i.test(line)),
-    verified: lines.find((line) => line.startsWith('metrics: deploys '))?.match(/\bverificados=(\d+)\b/)?.[1],
-  }, { warned: true, verified: '1' });
+test('metrics-precision: R1. only an explicit argosAuthor enables Argos signals', async (t) => {
+  const signals = [
+    smoke('PASS', sha('d'), 11),
+    record('media', 'alta', { so: 1 }),
+    cross(4),
+    finalReview(8),
+    shadowReview('APPROVE', sha('c'), 0, 9),
+  ];
+  const fixtures = {
+    [R1]: [
+      metricPr(415, signals.map((signal) => from(signal, 'argos-bot'))),
+      metricPr(416, signals.map((signal) => from(signal, REPO_ACCOUNT))),
+    ],
+  };
+  const measure = async (argosAuthor) => {
+    const { lines } = await runMetricsCli(t, fixtures, { argosAuthor });
+    const warning = lines.find((line) => /aviso/i.test(line) && line.includes('argosAuthor')) ?? '';
+    const rows = lines.filter((line) => line.startsWith(`metrics: ${R1} `));
+    return {
+      warnedSignalsIgnored: /sinais|signals/i.test(warning) && /(?:não|\bnot\b)[^.!?]*(?:cont|consider|comput)|ignor/i.test(warning),
+      verified: lines.find((line) => line.startsWith('metrics: deploys '))?.match(/\bverificados=(\d+)\b/)?.[1],
+      media: rows.find((line) => line.includes(' media '))?.match(/revisao=\S+ merge=\S+ so-final=\d+/)?.[0],
+      alta: rows.find((line) => line.includes(' alta '))?.match(/revisao=\S+ merge=\S+ so-final=\d+/)?.[0],
+      shadow: lines.filter((line) => line.startsWith(`metrics: sombra ${R1} `))
+        .map((line) => line.match(/\b(?:media|alta) cobertura=[1-9]\d*\b/)?.[0]).filter(Boolean),
+    };
+  };
+  assert.deepEqual(await measure('argos-bot'), {
+    warnedSignalsIgnored: false, verified: '2', media: undefined,
+    alta: 'revisao=4.0/4.0 merge=2.0/2.0 so-final=2',
+    shadow: ['alta cobertura=2'],
+  }, 'the configured author and the repository account both count');
+  assert.deepEqual(await measure(null), {
+    warnedSignalsIgnored: true, verified: '1', media: 'revisao=- merge=- so-final=0',
+    alta: 'revisao=4.0/4.0 merge=2.0/2.0 so-final=1',
+    shadow: ['alta cobertura=1'],
+  }, 'only the repository account counts when argosAuthor is absent');
 });
 
 const plannerNow = T0 + 30 * 24 * 3600e3;
 const plannerRows = (out) => render(out).filter((line) => line.startsWith('gatilho: planner'));
+
+for (const [result, oid, name] of [
+  ['pass', sha('d'), 'a lowercase result'],
+  ['PASS', sha('D'), 'an uppercase SHA'],
+]) {
+  test(`metrics-precision: R2. smoke ignores ${name}`, () => {
+    const { deploys } = run([
+      pr(417, { mergeCommit: { oid: sha('d') }, comments: [smoke(result, oid, 11)] }),
+      pr(418, { mergeCommit: { oid: sha('d') }, comments: [smoke('PASS', sha('d'), 11)] }),
+    ]);
+    assert.equal(deploys.verified, 1, 'only PASS with a lowercase SHA matches the queue signal');
+  });
+}
+
+async function collectBusyRepo(t, subwindowError) {
+  t.mock.method(Date, 'now', () => plannerNow);
+  const merged = Array.from({ length: 1000 }, (_, i) => ({
+    ...metricPr(i + 1, i === 0 ? [record('simples', 'media')] : []),
+    mergedAt: at(20 * 24),
+  }));
+  const gh = {
+    mergedPrs: async ({ since, until, page }) => {
+      const busyDay = '2026-02-21';
+      if (since > busyDay || (until && until < busyDay)) return [];
+      if (until && subwindowError) throw subwindowError;
+      return merged.slice((page - 1) * 30, page * 30);
+    },
+    openPrs: async () => [],
+  };
+  return collect({ gh, since: '2026-02-01', repos: [R1] });
+}
+
+test('metrics-precision: R3/R5. the same-day merge limit makes a fired planner trigger partial', async (t) => {
+  const collected = await collectBusyRepo(t);
+  assert.deepEqual([...collected.truncatedRepos], [R1]);
+  assert.ok(collected.warnings.some((line) => line.includes(R1) && /\b1\.?000\b/.test(line)), collected.warnings.join('\n'));
+  const out = aggregate({ ...collected, now: plannerNow, allowedAuthors: [OWNER] });
+  assert.deepEqual({
+    incomplete: out.plannerTrigger.incomplete,
+    rows: plannerRows(out).map((line) => line.includes('(parcial)')),
+  }, { incomplete: true, rows: [true] });
+});
+
+test('metrics-precision: R4. a failed merged subwindow warns with the collection error', async (t) => {
+  const error = new Error('fixture GitHub search unavailable');
+  const collected = await collectBusyRepo(t, error);
+  assert.deepEqual([...collected.truncatedRepos], [R1]);
+  const warnings = collected.warnings.filter((line) => line.includes(R1));
+  assert.deepEqual({
+    hasCause: warnings.some((line) => /falh|erro|failed/i.test(line) && line.includes(error.message)),
+    claimsLimit: warnings.some((line) => /limite|limit/i.test(line) && /\b1\.?000\b/.test(line)),
+  }, { hasCause: true, claimsLimit: false }, warnings.join('\n'));
+});
 
 for (const { candidates, promoted, fraction, fired } of [
   { candidates: 10, promoted: 1, fraction: 0.10, fired: false },
   { candidates: 10, promoted: 2, fraction: 0.20, fired: true },
   { candidates: 0, promoted: 0, fraction: 0, fired: false },
 ]) {
-  test(`metrics-precision: G1/G2/G4. ${promoted} of ${candidates} candidates promoted yields fired=${fired}`, () => {
+  test(`metrics-precision: R5. a complete window with ${promoted} of ${candidates} promoted yields fired=${fired}`, () => {
     const prs = Array.from({ length: candidates }, (_, i) => pr(420 + i, {
       mergedAt: at(20 * 24),
       comments: [record('simples', i < promoted ? (i === 0 ? 'media' : 'alta') : 'simples')],
@@ -603,23 +693,75 @@ for (const { candidates, promoted, fraction, fired } of [
       { now: plannerNow });
     assert.deepEqual({
       trigger: out.plannerTrigger,
-      rows: plannerRows(out).map((line) => /\b20(?:[.,]0+)?\s*%/.test(line)),
+      rows: plannerRows(out).map((line) => ({ showsRate: /\b20(?:[.,]0+)?\s*%/.test(line), partial: line.includes('(parcial)') })),
     }, {
-      trigger: { windowDays: 14, candidates, promoted, fraction, fired },
-      rows: fired ? [true] : [],
+      trigger: { windowDays: 14, candidates, promoted, fraction, fired, incomplete: false },
+      rows: fired ? [{ showsRate: true, partial: false }] : [],
     });
   });
 }
 
-test('metrics-precision: G3. the planner window excludes older merges still present in 30-day metrics', () => {
+test('metrics-precision: R5. a complete planner window excludes older merges still present in 30-day metrics', () => {
   const out = run([
     pr(431, { mergedAt: at(17 * 24), comments: [record('simples', 'simples')] }),
     pr(432, { mergedAt: at(15 * 24), comments: [record('simples', 'alta')] }),
     pr(433, { mergedAt: null, comments: [record('simples', 'alta')] }),
   ], { now: plannerNow });
   assert.equal(out.byRepoLevel[R1].alta.count, 1, 'the older merge remains in the 30-day metrics');
-  assert.deepEqual(out.plannerTrigger, { windowDays: 14, candidates: 1, promoted: 0, fraction: 0, fired: false });
+  assert.deepEqual(out.plannerTrigger, { windowDays: 14, candidates: 1, promoted: 0, fraction: 0, fired: false, incomplete: false });
   assert.deepEqual(plannerRows(out), []);
+});
+
+test('metrics-precision: R6. a seven-day collection reports the effective planner window', async (t) => {
+  t.mock.method(Date, 'now', () => plannerNow);
+  const since = '2026-02-24';
+  const { lines } = await runMetricsCli(t, { [R1]: [] }, { since });
+  const { plannerTrigger } = aggregate({ since, now: plannerNow });
+  assert.deepEqual({
+    windowDays: plannerTrigger.windowDays,
+    warned: lines.some((line) => /aviso/i.test(line) && /plannerTrigger/.test(line) && /\b7\b/.test(line)),
+  }, { windowDays: 7, warned: true });
+});
+
+test('metrics-precision: R7. an owner with no mapped account produces a warning', async (t) => {
+  const owner = 'unmapped-owner';
+  const { lines } = await runMetricsCli(t, {
+    [`${owner}/app`]: [metricPr(440, [from(smoke('PASS', sha('d'), 11), owner)])],
+  }, { unmappedOwner: owner });
+  assert.deepEqual({
+    warned: lines.some((line) => /aviso/i.test(line) && line.includes(owner)),
+    verified: lines.find((line) => line.startsWith('metrics: deploys '))?.match(/\bverificados=(\d+)\b/)?.[1],
+  }, { warned: true, verified: '0' });
+});
+
+const openFixture = (number) => rawPr(number, { body: '', mergedAt: null, state: 'OPEN' });
+
+test('metrics-precision: R8. open PR collection stops at a repeated cursor and warns', async (t) => {
+  const pages = [
+    { prs: [openFixture(1)], next: 'repeated-cursor' },
+    { prs: [openFixture(1)], next: 'repeated-cursor' },
+    { prs: [openFixture(2)] },
+  ];
+  const { lines, queries } = await runMetricsCli(t, { [R1]: [] }, { openPage: () => pages.shift() });
+  assert.deepEqual({
+    requests: queries.filter(({ search }) => search.includes('is:open')).length,
+    warned: lines.some((line) => /aviso/i.test(line) && line.includes(R1) && /cursor/i.test(line)),
+  }, { requests: 2, warned: true });
+});
+
+test('metrics-precision: R8. open PR collection warns at the 1000-result limit', async (t) => {
+  const fixtures = Array.from({ length: 1000 }, (_, i) => openFixture(i + 1));
+  const { lines } = await runMetricsCli(t, { [R1]: [] }, {
+    openPage: ({ after }) => {
+      const start = Number(after ?? 0);
+      const end = Math.min(start + 30, fixtures.length);
+      return { prs: fixtures.slice(start, end), next: end < fixtures.length ? String(end) : undefined };
+    },
+  });
+  assert.deepEqual({
+    open: lines.find((line) => line.startsWith('metrics: abertos='))?.match(/abertos=(\d+)/)?.[1],
+    warned: lines.some((line) => /aviso/i.test(line) && line.includes(R1) && /abert|open/i.test(line) && /\b1\.?000\b/.test(line)),
+  }, { open: '1000', warned: true });
 });
 
 function shadowReview(result, oid, findings, h, extra = {}) {
