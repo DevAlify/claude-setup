@@ -72,11 +72,14 @@ export function evaluateMerge({
   }
 
   if (!enforcing) {
-    const hasLegacyFinalReview = () => entries.some(({ lines }) => lines.some((line) => {
+    const hasCurrentFinalReview = () => entries.some(({ lines, author }) => lines.some((line) => {
       const approval = FINAL_REVIEW.exec(line);
-      return approval && head.startsWith(approval[2].toLowerCase());
+      if (!approval) return false;
+      const [, reviewer, sha] = approval;
+      if (authors && reviewer === "argos" && (!argosLogin || author !== argosLogin)) return false;
+      return sha.length === 40 && sha.toLowerCase() === head && isAllowedAuthor(author);
     }));
-    if (!reasons.length && reviewDecision !== "APPROVED" && !hasLegacyFinalReview()) {
+    if (!reasons.length && reviewDecision !== "APPROVED" && !hasCurrentFinalReview()) {
       reasons.push(`sem revisão final válida para o commit ${head}. Peça o parecer do revisor e registre um comentário no PR com uma linha: final-review: APPROVE <revisor> <sha> (sha = HEAD atual completo do PR, 40 hex). Push novo invalida a aprovação.`);
     }
     return { ok: reasons.length === 0, reasons };
