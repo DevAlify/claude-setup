@@ -264,6 +264,8 @@ const MATCHED_MERGE = `gh pr merge 5 --merge --match-head-commit ${SHA}`;
 const declaredPr = (changes = {}) => ({
   url: POLICY_URL,
   body: "Gravidade: média\nGates: aceite",
+  files: [{ path: "docs/x.md" }],
+  changedFiles: 1,
   comments: [
     { body: `cross-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
     { body: `integrate: PASS head=${SHA} base=${POLICY_MAIN}`, author: "DevAlify" },
@@ -386,7 +388,8 @@ test("merge integration: gh requests url and reuses the owner token with six-sec
   assert.equal(result, null);
   assert.deepEqual(calls.map(({ timeout }) => timeout), [6000, 6000, 6000]);
   assert.deepEqual(calls[0].args, ["auth", "token", "--user", "DevAlify"]);
-  assert.ok(calls[1].args.at(-1).split(",").includes("url"));
+  const fields = calls[1].args.at(-1).split(",");
+  for (const field of ["url", "files", "changedFiles"]) assert.ok(fields.includes(field), field);
   assert.equal(calls[2].args.at(-1), "repos/syphraax/real-repo/git/ref/heads/main");
   assert.deepEqual(calls.slice(1).map(({ token }) => token), ["fixture-token", "fixture-token"]);
 });
