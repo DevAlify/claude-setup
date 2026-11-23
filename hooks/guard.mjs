@@ -81,6 +81,16 @@ function tokenize(s) {
   let cur = "";
   let has = false;
   let q = null;
+  let quoted = false;
+  let redirectTarget = false;
+  const push = () => {
+    if (!has) return;
+    if (!redirectTarget) toks.push(cur);
+    cur = "";
+    has = false;
+    quoted = false;
+    redirectTarget = false;
+  };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q !== "'") {
@@ -100,13 +110,20 @@ function tokenize(s) {
       else cur += c;
       continue;
     }
-    if (c === '"' || c === "'") (q = c), (has = true);
-    else if (/\s/.test(c)) {
-      if (has) toks.push(cur);
-      (cur = ""), (has = false);
+    if (c === '"' || c === "'") (q = c), (has = true), (quoted = true);
+    else if (/\s/.test(c)) push();
+    else if (c === ">" || c === "<" || (c === "&" && s[i + 1] === ">")) {
+      // Drop the operator and consume its target as one shell word.
+      if ((c === ">" || c === "<") && !quoted && /^(\d+|\*)$/.test(cur)) has = false;
+      push();
+      cur = "";
+      redirectTarget = true;
+      if (c === "&") i++;
+      if (s[i] === ">" && s[i + 1] === ">") i++;
+      else if (s[i + 1] === "&") i++;
     } else (cur += c), (has = true);
   }
-  if (has) toks.push(cur);
+  push();
   return toks;
 }
 
