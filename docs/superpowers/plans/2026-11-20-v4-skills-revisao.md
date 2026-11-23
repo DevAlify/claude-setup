@@ -279,3 +279,47 @@ O brief custa ~240 tokens e 1,5 s por consulta, mas o build custa 10 s (89 s no 
 | #98 | ~879 / ~6.508 · 7,8 s · `aggregate` 1º, `collect` 2º (por complexidade) | ~248 / ~7.812 · build 9,8 s + 1,5 s · `aggregate` 3º, `collect` 4º (empatadas) | ~142 · `aggregate` e `collect` sem ranking, só chamadores |
 | #100 | ~1.128 / ~8.289 · 8,0 s · `finish` 2º, `resumeTask` 15º | ~240 / ~9.467 · build 10,0 s + 1,5 s · `resumeTask` 6º, `finish` ausente | ~190 · chamadores de `finish` e `resumeTask` |
 | #113 | ~919 / ~8.035 · 12,0 s · sem achado conhecido | ~236 / ~65.495 · build 88,9 s + 1,7 s | ~1.010 · chamadores de `deleteAccount` e `setAccountTags` (grafo de 20/10) |
+
+## Resultado do teste A/B com revisor (23/11/2026)
+
+**Pergunta:** o resumo de cada ferramenta faz o `tech-lead` gastar menos ou achar mais?
+
+**Método:**
+- Dois PRs do claude-setup, no estado da 1ª rodada: #98 (HEAD `6e77da5a02`) e #100 (HEAD `fd1542257b`), com a base `f3b91a6d1d`.
+- Cópias isoladas do repositório, sem os commits posteriores: as correções não estavam alcançáveis no git.
+- Três revisões do `tech-lead` (Opus) por PR, uma em cada braço, sem conhecer os achados reais:
+  - controle: os cartões, o diff e o grafo do graphify construído no commit testado;
+  - fallow: o mesmo, mais o resumo em texto do `fallow review` (3.39.0);
+  - code-review-graph: o mesmo, mais o `detect-changes --brief` (2.3.9).
+- Medidas: tokens do subagente, chamadas de ferramenta, tempo e o que cada revisão achou.
+
+**Correção do gabarito do #100:** no commit testado, os achados reais são dois: o token herdado pelos hooks do git no `finish` e o `resumeTask` gravando sem a trava. O `resumeTask` recusando `DONE` e `failed` só passou a existir depois da primeira correção (53e3b76). Ele não vale para este commit, ao contrário do que as duas seções acima registram.
+
+### PR #98 (achado real: a coleta truncada só invalidava o `clean` de um nível)
+| Braço | Tokens | Chamadas | Tempo | Veredito | Achado real |
+|---|---|---|---|---|---|
+| Controle | 54.005 | 8 | 78 s | CHANGES_REQUIRED | Achou, como Important, com uma sonda que reproduz o erro |
+| fallow | 48.898 | 6 | 50 s | APPROVE | Não achou |
+| code-review-graph | 45.664 | 4 | 44 s | APPROVE | Citou, como Minor |
+
+### PR #100 (achados reais: token nos hooks do `finish`; `resumeTask` sem a trava)
+| Braço | Tokens | Chamadas | Tempo | Veredito | Token nos hooks | `resumeTask` sem a trava |
+|---|---|---|---|---|---|---|
+| Controle | 55.148 | 7 | 78 s | APPROVE | Não achou | Citou, como Minor |
+| fallow | 61.808 | 8 | 89 s | APPROVE | Não achou | Citou, como Minor |
+| code-review-graph | 55.057 | 9 | 76 s | APPROVE | Não achou | Citou, como Minor |
+
+### O que os números dizem
+- **Achados:** nenhuma ferramenta fez o revisor achar mais. No #98, só o controle classificou o defeito como Important. No #100, os três braços empataram.
+- **Tokens:** no #100 não houve economia, e o braço do fallow gastou 12% a mais. No #98, os braços com resumo gastaram de 9% a 15% menos, mas leram menos e perderam ou rebaixaram o achado.
+- **Uso do resumo:** dos quatro revisores que receberam um resumo, dois disseram que ele não mudou onde olharam, um que só mudou a ordem da leitura e um que concentrou a leitura nas funções marcadas. Nenhum dos seis consultou o graphify, porque o diff era pequeno.
+- **Custo de cada ferramenta:** o fallow acrescenta cerca de 1 mil tokens e 8 s por PR. O code-review-graph acrescenta cerca de 240 tokens, um `build` de 10 s a 89 s e um banco de 41 MB a 254 MB.
+
+### Limites do teste A/B
+- Uma revisão por braço e por PR. A diferença entre duas revisões iguais pode ser maior que a diferença entre os braços.
+- No #100, a lente do despacho citou as três áreas de risco (segredos no ambiente, concorrência na gravação, estados aceitos) para os três braços. Isso não muda a comparação entre eles, mas facilita os achados. No #98, a lente foi neutra.
+- Só PRs de alta, pequenos, em JavaScript sem `package.json`. Não houve teste com revisor em PR grande nem em TypeScript.
+- Os tokens são o total do subagente, informado pela ferramenta de agentes, e não só a leitura de código.
+
+### Recomendação final: não adotar nenhuma das duas agora
+O teste não mostrou ganho em achados nem em tokens, e as duas ferramentas têm custo próprio: ruído de 60% a 80%, banco de até 254 MB e um segundo índice ao lado do graphify. Vale reabrir se aparecer um caso em que o diff seja grande demais para o revisor ler inteiro, com um teste nesse tipo de PR. Nenhuma skill foi instalada, e nada ficou gravado no setup. A decisão de adotar continua sendo do Alify.
