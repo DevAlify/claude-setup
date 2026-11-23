@@ -387,6 +387,42 @@ for (const [field, invalid, valid, expected] of [
   });
 }
 
+for (const [subject, validRepos, invalidValues, invalidRepos, message] of [
+  [
+    'repository entry',
+    { 'example-org/other': { mode: 'valer', v4Levels: ['simples'], requireV4: true } },
+    ['valer', 5, [], true, null],
+    (identity, value) => ({ [identity]: value }),
+    /example-org\/target/,
+  ],
+  ['repos', undefined, ['x', [], 5, null], (_identity, value) => value, /\brepos\b/],
+]) {
+  for (const invalid of invalidValues) {
+    test(`valer-hardening sec: loadPolicy rejects ${subject}=${JSON.stringify(invalid)}`, async (t) => {
+      const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
+      t.after(() => rmSync(root, { recursive: true, force: true }));
+      const identity = 'example-org/target';
+      const setup = policyRepo(root, 'setup', 'example-org/setup');
+      const repo = policyRepo(root, 'target', identity);
+      repo.commitJson('fixture.json', {});
+      repo.git('push', 'origin', 'main');
+      const publish = (repos) => {
+        setup.commitJson(globalMapPath, { default: [], repos });
+        setup.git('push', 'origin', 'main');
+      };
+      const { loadPolicy } = await loadGravity();
+      const load = () => loadPolicy(repo.dir, { setupDir: setup.dir });
+
+      publish(validRepos);
+      const { mode, v4Levels, requireV4 } = load();
+      assert.deepEqual({ mode, v4Levels, requireV4 }, { mode: 'aviso', v4Levels: [], requireV4: false });
+
+      publish(invalidRepos(identity, invalid));
+      assert.throws(load, message);
+    });
+  }
+}
+
 test('loadPolicy matches repo identity regardless of case', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'delegate-gravity-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

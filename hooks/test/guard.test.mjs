@@ -344,7 +344,7 @@ const AVISO_MAP = JSON.stringify({ repos: { "syphraax/real-repo": { mode: "aviso
 const GRAVITY_MAP_REF = "refs/remotes/origin/main:skills/delegate/gravity-map.json";
 async function realMerge({
   map = REAL_MAP, originMap = map ?? AVISO_MAP, showError, elapsed = [],
-  command = MATCHED_MERGE, checkout = "syphraax", prChanges,
+  command = MATCHED_MERGE, checkout = "syphraax", prChanges, onGitShow, showStderr = showError,
 } = {}) {
   const { realDeps } = await import("../guard.mjs");
   const calls = [];
@@ -363,7 +363,8 @@ async function realMerge({
       if (bin === "git") {
         gitCalls.push({ args, cwd: opts.cwd });
         if (args[0] === "show") {
-          if (showError) throw Object.assign(new Error(showError), { status: 128, stderr: showError });
+          onGitShow?.(args, opts.env ?? process.env);
+          if (showError) throw Object.assign(new Error(showError), { status: 128, stderr: showStderr });
           return originMap;
         }
         assert.deepEqual(args, ["remote", "get-url", "origin"]);
@@ -555,6 +556,48 @@ for (const [cause, showError] of [
     assertMissingMapDenies(result);
   });
 }
+
+test("valer-hardening sec: guard strips Git repository overrides from the origin/main map read", async (t) => {
+  const keys = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+  for (const key of keys) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+    process.env[key] = `fixture-${key}`;
+  }
+
+  const inheritedKeys = [];
+  const { result } = await realMerge({
+    onGitShow: (args, env) => {
+      if (args[1] === GRAVITY_MAP_REF) {
+        inheritedKeys.push(Object.keys(env).filter((key) => keys.includes(key.toUpperCase())).sort());
+      }
+    },
+  });
+  assert.equal(result, null);
+  assert.deepEqual(inheritedKeys, [[]], "Expected one origin/main map read without Git repository overrides");
+});
+
+test("valer-hardening sec: guard denial for an invalid origin/main map gives repair instructions", async () => {
+  const { result } = await realMerge({ originMap: "{" });
+  assert.equal(result?.decision, "deny");
+  const expected = ["gravity-map.json inválido", "corrija o mapa na main", "git fetch"];
+  assert.deepEqual(expected.filter((part) => !result.reason.includes(part)), [], result.reason);
+});
+
+test("valer-hardening sec: guard denial for a failed map read gives the Git error and recovery instructions", async () => {
+  const firstLine = "fatal: invalid object name 'refs/remotes/origin/main'";
+  const stderr = `${firstLine}\nadditional Git diagnostic\n`;
+  const { result } = await realMerge({
+    showError: `Command failed: git show ${GRAVITY_MAP_REF}\n${stderr}`,
+    showStderr: stderr,
+  });
+  assert.equal(result?.decision, "deny");
+  const expected = ["gravity-map.json", firstLine, "checkout do claude-setup", "git fetch"];
+  assert.deepEqual(expected.filter((part) => !result.reason.includes(part)), [], result.reason);
+});
 
 const TOK = "GH_TOKEN=$(gh auth token --user DevAlify)";
 test("command substitution in env prefix does not hide the command", () => {

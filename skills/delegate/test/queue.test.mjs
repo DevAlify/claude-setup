@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { loadPolicy } from '../gravity.mjs';
+import { loadPolicy, validatePolicy } from '../gravity.mjs';
 import { fakeGh } from './fake-gh.mjs';
 
 const queueUrl = new URL('../queue.mjs', import.meta.url);
@@ -209,6 +209,25 @@ for (const [field, invalid] of [
 
     const malformed = { ...policy, [field]: invalid };
     decision(await run({ policy: malformed }), pr.number, 'BLOCK', new RegExp(`\\b${field}\\b`));
+  });
+}
+
+for (const policy of ['valer', 5, []]) {
+  test(`valer-hardening sec: queue blocks an injected policy=${JSON.stringify(policy)} with the validation message`, async (t) => {
+    const { addPr, run } = fixture(t);
+    const pr = addPr(1);
+    finalReview(pr);
+
+    let result;
+    await assert.doesNotReject(async () => {
+      result = await run({ policy });
+    }, 'Expected the queue to return a BLOCK decision for malformed policy');
+    decision(result, pr.number, 'BLOCK');
+    assert.throws(() => validatePolicy(policy, REPO), (error) => {
+      assert.ok(error.message);
+      assert.ok(result.decisions[0].reasons.some((reason) => reason.includes(error.message)));
+      return true;
+    });
   });
 }
 
