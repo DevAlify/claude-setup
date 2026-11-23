@@ -212,14 +212,14 @@ function queueStateFile(stateDir, repo) {
 }
 
 function writeState(stateFile, state, ownsLock) {
-  if (!ownsLock()) throw new Error('A fila perdeu a trava antes de gravar o estado.');
+  if (ownsLock && !ownsLock()) throw new Error('A fila perdeu a trava antes de gravar o estado.');
   const temp = `${stateFile}.${process.pid}.tmp`;
   writeFileSync(temp, JSON.stringify(state) + '\n');
   renameSync(temp, stateFile);
 }
 
 function updatePause(stateFile, repo, now, { pause, resume, level }) {
-  return withLock(stateFile, now, (ownsLock) => {
+  const update = (ownsLock) => {
     const saved = readJson(stateFile) ?? {};
     const current = level ? saved.pausedLevels?.[level] : saved.paused === true && saved;
     const target = level ? `nível ${level}` : `repositório ${repo}`;
@@ -247,7 +247,10 @@ function updatePause(stateFile, repo, now, { pause, resume, level }) {
     }
     writeState(stateFile, next, ownsLock);
     return { lines: [`queue: ${repo} ${message}`], status: 'completed' };
-  });
+  };
+  if (pause === undefined) return withLock(stateFile, now, update);
+  mkdirSync(dirname(stateFile), { recursive: true });
+  return update();
 }
 
 export async function runQueue(options) {
@@ -263,12 +266,19 @@ async function processQueue({
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
+    let pauseReason = saved?.reason;
     const resumeAt = saved?.lastResume?.level ? saved.lastRepositoryResumeAt : saved?.lastResume?.at;
     const resumedAt = typeof resumeAt === 'number' ? resumeAt : Date.parse(resumeAt);
     const pause = (reason) => {
-      writeState(stateFile, { ...saved, paused: true, reason, since: now }, ownsLock);
+      const current = readJson(stateFile);
+      if (current?.paused === true) {
+        pauseReason = current.reason;
+      } else {
+        writeState(stateFile, { ...current, paused: true, reason, since: now }, ownsLock);
+        pauseReason = reason;
+        report.pause = reason;
+      }
       result.paused = true;
-      report.pause = reason;
     };
     const view = (number) => JSON.parse(gh(['pr', 'view', String(number), '--json', PR_FIELDS]));
     const open = JSON.parse(gh(['pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,state,createdAt']))
@@ -319,7 +329,7 @@ async function processQueue({
       const decide = (decision, ...reasons) => Object.assign(entry, { decision, reasons });
       result.decisions.push(entry);
       if (result.paused) {
-        decide('WAIT', `repositório pausado: ${report.pause ?? saved.reason}`);
+        decide('WAIT', `repositório pausado: ${pauseReason}`);
         continue;
       }
       if (mainCiFailure) {
@@ -361,7 +371,7 @@ async function processQueue({
         const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs, resumedAt, enforcing);
         if (smoke.pause && apply && enforcing) pause(smoke.pause);
         if (smoke.wait || smoke.pause) {
-          decide('WAIT', smoke.wait ?? smoke.pause);
+          decide('WAIT', result.paused ? pauseReason : smoke.wait ?? smoke.pause);
           continue;
         }
       }
@@ -418,15 +428,18 @@ async function processQueue({
         mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
         ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels, requireV4: currentPolicy.requireV4,
       });
-      const levelPause = level === 'simples' && saved?.pausedLevels?.simples;
-      const needsFinalReview = levelPause && !comments.some((comment) =>
-        signals([comment], authors, FINAL_REVIEW).some(([, reviewer, sha]) =>
-          head.toLowerCase().startsWith(sha.toLowerCase()) &&
-          (reviewer === 'tech-lead' || comment.author?.login?.toLowerCase() === argos.toLowerCase())));
-      if (needsFinalReview) evaluation.reasons.push(
-        `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead ou Argos no HEAD atual.`,
-      );
-      const canMerge = evaluation.ok && !needsFinalReview;
+      const levelPauseReason = (state) => {
+        const levelPause = level === 'simples' && state?.pausedLevels?.simples;
+        if (levelPause && !comments.some((comment) =>
+          signals([comment], authors, FINAL_REVIEW).some(([, reviewer, sha]) =>
+            head.toLowerCase().startsWith(sha.toLowerCase()) &&
+            (reviewer === 'tech-lead' || comment.author?.login?.toLowerCase() === argos.toLowerCase())))) {
+          return `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead ou Argos no HEAD atual.`;
+        }
+      };
+      const levelBlock = levelPauseReason(saved);
+      if (levelBlock) evaluation.reasons.push(levelBlock);
+      const canMerge = evaluation.ok && !levelBlock;
       decide(canMerge ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
       if (!canMerge || !apply || result.mode !== 'valer') continue;
 
@@ -437,7 +450,7 @@ async function processQueue({
       }
       checkMain();
       if (result.paused) {
-        decide('WAIT', report.pause);
+        decide('WAIT', pauseReason);
         continue;
       }
       if (remoteMain(git) !== base) {
@@ -448,6 +461,18 @@ async function processQueue({
         continue;
       }
       if (!ownsLock()) throw new Error('A fila perdeu a trava antes do merge.');
+      const current = readJson(stateFile);
+      if (current?.paused === true) {
+        result.paused = true;
+        pauseReason = current.reason;
+        decide('WAIT', `repositório pausado: ${pauseReason}`);
+        continue;
+      }
+      const currentLevelBlock = levelPauseReason(current);
+      if (currentLevelBlock) {
+        decide('WAIT', currentLevelBlock);
+        continue;
+      }
       let mergeCommandFailed = false;
       try {
         gh(['pr', 'merge', String(number), '--merge', '--match-head-commit', head]);
@@ -477,7 +502,7 @@ async function processQueue({
       } catch {
         pause(`falha ao confirmar o merge ou a base do PR #${number}`);
         report.failed = true;
-        if (!entry.merged) decide('BLOCK', report.pause);
+        if (!entry.merged) decide('BLOCK', pauseReason);
       }
       load();
     }
@@ -502,6 +527,9 @@ export async function main(args, { integrate, runsDir }) {
   }
   if (level !== undefined && (level !== 'simples' || !(pausing || resuming))) {
     throw new Error('Use --level simples com --pause ou --resume.');
+  }
+  if (/[\u0000-\u001f\u007f]/.test(pause ?? resume ?? '')) {
+    throw new Error('Motivo e evidência não podem conter caracteres de controle.');
   }
   if ((pausing && !pause.trim()) || (resuming && !resume.trim())) {
     throw new Error('Informe um motivo para --pause ou uma evidência para --resume.');
