@@ -21,3 +21,5 @@ antes de ir para a aprovação do Alify: `impeccable critique` (heurísticas, ca
 e o checklist `web-design-guidelines`; o que sair entra no mockup antes de construir. Pedido dele ao
 aprovar as telas de cadastro da Fase 3B: "eu entendi porque conheço, mas vale deixar com uma boa UX".
 A revisão da tela pronta (impeccable + web-design-guidelines) continua depois do build.
+
+**Melhor que o atual, com prova (22/11/2026):** o que dá mais impacto no front é o visual que funciona bem. Toda proposta de front precisa ficar melhor que o estado atual, com prova e evidência (antes e depois, medida ou crítica de UX), seguindo as skills de front instaladas. Pedido do Alify: 'A intenção é sempre ser melhor do que o momento atual, com prova e evidência'.
