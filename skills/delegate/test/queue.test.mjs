@@ -448,6 +448,14 @@ function deployFixture(t, mergedAt = MERGED) {
   return { ...queue, previous, next, oid };
 }
 
+function smoke(status, sha, createdAt) {
+  return comment(`smoke: ${status} ${sha}`, { createdAt });
+}
+
+function failThenPass(sha) {
+  return [smoke('FAIL', sha, SIGNAL), smoke('PASS', sha, '2026-01-01T11:59:58Z')];
+}
+
 test('deploy waits for smoke and allows the next merge after an authorized PASS on the previous merge SHA', async (t) => {
   const { previous, next, oid, github, run } = deployFixture(t);
 
@@ -461,16 +469,31 @@ test('deploy waits for smoke and allows the next merge after an authorized PASS 
   assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
 });
 
-test('deploy uses the most recent smoke signal and pauses on FAIL even with an older PASS', async (t) => {
-  const { previous, oid, run, github, stateFile } = deployFixture(t);
-  previous.comments.push(
-    comment('smoke: FAIL ' + oid, { createdAt: '2026-01-01T11:59:58Z' }),
-    comment('smoke: PASS ' + oid, { createdAt: '2026-01-01T11:59:52Z' }),
-  );
+test('pause-resume: smoke A/E FAIL prevails over a later PASS before the first queue run', async (t) => {
+  const { previous, next, oid, run, github, stateFile } = deployFixture(t);
+  previous.comments.push(...failThenPass(oid));
 
-  assertPaused(await run({ apply: true }), stateFile, /smoke.*FAIL|FAIL.*smoke/i);
+  const result = await run({ apply: true });
+  const reason = new RegExp(`smoke FAIL.*#${previous.number}\\b`, 'i');
+  decision(result, next.number, 'WAIT', reason);
+  assertPaused(result, stateFile, reason);
   assert.deepEqual(github.mergeCalls(), []);
 });
+
+for (const [mode, apply] of [['valer', false], ['aviso', true]]) {
+  test(`pause-resume: smoke D FAIL followed by PASS waits without persisting a pause in ${mode}`, async (t) => {
+    const { previous, next, oid, policy, run, github, stateFile } = deployFixture(t);
+    previous.comments.push(...failThenPass(oid));
+    next.reviewDecision = 'APPROVED';
+    finalReview(next);
+
+    const result = await run({ apply, policy: { ...policy, mode } });
+    decision(result, next.number, 'WAIT', /smoke.*FAIL/i);
+    assert.equal(result.paused, false);
+    assert.equal(existsSync(stateFile), false);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
 
 test('deploy pauses and reports a missing smoke after its timeout', async (t) => {
   const { run, github, stateFile } = deployFixture(t, '2026-01-01T11:58:59Z');
@@ -519,6 +542,40 @@ const PAUSE_REASON = 'Unexpected merge in a simple PR';
 const RESUME_EVIDENCE = 'Regression verified on main';
 const SAVED_PAUSE = { paused: true, reason: PAUSE_REASON, since: new Date(NOW - 60_000).toISOString() };
 const LEVEL_PAUSE = { reason: PAUSE_REASON, since: SAVED_PAUSE.since };
+
+for (const newFail of [false, true]) {
+  const scenario = newFail ? 'pauses on a FAIL published after resume' : 'merges after resume with only a pre-resume FAIL';
+  test(`pause-resume: smoke B/C FAIL alone pauses, then the queue ${scenario}`, async (t) => {
+    const { previous, next, oid, run, github, stateFile } = deployFixture(t);
+    const reason = `smoke FAIL do PR #${previous.number}`;
+    previous.comments.push(smoke('FAIL', oid, SIGNAL));
+
+    const paused = await run({ apply: true });
+    assertPaused(paused, stateFile, /smoke.*FAIL/i);
+    decision(paused, next.number, 'WAIT', /smoke.*FAIL/i);
+    assert.deepEqual(github.mergeCalls(), []);
+
+    // The previous card covers the CLI writing this record through --resume.
+    const resumedAt = NOW + 1_000;
+    writeFileSync(stateFile, JSON.stringify({
+      paused: false,
+      lastResume: { reason, evidence: RESUME_EVIDENCE, at: new Date(resumedAt).toISOString() },
+    }));
+    const now = resumedAt + 2_000;
+    if (newFail) previous.comments.push(smoke('FAIL', oid, new Date(resumedAt + 1_000).toISOString()));
+
+    const result = await run({ apply: true, now });
+    if (newFail) {
+      assertPaused(result, stateFile, /smoke.*FAIL/i, now);
+      decision(result, next.number, 'WAIT', /smoke.*FAIL/i);
+      assert.deepEqual(github.mergeCalls(), []);
+    } else {
+      decision(result, next.number, 'MERGE', undefined, true);
+      assert.equal(result.paused, false);
+      assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
+    }
+  });
+}
 
 function commandFixture(t, options) {
   const queue = fixture(t, options);
