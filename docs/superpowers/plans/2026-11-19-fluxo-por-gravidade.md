@@ -419,7 +419,7 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
 | §12 O que sai | 3, 20, 23 |
 
 ## Status
-- **Feito (18 de 24):**
+- **Feito (21 de 24):**
   - spec e plano (#71, #73);
   - Onda 1 (#74);
   - memória da prioridade por impacto (#75);
@@ -427,21 +427,40 @@ As ferramentas da Carreira ficam numa pasta local, sem repositório no GitHub; a
   - prioridade no `start` e no `planner` (#81);
   - Task 12 (#82), com a skill alinhada no #83;
   - Task 17, a fila de merge (#84);
-  - Task 13 (#85);
-  - Task 16, a medição (#86);
-  - Task 14 (#87).
-- **Em andamento:** nada. A V4 (`2026-11-20-v4-codex-braco.md`) muda quem executa e a revisão, e as Tasks 18, 19 e 20 e a Onda 3 seguem por ela.
-- **Notas:**
-  - A Task 5 foi cumprida pela conferência do delta só leitura, que desde o #82 é o `review --delta` da ponte.
-  - A fila está instalada e em `aviso`.
-  - A medição não serve de base para decisão antes da UMB-249 (condição do `tech-lead` no #86).
-- **Bloqueiam o `valer`:**
-  - UMB-244: health check do `release-verifier`;
-  - UMB-245: aprovação por prefixo de 7 hex;
-  - UMB-246: Minor da fila;
-  - UMB-248: `--resume` e a cadeia depois do merge, que entram na Task 19;
-  - UMB-249: precisão da medição.
-
-  A UMB-247 junta os Minor das Tasks 12, 13, 14 e 16.
-- **Minor pendente** (próxima mudança da skill `delegate`, até a Task 20): exigir `APPROVE` do Argos sem achado Critical ou Important antes de registrar `final-review: APPROVE argos <sha>`.
-- **Próximo passo:** o plano da V4. Depois, as Tasks 19 (com a UMB-248), 18 e 20 pela ordem de impacto.
+  - Task 13 (#85), Task 16 (#86) e Task 14 (#87);
+  - Task 19, pausa e reversão por repositório, com a UMB-248 (#110);
+  - Task 20, segurança periódica no lugar da trava da leva (#111);
+  - Task 18, o Argos publica o `final-review` e respeita o mapa: PR `syphraax/ops#18` aprovado e assinado, **aguardando o Alify** (criar o token de leitura do mapa no servidor e fazer o merge como CTO).
+- **Issues que bloqueavam o `valer`, fechadas em 23/11/2026:**
+  - UMB-244, health check e sinal do `release-verifier` (#105);
+  - UMB-245, SHA completo nos sinais de aprovação em `valer` (#106);
+  - UMB-248, `--resume` e a cadeia depois do merge (#110);
+  - UMB-249, precisão da medição e o gatilho do `planner` (#107);
+  - UMB-246, a parte de regra de merge (#112): sem autor padrão do Argos, piso por caminho no guard, pisos novos no mapa, `UNBLOCKED` com SHA e `reviewDecision`.
+- **Também em 23/11/2026:** o `tokenize` do guard deixou de ler redirecionamento do shell como argumento (#108). A causa foi provada pelo `debugger` no merge do #105: um `gh pr merge ... 2>&1 | tail` era negado, e um `git push origin 2>&1` na `main` passava.
+- **Auditoria de segurança periódica (âncoras do passo 4c do `start`):**
+  - `security-audit: DevAlify/claude-setup aab5215ba9860daa2c1fe17e909664ad7fc43256..e2267f34d06c71a22644d9731e0345f2692e6c7d APPROVE_WITH_NOTES` (execução real, 23/11/2026). A próxima auditoria do `claude-setup` começa em `e2267f34d06c71a22644d9731e0345f2692e6c7d`;
+  - `security-audit: DevAlify/claude-setup a581db3e6c11f29c6412efdcbdf8e2a61082c0e7..854e874d8782d67c7646793600d93f3048dd89e2 BLOCK` (ensaio A, Critical plantado em branch descartável);
+  - `security-audit: DevAlify/claude-setup a581db3e6c11f29c6412efdcbdf8e2a61082c0e7..63db17b7a70642c77f05be68691b69ee1715638e APPROVE_WITH_NOTES` (ensaio B, mudança segura só em conjunto);
+  - o `claude-context` ainda não foi auditado: a primeira auditoria dele parte do primeiro commit da `main`;
+  - continua desligado: `valer` em qualquer repositório, `v4Levels` preenchido e `requireV4`.
+- **Ensaio da Task 19 no setup (23/11/2026):** `queue: DevAlify/claude-setup modo=aviso pausado=não`; `--pause`, simulação com `pausado=sim` e `--resume` com evidência funcionaram na máquina Windows.
+- **Ainda bloqueia o `valer`:**
+  - o ramo de `aviso` da política aceita `final-review` com SHA de 7 caracteres e de qualquer autor (achado da auditoria periódica);
+  - o guard não lê a pausa da fila, não calcula os gates pelos arquivos (`dependencias`) e não soma as regras locais do `.claude/gravity.json`;
+  - o `settle` não confere os `Arquivos permitidos` na reserva do Claude, que agora é o caminho padrão do mockup;
+  - a exceção do PR só de texto (passo 9 da skill) precisa ser acertada com `memory/**` em `media`;
+  - decidir se os agentes revisores (`tech-lead`, `security-reviewer`, `cross-reviewer` e `release-verifier`) sobem para piso `alta`;
+  - UMB-246, a parte de robustez da fila: run cancelado na `main`, check de PR com formato desconhecido, trava órfã, renovação da trava, texto do PR na saída, conferência da pausa depois de gravar, nível pausado na primeira linha da simulação, tempo limite do `integrate` e a mensagem de erro da medição. O cartão de teste voltou `NEEDS_SPLIT` em cinco partes;
+  - a Onda 3 (Tasks 21 a 23): o critério de observação não pode ser cumprido antes de cinco dias com a medição corrigida, que entrou em 23/11/2026.
+- **Minor aceitos nesta leva:**
+  - na fila: duas gravações de estado quase simultâneas podem se sobrepor; um merge já disparado não é interrompido pelo `--pause`; o instante da retomada vem do relógio local; o nome do arquivo de estado troca `/` por `-`; sobrou um padrão morto `argos-bot`, sem efeito;
+  - no guard: `>|` é cortado como pipe e o `*` colado ao `>` some também em Bash (os dois já existiam);
+  - na medição: `review-record` editado conta, e os campos do corpo do PR não filtram o autor do PR;
+  - nos textos: `skills/plan-with-proof/SKILL.md` e `agents/tech-lead.md` dizem "SHA do último commit" sem "completo"; o passo 4c do `start` cita o mapa com caminho relativo; o item "Mockup" da skill `delegate` traz a exceção do `Requer:` depois de "remova a worktree";
+  - A UMB-247 continua juntando os Minor das Tasks 12, 13, 14 e 16.
+- **Lições desta leva, para os próximos cartões:**
+  - quatro revisões pegaram erro do cartão, não do executor: a frase "o FAIL prevalece" (#105), a recusa abreviada ignorada (#106), o fallback `argos-bot` pedido pela issue (#107) e a pausa do nível pelo nível final (#110). Em regra de merge, o cartão precisa separar aprovação de recusa e dizer de onde vem cada confiança;
+  - o Codex recusou montar entradas que forjam sinais; o teste com marcadores inertes prova a mesma propriedade;
+  - um `gh pr merge` com redirecionamento era negado pelo guard com "falha no gh" (corrigido no #108).
+- **Próximo passo:** o Alify cria o segredo e faz o merge do `syphraax/ops#18`. Depois, pela ordem de impacto: o ramo de `aviso` com SHA completo e autor; o guard lendo a pausa e os gates; o `settle` com os arquivos permitidos; a robustez da fila. A Onda 3 só depois disso e de cinco dias de medição.

@@ -258,7 +258,10 @@
   - o guard valida o mapa inteiro, e o `loadPolicy` valida só a entrada do próprio repositório. Uma entrada inválida de outro repositório trava o merge manual, mas não a fila. As duas falham fechado para o repositório da entrada inválida;
   - no teste do guard "applies valer from origin/main over aviso from the live checkout", o mock `read` que sobrou não é mais consultado. A ausência de leitura do checkout vivo é garantida pelo código, não pelo teste;
   - o guard não tem teste com um `git show` real, porque o `exec` é sempre simulado.
+- **Decidido pelo Alify em 23/11/2026:** o mockup roda no Claude Fable por padrão; o Astra (Codex) é o fallback, quando o plano do Claude não tem o Fable; sem os dois, Opus no esforço máximo ou Sol. Entrou no #109 e substitui a decisão de 22/11/2026 sobre a rota do mockup.
+- **Feito em 23/11/2026:** #105 a #112 no `claude-setup` e o PR `syphraax/ops#18` aprovado, à espera do Alify. O detalhe, as pendências do `valer` e as âncoras da auditoria de segurança estão no `## Status` do plano da V3 (`2026-11-19-fluxo-por-gravidade.md`).
+- **Revisão sombra:** os oito PRs desta leva são de nível alto, com o `tech-lead` como revisão única e final, e não contam para a amostra de simples nem de média.
 - **Próximo:**
   - retirar o motivo `share` de `readRoutingDecisions` depois de 28/11/2026;
-  - as Tasks 19 (com a UMB-248), 18 e 20 e a Onda 3 do plano da V3, pela ordem de impacto;
-  - as issues que bloqueiam o `valer`: UMB-244, UMB-245, UMB-246 e UMB-249.
+  - as pendências do `valer` listadas no plano da V3;
+  - a Onda 3 da V3, depois delas e de cinco dias de medição.
