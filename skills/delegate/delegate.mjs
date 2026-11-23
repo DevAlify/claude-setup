@@ -359,11 +359,45 @@ async function integrationCommand(cwd, command, logPath, env) {
     }
     command = 'npm test';
   }
+  const configuredTimeout = Number(env.DELEGATE_INTEGRATE_TIMEOUT_MS);
+  const timeout = Number.isInteger(configuredTimeout) && configuredTimeout > 0 && configuredTimeout <= 2 ** 31 - 1
+    ? configuredTimeout
+    : 30 * 60 * 1000;
+  const commandEnv = cleanEnv(env);
+  for (const key of Object.keys(commandEnv)) {
+    if (key.toUpperCase() === 'SSH_AUTH_SOCK') delete commandEnv[key];
+  }
   const log = openSync(logPath, 'w');
+  let timedOut = false;
   let failure;
   try {
-    execSync(command, { cwd, env: cleanEnv(env), stdio: ['ignore', log, log] });
-    return null;
+    const windows = process.platform === 'win32';
+    const child = spawn(command, {
+      shell: true, detached: !windows, cwd, env: commandEnv, stdio: ['ignore', log, log],
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // The shell may have started npm or other subprocesses in the temporary worktree.
+      try {
+        if (windows) {
+          const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+          execFileSync(taskkill, ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
+        } else {
+          process.kill(-child.pid, 'SIGKILL');
+        }
+      } catch {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }
+    }, timeout);
+    try {
+      failure = await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', (code, signal) => resolve(code ?? signal));
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!timedOut && failure === 0) return null;
   } catch (error) {
     failure = error.code ?? error.signal ?? error.status;
   } finally {
@@ -374,6 +408,7 @@ async function integrationCommand(cwd, command, logPath, env) {
     tail.push(line);
     if (tail.length > 20) tail.shift();
   }
+  if (timedOut) return [`Comando de verificação excedeu o tempo limite de ${timeout} ms.`, ...tail];
   return tail.length ? tail : [`Comando de verificação falhou (${failure}).`];
 }
 
@@ -408,7 +443,7 @@ async function integrate(worktree, base, command) {
       try {
         if (existsSync(join(checkout, '.git'))) localGit(dir, 'worktree', 'remove', '--force', checkout);
       } finally {
-        rmSync(temp, { recursive: true, force: true });
+        rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
       }
     }
   } catch (error) {

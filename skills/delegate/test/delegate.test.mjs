@@ -213,6 +213,25 @@ test('integrate falls back to npm test from the merged package.json', t => {
   assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
 });
 
+test('integrate-limit: hides SSH_AUTH_SOCK from the test command', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('check-env.cjs', "require('node:assert/strict').equal(process.env.SSH_AUTH_SOCK, undefined);\n");
+  const head = git('rev-parse', 'HEAD');
+  const result = withSecretEnv({ SSH_AUTH_SOCK: 'fixture-ssh-agent' }, () => run('main', '--cmd', 'node check-env.cjs'));
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+});
+
+test('integrate-limit: reports the configured timeout and cleans up the temporary worktree', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('slow.cjs', "setTimeout(() => console.log('verification finished'), 1500);\n");
+  const head = git('rev-parse', 'HEAD');
+  const result = withSecretEnv({ DELEGATE_INTEGRATE_TIMEOUT_MS: '200' }, () => run('main', '--cmd', 'node slow.cjs'));
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${base}\\r?\\n`));
+  assert.match(result.stdout, /tempo limite.*200 ms/i);
+});
+
 test('integrate prints only the last 20 command lines on failure and cleans up generated files', t => {
   const { commit, git, run, base } = integrationRepo(t);
   commit('fail.cjs', `require('node:fs').writeFileSync('generated.txt', 'generated');
