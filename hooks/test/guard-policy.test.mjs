@@ -99,8 +99,24 @@ test("valer-gaps: A. guard in valer accepts all four signals from the configured
   assert.equal(result, null, result?.reason);
 });
 
-test("valer-gaps: A. guard in aviso accepts a current Argos final review from any author", () => {
-  const result = policyMerge(argosPr("example-author"), policyMode("aviso"));
+const avisoDeps = {
+  ...policyMode("aviso"),
+  config: { ...config, argosAuthor: "house-argos" },
+};
+
+for (const [description, sha, author] of [
+  ["a seven-character HEAD prefix from the owner", SHA.slice(0, 7), "DevAlify"],
+  ["a full HEAD SHA from an unapproved author", SHA, "example-author"],
+]) {
+  test(`aviso-strict: D guard denies merge with only ${description}`, () => {
+    const result = policyMerge({ comments: [sign(`final-review: APPROVE tech-lead ${sha}`, author)] }, avisoDeps);
+    assert.equal(result?.decision, "deny", JSON.stringify(result));
+    assert.match(result.reason, /sem revisão final válida/);
+  });
+}
+
+test("aviso-strict: D guard allows the repository owner to approve the full HEAD SHA", () => {
+  const result = policyMerge({ comments: [sign(`final-review: APPROVE tech-lead ${SHA}`)] }, avisoDeps);
   assert.equal(result?.decision, undefined, result?.reason);
 });
 
