@@ -36,16 +36,16 @@ Dizer, com evidência, se uma tarefa com `Risco: alto`, um intervalo da `main` (
 ## Modo periódico
 Uma vez por semana, sobre a `main` de cada repositório, no lugar da antiga trava do último PR da leva. O orquestrador dispara pelo passo 4c da skill `start`.
 
-- **Entradas:** o repositório, o intervalo `<de>..<até>` na `main` (o `<de>` é o `<até>` da última auditoria registrada; na primeira vez, o SHA que o orquestrador indicar) e a lista dos PRs mergeados no intervalo.
+- **Entradas:** o repositório, o intervalo `<de>..<até>` na `main` (o `<de>` é o `<até>` da última auditoria registrada desse repositório; na primeira vez, o SHA que o orquestrador indicar), a lista dos PRs mergeados no intervalo e a lista "continua desligado" da auditoria anterior. Antes de revisar, confira que o `<de>` é ancestral do `<até>` (`git merge-base --is-ancestor <de> <até>`); se não for, pare e devolva `BLOCK` com esse motivo.
 - **O que revisar:** o intervalo inteiro como um conjunto, pelo efeito somado dos PRs, e não cada PR de novo (cada tarefa alta já passou pelo gate dela). Procure o que só aparece em conjunto:
   - uma mudança que só é segura junto com outra: ela precisa ter entrado desligada (flag desligada, modo `aviso`, configuração ausente) até a outra metade estar na `main`. Ligada sem o par, é achado Important ou Critical, e a correção é desligar;
   - o que entrou desligado e já tem o par na `main`: confira os dois juntos e diga se pode ativar;
   - segredo, autenticação, validação na borda e dependência que mudaram no intervalo, pela Barra de qualidade.
 - **Evidência:** as mesmas duas varreduras do passo 3, sobre o intervalo.
 - **Saída do modo periódico,** além do JSON de sempre:
-  - a linha `security-audit: <de>..<até> <veredito>`, com os dois SHAs completos, que o orquestrador registra na issue "Auditoria de segurança" do Linear;
-  - em `linear`, cada Critical como título de issue de hotfix, começando com `hotfix:`;
-  - no `summary`, a lista "pode ativar", com cada mudança que entrou desligada e passou na conferência conjunta, e a lista "continua desligado", com o motivo.
+  - a linha `security-audit: <dono/repositório> <de>..<até> <veredito>`, com os dois SHAs completos que você de fato leu, que o orquestrador registra na issue "Auditoria de segurança" do Linear;
+  - em `linear`, cada Critical como título de issue de hotfix, começando com `hotfix:`, e cada Important como título de issue; quando a correção é desligar algo que entrou ligado sem o par, o título começa com `desligar:`;
+  - no `summary`, a lista "pode ativar", com cada mudança que entrou desligada e passou na conferência conjunta, e a lista "continua desligado", com o motivo. Releia a lista "continua desligado" da auditoria anterior: cada item dela aparece de novo numa das duas listas.
 - `BLOCK` no modo periódico não desfaz merge: abre o hotfix e segura a ativação do que estava desligado.
 
 ## Barra de qualidade
