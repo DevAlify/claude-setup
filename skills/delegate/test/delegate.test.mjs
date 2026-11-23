@@ -1279,6 +1279,68 @@ test('mockup-fable: B6 settles a rate-limited Astra run with Opus as the destina
   assert.equal(saved.commit, commit);
 });
 
+async function settleScopeFixture(t, status = 'reserved') {
+  const { card } = mockupFixture(t, { forced: status === 'rate_limited' });
+  fs.appendFileSync(card, 'Arquivos permitidos: allowed-*.txt, notes.md\n');
+  const run = () => runTask({ cardPath: card, usage: { weekly: 0 } });
+  const result = status === 'rate_limited' ? await withSecretEnv({ FAKE_CODEX_FAIL: '1' }, run) : await run();
+  assert.equal(result.status, status);
+  return result;
+}
+
+for (const status of ['reserved', 'rate_limited']) {
+  test(`settle-scope: accepts an in-scope commit from ${status}`, async t => {
+    const result = await settleScopeFixture(t, status);
+    commitFile(result.worktree, 'allowed-change.txt');
+    commitFile(result.worktree, 'notes.md');
+    const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+    const settled = settleCli(result.id, 'DONE', '--commit', commit);
+    assert.equal(settled.status, 0, settled.stderr);
+    const saved = metaOf(result.id);
+    assert.deepEqual([saved.status, saved.commit, saved.executor], ['DONE', commit, 'claude']);
+  });
+
+  test(`settle-scope: rejects a mixed commit from ${status} without changing metadata`, async t => {
+    const result = await settleScopeFixture(t, status);
+    writeFileSync(join(result.worktree, 'allowed-change.txt'), 'allowed\n');
+    writeFileSync(join(result.worktree, 'unrelated.txt'), 'unrelated\n');
+    worktreeGit(result, 'add', 'allowed-change.txt', 'unrelated.txt');
+    worktreeGit(result, 'commit', '-m', 'chore: update fixture files');
+    const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+    const metaPath = join(process.env.AGENT_RUNS_DIR, result.id, 'meta.json');
+    const before = readFileSync(metaPath, 'utf8');
+
+    const settled = settleCli(result.id, 'DONE', '--commit', commit);
+    assertSettleRefused(settled);
+    assert.match(settled.stderr, /unrelated\.txt/);
+    assert.doesNotMatch(settled.stderr, /allowed-change\.txt/);
+    assert.equal(readFileSync(metaPath, 'utf8'), before);
+  });
+}
+
+test('settle-scope: includes changes that predate the final commit', async t => {
+  const result = await settleScopeFixture(t);
+  commitFile(result.worktree, 'earlier.txt');
+  commitFile(result.worktree, 'allowed-change.txt');
+  const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+  const settled = settleCli(result.id, 'DONE', '--commit', commit);
+  assertSettleRefused(settled);
+  assert.match(settled.stderr, /earlier\.txt/);
+  assert.deepEqual(metaOf(result.id), result);
+});
+
+test('settle-scope: accepts BLOCKED with an out-of-scope commit', async t => {
+  const result = await settleScopeFixture(t);
+  commitFile(result.worktree, 'unrelated.txt');
+  const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+  const settled = settleCli(result.id, 'BLOCKED', '--commit', commit);
+  assert.equal(settled.status, 0, settled.stderr);
+  assert.equal(metaOf(result.id).status, 'BLOCKED');
+});
+
 test('mockup-fable: B8 usage reports Claude Fable as the mockup route', t => {
   const { base } = mockupFixture(t);
   const env = { ...process.env, HOME: base, USERPROFILE: base };
@@ -2462,7 +2524,7 @@ test('Task 3: Base in a Codex run is persisted in meta.json', async () => {
 
 // Seed a reservation so the settle tests exercise the CLI even before runTask creates worktrees.
 function settleFixture({ includeBaseSha = true } = {}) {
-  const { base, repo, git, baseRef } = task3Repo();
+  const { base, card, repo, git, baseRef } = task3Repo();
   const id = 'task3-settle-fixture';
   const branch = `agent/${id}`;
   const worktree = join(base, 'reserved-worktree');
@@ -2470,6 +2532,7 @@ function settleFixture({ includeBaseSha = true } = {}) {
   commitFile(worktree, 'claude-change.txt');
   const runDir = join(process.env.AGENT_RUNS_DIR, id);
   mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, 'card.md'), readFileSync(card, 'utf8'));
   const metaPath = join(runDir, 'meta.json');
   writeFileSync(metaPath, JSON.stringify({
     id, role: 'backend', status: 'reserved', executor: 'claude', repo, branch, worktree, base: baseRef,

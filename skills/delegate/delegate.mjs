@@ -165,6 +165,11 @@ export function outOfScope(files, globs = []) {
   return globs.length ? files.filter(file => !globs.some(glob => matchesGlob(file, glob))) : [];
 }
 
+function allowedFileGlobs(runDir) {
+  const card = readFileSync(join(runDir, 'card.md'), 'utf8');
+  return cardField(card, 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
+}
+
 export function parsePorcelain(text) {
   return text.split(/\r?\n/).filter(Boolean).map(line => {
     let file = line.slice(3);
@@ -445,8 +450,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
       const status = gitClean(meta.worktree, '-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall');
       if (status && result.commit_message) {
         meta.changedFiles = status.split('\0').filter(Boolean).map(record => record.slice(3));
-        const card = readFileSync(join(runDir, 'card.md'), 'utf8');
-        const globs = cardField(card, 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean);
+        const globs = allowedFileGlobs(runDir);
         meta.outOfScope = outOfScope(meta.changedFiles, globs);
         if (meta.outOfScope.length && meta.status === 'DONE') meta.status = 'DONE_WITH_CONCERNS';
         if (globs.length) {
@@ -627,6 +631,12 @@ function settleTask(args) {
           runGit(meta.repo, ['merge-base', '--is-ancestor', '--', floor, sha], env);
         } catch {
           throw new Error(`commit ${commit} must be a new descendant of ${meta.reservedAt ? `reservedAt ${floor}` : `the reservation base ${floor}`}`);
+        }
+        const globs = allowedFileGlobs(join(runsDir(), id));
+        if (globs.length) {
+          const diff = runGit(meta.repo, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', floor, sha, '--'], env);
+          const outside = outOfScope(diff.split('\0').filter(Boolean), globs);
+          if (outside.length) throw new Error(`settle commit ${sha} changes files outside the allowed scope: ${JSON.stringify(outside)}`);
         }
       }
       meta.commit = sha;
