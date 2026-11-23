@@ -213,6 +213,25 @@ test('integrate falls back to npm test from the merged package.json', t => {
   assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
 });
 
+test('integrate-limit: hides SSH_AUTH_SOCK from the test command', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('check-env.cjs', "require('node:assert/strict').equal(process.env.SSH_AUTH_SOCK, undefined);\n");
+  const head = git('rev-parse', 'HEAD');
+  const result = withSecretEnv({ SSH_AUTH_SOCK: 'fixture-ssh-agent' }, () => run('main', '--cmd', 'node check-env.cjs'));
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.trim(), `integrate: PASS head=${head} base=${base}`);
+});
+
+test('integrate-limit: reports the configured timeout and cleans up the temporary worktree', t => {
+  const { commit, git, run, base } = integrationRepo(t);
+  commit('slow.cjs', "setTimeout(() => console.log('verification finished'), 1500);\n");
+  const head = git('rev-parse', 'HEAD');
+  const result = withSecretEnv({ DELEGATE_INTEGRATE_TIMEOUT_MS: '200' }, () => run('main', '--cmd', 'node slow.cjs'));
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  assert.match(result.stdout, new RegExp(`^integrate: FAIL head=${head} base=${base}\\r?\\n`));
+  assert.match(result.stdout, /tempo limite.*200 ms/i);
+});
+
 test('integrate prints only the last 20 command lines on failure and cleans up generated files', t => {
   const { commit, git, run, base } = integrationRepo(t);
   commit('fail.cjs', `require('node:fs').writeFileSync('generated.txt', 'generated');
@@ -1277,6 +1296,68 @@ test('mockup-fable: B6 settles a rate-limited Astra run with Opus as the destina
   assert.equal(saved.status, 'DONE');
   assert.equal(saved.reason, 'rate_limited');
   assert.equal(saved.commit, commit);
+});
+
+async function settleScopeFixture(t, status = 'reserved') {
+  const { card } = mockupFixture(t, { forced: status === 'rate_limited' });
+  fs.appendFileSync(card, 'Arquivos permitidos: allowed-*.txt, notes.md\n');
+  const run = () => runTask({ cardPath: card, usage: { weekly: 0 } });
+  const result = status === 'rate_limited' ? await withSecretEnv({ FAKE_CODEX_FAIL: '1' }, run) : await run();
+  assert.equal(result.status, status);
+  return result;
+}
+
+for (const status of ['reserved', 'rate_limited']) {
+  test(`settle-scope: accepts an in-scope commit from ${status}`, async t => {
+    const result = await settleScopeFixture(t, status);
+    commitFile(result.worktree, 'allowed-change.txt');
+    commitFile(result.worktree, 'notes.md');
+    const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+    const settled = settleCli(result.id, 'DONE', '--commit', commit);
+    assert.equal(settled.status, 0, settled.stderr);
+    const saved = metaOf(result.id);
+    assert.deepEqual([saved.status, saved.commit, saved.executor], ['DONE', commit, 'claude']);
+  });
+
+  test(`settle-scope: rejects a mixed commit from ${status} without changing metadata`, async t => {
+    const result = await settleScopeFixture(t, status);
+    writeFileSync(join(result.worktree, 'allowed-change.txt'), 'allowed\n');
+    writeFileSync(join(result.worktree, 'unrelated.txt'), 'unrelated\n');
+    worktreeGit(result, 'add', 'allowed-change.txt', 'unrelated.txt');
+    worktreeGit(result, 'commit', '-m', 'chore: update fixture files');
+    const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+    const metaPath = join(process.env.AGENT_RUNS_DIR, result.id, 'meta.json');
+    const before = readFileSync(metaPath, 'utf8');
+
+    const settled = settleCli(result.id, 'DONE', '--commit', commit);
+    assertSettleRefused(settled);
+    assert.match(settled.stderr, /unrelated\.txt/);
+    assert.doesNotMatch(settled.stderr, /allowed-change\.txt/);
+    assert.equal(readFileSync(metaPath, 'utf8'), before);
+  });
+}
+
+test('settle-scope: includes changes that predate the final commit', async t => {
+  const result = await settleScopeFixture(t);
+  commitFile(result.worktree, 'earlier.txt');
+  commitFile(result.worktree, 'allowed-change.txt');
+  const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+  const settled = settleCli(result.id, 'DONE', '--commit', commit);
+  assertSettleRefused(settled);
+  assert.match(settled.stderr, /earlier\.txt/);
+  assert.deepEqual(metaOf(result.id), result);
+});
+
+test('settle-scope: accepts BLOCKED with an out-of-scope commit', async t => {
+  const result = await settleScopeFixture(t);
+  commitFile(result.worktree, 'unrelated.txt');
+  const commit = worktreeGit(result, 'rev-parse', 'HEAD');
+
+  const settled = settleCli(result.id, 'BLOCKED', '--commit', commit);
+  assert.equal(settled.status, 0, settled.stderr);
+  assert.equal(metaOf(result.id).status, 'BLOCKED');
 });
 
 test('mockup-fable: B8 usage reports Claude Fable as the mockup route', t => {
@@ -2462,7 +2543,7 @@ test('Task 3: Base in a Codex run is persisted in meta.json', async () => {
 
 // Seed a reservation so the settle tests exercise the CLI even before runTask creates worktrees.
 function settleFixture({ includeBaseSha = true } = {}) {
-  const { base, repo, git, baseRef } = task3Repo();
+  const { base, card, repo, git, baseRef } = task3Repo();
   const id = 'task3-settle-fixture';
   const branch = `agent/${id}`;
   const worktree = join(base, 'reserved-worktree');
@@ -2470,6 +2551,7 @@ function settleFixture({ includeBaseSha = true } = {}) {
   commitFile(worktree, 'claude-change.txt');
   const runDir = join(process.env.AGENT_RUNS_DIR, id);
   mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, 'card.md'), readFileSync(card, 'utf8'));
   const metaPath = join(runDir, 'meta.json');
   writeFileSync(metaPath, JSON.stringify({
     id, role: 'backend', status: 'reserved', executor: 'claude', repo, branch, worktree, base: baseRef,
