@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os, { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1304,6 +1304,66 @@ for (const [name, fields] of [
 function deadPid() {
   return spawnSync(process.execPath, ['-e', '']).pid;
 }
+
+test('queue-robust: 3 clears an orphaned recovery lock before taking over', async (t) => {
+  const { addPr, run, stateFile } = fixture(t);
+  const lockFile = stateFile + '.lock';
+  const recoveryFile = lockFile + '.recovery';
+  writeFileSync(lockFile, JSON.stringify({ pid: process.pid, since: NOW - 3 * 3_600_000 }));
+  writeFileSync(recoveryFile, '');
+  const stale = new Date(Date.now() - 11 * 60_000);
+  utimesSync(recoveryFile, stale, stale);
+  addPr(1);
+
+  decision(await run(), 1, 'MERGE');
+  assert.equal(existsSync(recoveryFile), false);
+  assert.equal(existsSync(lockFile), false);
+});
+
+for (const contents of ['{"pid":', 'null', '{"pid":1}']) {
+  test('queue-robust: 3 names both lock paths for invalid lock data ' + contents, async (t) => {
+    const { run, stateFile } = fixture(t);
+    const lockFile = stateFile + '.lock';
+    const recoveryFile = lockFile + '.recovery';
+    writeFileSync(lockFile, contents);
+
+    await assert.rejects(run(), (error) => !(error instanceof SyntaxError)
+      && error.message.includes(lockFile) && error.message.includes(recoveryFile));
+    assert.equal(readFileSync(lockFile, 'utf8'), contents);
+  });
+}
+
+test('queue-robust: 3 renews ownership before processing the next PR', async (t) => {
+  const { addPr, github, run, stateFile } = fixture(t);
+  const lockFile = stateFile + '.lock';
+  const later = NOW + 3 * 3_600_000;
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  addPr(1, { isDraft: true });
+  const pr = addPr(2);
+  let contender;
+  let renewedLock;
+  const gh = (args) => {
+    if (args[0] === 'pr' && args[1] === 'view') {
+      if (args[2] === '1') clock = later;
+      if (args[2] === '2' && !contender) {
+        renewedLock = JSON.parse(readFileSync(lockFile, 'utf8'));
+        contender = run({ now: later }).then(() => undefined, (error) => error);
+      }
+    }
+    return github.gh(args);
+  };
+
+  const result = await run({ apply: true, gh }).finally(async () => {
+    assert.ok(contender);
+    assert.match((await contender)?.message ?? '', /Fila já em execução/);
+  });
+
+  assert.deepEqual(renewedLock, { pid: process.pid, since: later });
+  decision(result, 2, 'MERGE', undefined, true);
+  assert.deepEqual(github.mergeCalls(), [mergeArgs(pr)]);
+  assert.equal(existsSync(lockFile), false);
+});
 
 for (const [name, owner] of [
   ['a dead owner', () => ({ pid: deadPid(), since: NOW - 60_000 })],

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -18,6 +18,7 @@ const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_R
 const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
+const RECOVERY_TIMEOUT_MS = 10 * 60_000;
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
 // Allow up to 30 minutes for the previous deployment to report its smoke result.
 const SMOKE_TIMEOUT_MS = 30 * 60_000;
@@ -169,7 +170,6 @@ function removeLock(path) {
 
 function expiredLock({ pid, since }, now) {
   if (now - since > LOCK_TIMEOUT_MS) return true;
-  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return false;
@@ -184,13 +184,28 @@ async function withLock(stateFile, now, work) {
   mkdirSync(dirname(stateFile), { recursive: true });
   const lock = `${stateFile}.lock`;
   const recovery = `${lock}.recovery`;
-  const owner = { pid: process.pid, since: Number(now) };
-  const create = () => writeFileSync(lock, JSON.stringify(owner), { flag: 'wx' });
+  const startedAt = Date.now();
+  const initialSince = Number(now);
+  const owner = { pid: process.pid, since: initialSince };
+  const invalidLock = () => new Error(`Trava inválida. Apague "${lock}" e "${recovery}" após confirmar que a fila está parada.`);
+  const readLock = () => {
+    let current;
+    try {
+      current = readJson(lock);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw invalidLock();
+    }
+    if (current !== undefined && (!Number.isInteger(current?.pid) || current.pid <= 0 || !Number.isFinite(current.since))) {
+      throw invalidLock();
+    }
+    return current;
+  };
   const ownsLock = () => {
-    const current = readJson(lock);
+    const current = readLock();
     return current?.pid === owner.pid && current.since === owner.since;
   };
-  const acquireRecovery = () => {
+  const openRecovery = () => {
     try {
       return openSync(recovery, 'wx');
     } catch (error) {
@@ -198,30 +213,45 @@ async function withLock(stateFile, now, work) {
       return undefined;
     }
   };
+  const acquireRecovery = () => {
+    const fd = openRecovery();
+    if (fd !== undefined) return fd;
+    const current = statSync(recovery, { throwIfNoEntry: false });
+    if (current && Date.now() - current.mtimeMs <= RECOVERY_TIMEOUT_MS) return undefined;
+    if (current) removeLock(recovery);
+    return openRecovery();
+  };
   const releaseRecovery = (fd) => {
     closeSync(fd);
     removeLock(recovery);
   };
   const busy = (current) => new Error(`Fila já em execução (pid ${current?.pid ?? 'desconhecido'}).`);
+  const existing = readLock();
+  if (existing && !expiredLock(existing, initialSince)) throw busy(existing);
+  const fd = acquireRecovery();
+  if (fd === undefined) throw busy(readLock());
   try {
-    create();
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    const existing = readJson(lock);
-    if (existing && !expiredLock(existing, owner.since)) throw busy(existing);
+    const current = readLock();
+    if (current && !expiredLock(current, initialSince)) throw busy(current);
+    writeState(lock, owner);
+  } finally {
+    releaseRecovery(fd);
+  }
+  const renewLock = () => {
+    const since = initialSince + (Date.now() - startedAt);
+    if (since <= owner.since) return;
     const fd = acquireRecovery();
-    if (fd === undefined) throw busy(readJson(lock));
+    if (fd === undefined) throw busy();
     try {
-      const current = readJson(lock);
-      if (current && !expiredLock(current, owner.since)) throw busy(current);
-      if (current) removeLock(lock);
-      create();
+      if (!ownsLock()) throw new Error('A fila perdeu a trava antes de renová-la.');
+      writeState(lock, { ...owner, since });
+      owner.since = since;
     } finally {
       releaseRecovery(fd);
     }
-  }
+  };
   try {
-    return await work(ownsLock);
+    return await work(ownsLock, renewLock);
   } finally {
     const fd = acquireRecovery();
     if (fd !== undefined) {
@@ -289,7 +319,7 @@ async function processQueue({
 }, report) {
   const repo = repository(git);
   const stateFile = queueStateFile(stateDir, repo);
-  const run = async (ownsLock) => {
+  const run = async (ownsLock, renewLock) => {
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
@@ -350,6 +380,7 @@ async function processQueue({
       return previous;
     };
     for (const { number } of open) {
+      renewLock();
       if (!result.paused && checkedBase !== base) checkMain();
       const entry = { number, decision: 'WAIT', reasons: [], merged: false };
       const decide = (decision, ...reasons) => Object.assign(entry, { decision, reasons });
