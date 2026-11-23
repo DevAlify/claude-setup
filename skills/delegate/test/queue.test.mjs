@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import os, { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadPolicy, validatePolicy } from '../gravity.mjs';
 import { fakeGh } from './fake-gh.mjs';
 
 const queueUrl = new URL('../queue.mjs', import.meta.url);
-const { runQueue } = await import(queueUrl.href).catch((error) => {
+const { main: queueCommand, runQueue } = await import(queueUrl.href).catch((error) => {
   if (error.code === 'ERR_MODULE_NOT_FOUND' && error.url === queueUrl.href) return {};
   throw error;
 });
@@ -31,7 +32,7 @@ function integration(head, base) {
   return comment('integrate: PASS head=' + head + ' base=' + base);
 }
 
-function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, requireV4 } = {}) {
+function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, requireV4, repo = REPO } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'delegate-queue-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repoDir = join(root, 'repo');
@@ -49,7 +50,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, req
   local('config', 'commit.gpgsign', 'false');
   local('config', 'core.hooksPath', join(root, 'no-hooks'));
   local('config', 'core.autocrlf', 'false');
-  local('remote', 'add', 'origin', 'https://github.com/' + REPO + '.git');
+  local('remote', 'add', 'origin', 'https://github.com/' + repo + '.git');
 
   function commit(path, contents) {
     const file = join(repoDir, path);
@@ -138,7 +139,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, req
       policy, stateDir, now: NOW, allowedAuthors: [OWNER, ARGOS], smokeTimeoutMs: 60_000,
       ...overrides,
     });
-    assert.equal(result.repo, REPO);
+    assert.equal(result.repo, repo);
     if (!('policy' in overrides)) assert.equal(result.mode, mode);
     assert.equal(typeof result.paused, 'boolean');
     assert.ok(Array.isArray(result.decisions));
@@ -146,8 +147,8 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, req
   }
 
   return {
-    addPr, advance, base, checkRuns, commit, github, gitCalls, hooks, local, mergeCommit, policy, repoDir, run, setMain,
-    stateFile: join(stateDir, 'example-owner-queue-fixture.json'),
+    addPr, advance, base, checkRuns, commit, github, gitCalls, hooks, local, mergeCommit, policy, repoDir, root, run, setMain,
+    stateFile: join(stateDir, repo.toLowerCase().replace('/', '-') + '.json'),
   };
 }
 
@@ -160,13 +161,13 @@ function decision(result, number, expected, reason, merged = false) {
   if (reason) assert.match(entry.reasons.join('\n'), reason);
 }
 
-function assertPaused(result, stateFile, reason) {
+function assertPaused(result, stateFile, reason, expectedSince = NOW) {
   assert.equal(result.paused, true);
   const state = JSON.parse(readFileSync(stateFile, 'utf8'));
   assert.equal(state.paused, true);
   assert.match(state.reason, reason);
   const since = typeof state.since === 'number' ? state.since : Date.parse(state.since);
-  assert.equal(since, NOW);
+  assert.equal(since, expectedSince);
 }
 
 function finalReview(pr, reviewer = 'tech-lead') {
@@ -437,14 +438,22 @@ test('recheck requires cruzada after a conflict resolution changes behavior', as
   decision(await run(), 1, 'MERGE');
 });
 
-function deployFixture(t, mergedAt = MERGED) {
-  const queue = fixture(t, { deploy: true });
+function deployFixture(t, mergedAt = MERGED, createQueue = fixture) {
+  const queue = createQueue(t, { deploy: true });
   const previous = queue.addPr(1);
   const oid = queue.mergeCommit(queue.base, previous.headRefOid);
   queue.setMain(oid);
   Object.assign(previous, { state: 'MERGED', mergedAt, mergeCommit: { oid } });
   const next = queue.addPr(2, { integrated: oid });
   return { ...queue, previous, next, oid };
+}
+
+function smoke(status, sha, createdAt) {
+  return comment(`smoke: ${status} ${sha}`, { createdAt });
+}
+
+function failThenPass(sha) {
+  return [smoke('FAIL', sha, SIGNAL), smoke('PASS', sha, '2026-01-01T11:59:58Z')];
 }
 
 test('deploy waits for smoke and allows the next merge after an authorized PASS on the previous merge SHA', async (t) => {
@@ -460,16 +469,31 @@ test('deploy waits for smoke and allows the next merge after an authorized PASS 
   assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
 });
 
-test('deploy uses the most recent smoke signal and pauses on FAIL even with an older PASS', async (t) => {
-  const { previous, oid, run, github, stateFile } = deployFixture(t);
-  previous.comments.push(
-    comment('smoke: FAIL ' + oid, { createdAt: '2026-01-01T11:59:58Z' }),
-    comment('smoke: PASS ' + oid, { createdAt: '2026-01-01T11:59:52Z' }),
-  );
+test('pause-resume: smoke A/E FAIL prevails over a later PASS before the first queue run', async (t) => {
+  const { previous, next, oid, run, github, stateFile } = deployFixture(t);
+  previous.comments.push(...failThenPass(oid));
 
-  assertPaused(await run({ apply: true }), stateFile, /smoke.*FAIL|FAIL.*smoke/i);
+  const result = await run({ apply: true });
+  const reason = new RegExp(`smoke FAIL.*#${previous.number}\\b`, 'i');
+  decision(result, next.number, 'WAIT', reason);
+  assertPaused(result, stateFile, reason);
   assert.deepEqual(github.mergeCalls(), []);
 });
+
+for (const [mode, apply] of [['valer', false], ['aviso', true]]) {
+  test(`pause-resume: smoke D FAIL followed by PASS waits without persisting a pause in ${mode}`, async (t) => {
+    const { previous, next, oid, policy, run, github, stateFile } = deployFixture(t);
+    previous.comments.push(...failThenPass(oid));
+    next.reviewDecision = 'APPROVED';
+    finalReview(next);
+
+    const result = await run({ apply, policy: { ...policy, mode } });
+    decision(result, next.number, 'WAIT', /smoke.*FAIL/i);
+    assert.equal(result.paused, false);
+    assert.equal(existsSync(stateFile), false);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+}
 
 test('deploy pauses and reports a missing smoke after its timeout', async (t) => {
   const { run, github, stateFile } = deployFixture(t, '2026-01-01T11:58:59Z');
@@ -513,6 +537,666 @@ test('pause is read from the repository state file and every open PR waits', asy
   for (const number of [1, 2]) decision(result, number, 'WAIT', /repositório pausado/i);
   assert.deepEqual(github.mergeCalls(), []);
 });
+
+const PAUSE_REASON = 'Unexpected merge in a simple PR';
+const RESUME_EVIDENCE = 'Regression verified on main';
+const SAVED_PAUSE = { paused: true, reason: PAUSE_REASON, since: new Date(NOW - 60_000).toISOString() };
+const LEVEL_PAUSE = { reason: PAUSE_REASON, since: SAVED_PAUSE.since };
+
+for (const newFail of [false, true]) {
+  const scenario = newFail ? 'pauses on a FAIL published after resume' : 'merges after resume with only a pre-resume FAIL';
+  test(`pause-resume: smoke B/C FAIL alone pauses, then the queue ${scenario}`, async (t) => {
+    const { previous, next, oid, run, github, stateFile } = deployFixture(t);
+    const reason = `smoke FAIL do PR #${previous.number}`;
+    previous.comments.push(smoke('FAIL', oid, SIGNAL));
+
+    const paused = await run({ apply: true });
+    assertPaused(paused, stateFile, /smoke.*FAIL/i);
+    decision(paused, next.number, 'WAIT', /smoke.*FAIL/i);
+    assert.deepEqual(github.mergeCalls(), []);
+
+    // The previous card covers the CLI writing this record through --resume.
+    const resumedAt = NOW + 1_000;
+    writeFileSync(stateFile, JSON.stringify({
+      paused: false,
+      lastResume: { reason, evidence: RESUME_EVIDENCE, at: new Date(resumedAt).toISOString() },
+    }));
+    const now = resumedAt + 2_000;
+    if (newFail) previous.comments.push(smoke('FAIL', oid, new Date(resumedAt + 1_000).toISOString()));
+
+    const result = await run({ apply: true, now });
+    if (newFail) {
+      assertPaused(result, stateFile, /smoke.*FAIL/i, now);
+      decision(result, next.number, 'WAIT', /smoke.*FAIL/i);
+      assert.deepEqual(github.mergeCalls(), []);
+    } else {
+      decision(result, next.number, 'MERGE', undefined, true);
+      assert.equal(result.paused, false);
+      assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
+    }
+  });
+}
+
+function commandFixture(t, options) {
+  const queue = fixture(t, options);
+  const runsDir = join(queue.root, 'runs');
+  const stateDir = join(runsDir, 'queue');
+  const stateFile = join(stateDir, REPO.replace('/', '-') + '.json');
+  mkdirSync(stateDir, { recursive: true });
+  const configDir = join(queue.root, '.claude', 'context');
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ accounts: { [OWNER]: OWNER } }));
+
+  const execute = childProcess.execFileSync;
+  const home = t.mock.method(os, 'homedir', () => queue.root);
+  const subprocess = t.mock.method(childProcess, 'execFileSync', (bin, args, execOptions) => {
+    if (bin === 'gh') {
+      assert.equal(execOptions.cwd, queue.repoDir);
+      if (args[0] === 'auth') {
+        assert.deepEqual(args, ['auth', 'token', '--user', OWNER]);
+        return 'fixture-token';
+      }
+      return queue.github.gh(args[0] === 'api' ? args : args.slice(0, -2));
+    }
+    assert.equal(bin, 'git');
+    if (args[0] === 'show' && args[1] === MAIN + ':skills/delegate/gravity-map.json') {
+      return JSON.stringify({ default: [], repos: { [REPO]: queue.policy } });
+    }
+    if (args[0] === 'fetch') return '';
+    if (args[0] === 'ls-remote') return queue.local('rev-parse', MAIN).trim() + '\trefs/heads/main\n';
+    return execute(bin, args, execOptions);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    subprocess.mock.restore();
+    home.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const clock = t.mock.method(Date, 'now', () => NOW);
+  const setNow = (now) => clock.mock.mockImplementation(() => now);
+
+  const command = (...args) => queueCommand([queue.repoDir, ...args], {
+    runsDir: () => runsDir,
+    integrate: () => assert.fail('The PR already has integration evidence for the current base'),
+  });
+  const save = (state) => writeFileSync(stateFile, JSON.stringify(state));
+  const read = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+  const apply = (now = NOW) => queue.run({ apply: true, stateDir, now });
+  return { ...queue, apply, command, read, save, setNow, stateDir, stateFile };
+}
+
+for (const levelResume of [false, true]) {
+  const suffix = levelResume ? ' followed by a simple-level resume' : '';
+
+  test('pause-resume: T1.1 an unseen smoke FAIL pauses after a manual repository resume' + suffix, async (t) => {
+    const queue = deployFixture(t, MERGED, commandFixture);
+    const { previous, next, oid, github } = queue;
+    queue.setNow(Date.parse(MERGED));
+    await queue.command('--pause', PAUSE_REASON);
+    previous.comments.push(smoke('FAIL', oid, SIGNAL));
+    queue.setNow(NOW);
+    await queue.command('--resume', RESUME_EVIDENCE);
+    if (levelResume) {
+      queue.setNow(NOW + 1_000);
+      await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+      await queue.command('--resume', RESUME_EVIDENCE, '--level', 'simples');
+    }
+
+    const now = NOW + 2_000;
+    const result = await queue.apply(now);
+    const reason = new RegExp(`smoke FAIL.*#${previous.number}\\b`, 'i');
+    decision(result, next.number, 'WAIT', reason);
+    assertPaused(result, queue.stateFile, reason, now);
+    assert.deepEqual(github.mergeCalls(), []);
+  });
+
+  test('pause-resume: T1.2 a repository resume acknowledges the smoke FAIL that caused the pause' + suffix, async (t) => {
+    const queue = deployFixture(t, MERGED, commandFixture);
+    const { previous, next, oid, github } = queue;
+    previous.comments.push(smoke('FAIL', oid, SIGNAL));
+    const reason = new RegExp(`smoke FAIL.*#${previous.number}\\b`, 'i');
+    assertPaused(await queue.apply(), queue.stateFile, reason);
+    assert.deepEqual(github.mergeCalls(), []);
+
+    queue.setNow(NOW + 1_000);
+    await queue.command('--resume', RESUME_EVIDENCE);
+    if (levelResume) {
+      queue.setNow(NOW + 2_000);
+      await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+      await queue.command('--resume', RESUME_EVIDENCE, '--level', 'simples');
+    }
+
+    const result = await queue.apply(NOW + 3_000);
+    decision(result, next.number, 'MERGE', undefined, true);
+    assert.equal(result.paused, false);
+    assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
+  });
+}
+
+test('pause-resume: T3 a repository resume clears the smoke timeout for the merge that caused it', async (t) => {
+  const queue = deployFixture(t, '2026-01-01T11:58:59Z', commandFixture);
+  const { previous, next, github } = queue;
+  const reason = new RegExp(`tempo limite do smoke do PR #${previous.number}\\b`, 'i');
+  assertPaused(await queue.apply(), queue.stateFile, reason);
+  assert.deepEqual(github.mergeCalls(), []);
+
+  queue.setNow(NOW + 1_000);
+  await queue.command('--resume', RESUME_EVIDENCE);
+
+  const result = await queue.apply(NOW + 2_000);
+  decision(result, next.number, 'MERGE', undefined, true);
+  assert.equal(result.paused, false);
+  assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
+});
+
+test('pause-resume: T3 a newer merge without a smoke signal still times out after a repository resume', async (t) => {
+  const queue = deployFixture(t, '2026-01-01T11:58:59Z', commandFixture);
+  const { next, oid, github } = queue;
+  assertPaused(await queue.apply(), queue.stateFile, /tempo limite do smoke/i);
+  queue.setNow(NOW + 1_000);
+  await queue.command('--resume', RESUME_EVIDENCE);
+
+  const mergedAt = NOW + 2_000;
+  const newOid = queue.mergeCommit(oid, next.headRefOid);
+  queue.setMain(newOid);
+  Object.assign(next, { state: 'MERGED', mergedAt: new Date(mergedAt).toISOString(), mergeCommit: { oid: newOid } });
+  const following = queue.addPr(3, { integrated: newOid });
+
+  const waiting = await queue.apply(mergedAt + 59_000);
+  assert.equal(waiting.paused, false);
+  decision(waiting, following.number, 'WAIT', /aguardando smoke do PR #2\b/i);
+  const now = mergedAt + 61_000;
+  const result = await queue.apply(now);
+  const reason = /tempo limite do smoke do PR #2\b/i;
+  decision(result, following.number, 'WAIT', reason);
+  assertPaused(result, queue.stateFile, reason, now);
+  assert.deepEqual(github.mergeCalls(), []);
+});
+
+function assertNoPrEvaluation(queue, result) {
+  assert.equal(result.status, 'completed', result.lines.join('\n'));
+  assert.deepEqual(result.lines.filter((line) => line.startsWith('queue: ' + REPO + '#')), []);
+  assert.deepEqual(queue.github.calls.filter(([subject]) => subject === 'pr'), []);
+}
+
+async function assertRejectedCommand(command, args, message) {
+  await assert.rejects(command(...args), (error) => {
+    assert.notEqual(error.code, 'ERR_PARSE_ARGS_UNKNOWN_OPTION', error.message);
+    if (message) assert.match(error.message, message);
+    return true;
+  });
+}
+
+for (const mode of ['aviso', 'valer']) {
+  test('pause-resume: A1 records a repository pause without apply or PR evaluation in ' + mode, async (t) => {
+    const queue = commandFixture(t, { mode });
+    finalReview(queue.addPr(1));
+
+    const result = await queue.command('--pause', PAUSE_REASON);
+
+    assert.ok(result.lines.includes(`queue: ${REPO} PAUSADO ${PAUSE_REASON}`), result.lines.join('\n'));
+    assertPaused(queue.read(), queue.stateFile, /Unexpected merge in a simple PR/);
+    assert.equal(queue.read().reason, PAUSE_REASON);
+    assertNoPrEvaluation(queue, result);
+  });
+}
+
+test('pause-resume: A2 apply prints the stored pause reason for a ready PR', async (t) => {
+  const queue = commandFixture(t);
+  const pr = queue.addPr(1);
+  finalReview(pr);
+  await queue.command('--pause', PAUSE_REASON);
+
+  const { lines } = await queue.command('--apply');
+
+  const line = lines.find((item) => item.startsWith(`queue: ${REPO}#${pr.number} `));
+  assert.match(line ?? '', /WAIT.*repositório pausado.*Unexpected merge in a simple PR/i);
+  assert.deepEqual(queue.github.mergeCalls(), []);
+});
+
+for (const [name, args, saved, message] of [
+  ['an empty pause reason', ['--pause', '']],
+  ['a whitespace-only pause reason', ['--pause', '   ']],
+  ['pause with apply', ['--pause', PAUSE_REASON, '--apply']],
+  ['pause with resume', ['--pause', PAUSE_REASON, '--resume', RESUME_EVIDENCE], SAVED_PAUSE],
+  ['a second repository pause', ['--pause', 'Different reason'], SAVED_PAUSE, /Unexpected merge in a simple PR/],
+]) {
+  test('pause-resume: A3 rejects ' + name + ' without changing state', async (t) => {
+    const queue = commandFixture(t);
+    if (saved) queue.save(saved);
+
+    await assertRejectedCommand(queue.command, args, message);
+
+    if (saved) assert.deepEqual(queue.read(), saved);
+    else assert.equal(existsSync(queue.stateFile), false);
+    assert.deepEqual(queue.github.mergeCalls(), []);
+  });
+}
+
+test('pause-resume: B1/B5 records resume evidence without evaluating a ready PR', async (t) => {
+  const queue = commandFixture(t);
+  finalReview(queue.addPr(1));
+  queue.save(SAVED_PAUSE);
+
+  const result = await queue.command('--resume', RESUME_EVIDENCE);
+
+  assert.ok(result.lines.includes(
+    `queue: ${REPO} RETOMADO motivo anterior: ${PAUSE_REASON} evidência: ${RESUME_EVIDENCE}`,
+  ), result.lines.join('\n'));
+  const { paused, lastResume } = queue.read();
+  assert.equal(paused, false);
+  assertResumeRecord(lastResume, PAUSE_REASON);
+  assertNoPrEvaluation(queue, result);
+});
+
+function assertResumeRecord(record, reason, level) {
+  assert.ok(record, 'Missing lastResume in repository state');
+  assert.equal(record.reason, reason);
+  assert.equal(record.evidence, RESUME_EVIDENCE);
+  assert.equal(typeof record.at === 'number' ? record.at : Date.parse(record.at), NOW);
+  if (level) assert.equal(record.level, level);
+}
+
+test('pause-resume: B2 apply merges the ready PR after a repository resume', async (t) => {
+  const queue = commandFixture(t);
+  const pr = queue.addPr(1);
+  finalReview(pr);
+  queue.save(SAVED_PAUSE);
+
+  await queue.command('--resume', RESUME_EVIDENCE);
+  const { status, lines } = await queue.command('--apply');
+
+  assert.equal(status, 'completed', lines.join('\n'));
+  assert.equal(pr.state, 'MERGED');
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+});
+
+for (const reason of ['CI da main falhou no commit ' + OLD_SHA, 'smoke FAIL do PR #1']) {
+  test('pause-resume: B3 resumes an automatic pause for ' + reason, async (t) => {
+    const queue = commandFixture(t);
+    queue.save({ ...SAVED_PAUSE, reason });
+
+    await queue.command('--resume', RESUME_EVIDENCE);
+
+    const { paused, lastResume } = queue.read();
+    assert.equal(paused, false);
+    assertResumeRecord(lastResume, reason);
+  });
+}
+
+for (const [name, args, saved, message] of [
+  ['empty evidence', ['--resume', ''], SAVED_PAUSE],
+  ['resume with apply', ['--resume', RESUME_EVIDENCE, '--apply'], SAVED_PAUSE],
+  ['resume without a pause', ['--resume', RESUME_EVIDENCE], undefined, /não está pausado/],
+]) {
+  test('pause-resume: B4 rejects ' + name + ' without changing state', async (t) => {
+    const queue = commandFixture(t);
+    if (saved) queue.save(saved);
+
+    await assertRejectedCommand(queue.command, args, message);
+
+    if (saved) assert.deepEqual(queue.read(), saved);
+    else assert.equal(existsSync(queue.stateFile), false);
+    assert.deepEqual(queue.github.mergeCalls(), []);
+  });
+}
+
+function addV4Pr(queue, level = 'simples', fields = {}) {
+  const pr = queue.addPr(1, {
+    ...fields,
+    body: `Gravidade: ${level}\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex`,
+  });
+  finalReview(pr, 'cross-reviewer');
+  return pr;
+}
+
+test('pause-resume: C1 records a pause for the simple level only', async (t) => {
+  const queue = commandFixture(t);
+
+  const result = await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+
+  assert.ok(result.lines.includes(`queue: ${REPO} PAUSADO nível simples ${PAUSE_REASON}`), result.lines.join('\n'));
+  const { paused, pausedLevels } = queue.read();
+  assert.notEqual(paused, true);
+  assert.deepEqual(Object.keys(pausedLevels), ['simples']);
+  const { reason, since } = pausedLevels.simples;
+  assert.equal(reason, PAUSE_REASON);
+  assert.equal(typeof since === 'number' ? since : Date.parse(since), NOW);
+});
+
+test('pause-resume: C2 a level pause withholds merge from a simple PR with light final review', async (t) => {
+  const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
+  const pr = addV4Pr(queue);
+  queue.save({ pausedLevels: { simples: LEVEL_PAUSE } });
+
+  const { decisions } = await queue.apply();
+
+  assert.deepEqual(queue.github.mergeCalls(), [], 'The simple PR merged while its level was paused');
+  const entry = decisions.find(({ number }) => number === pr.number);
+  assert.ok(entry, 'Missing decision for the paused simple PR');
+  assert.equal(entry.merged, false);
+  assert.match(entry.reasons.join('\n'), /nível simples pausado/i);
+  assert.ok(entry.reasons.join('\n').includes(PAUSE_REASON), entry.reasons.join('\n'));
+});
+
+test('pause-resume: T2 a tech-lead approval for the full HEAD releases a simple PR during a level pause', async (t) => {
+  const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
+  const pr = addV4Pr(queue);
+
+  await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+  await queue.apply();
+  assert.deepEqual(queue.github.mergeCalls(), []);
+
+  finalReview(pr);
+  decision(await queue.apply(), pr.number, 'MERGE', undefined, true);
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+});
+
+test('pause-resume: T2 a tech-lead approval for an abbreviated HEAD keeps the simple PR blocked', async (t) => {
+  const queue = simplePauseFixture(t);
+  const pr = addV4Pr(queue);
+  pr.comments.push(comment('final-review: APPROVE tech-lead ' + pr.headRefOid.slice(0, 7)));
+
+  const result = await queue.apply();
+  decision(result, pr.number, 'BLOCK', /nível simples pausado/i);
+  assert.deepEqual(queue.github.mergeCalls(), []);
+});
+
+test('pause-resume: C5 a simple level pause leaves another repository in the same state directory eligible', async (t) => {
+  const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
+  const other = fixture(t, { repo: OWNER + '/other-queue-fixture', v4Levels: ['simples', 'media'] });
+  const pr = addV4Pr(other);
+
+  await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+
+  decision(await other.run({ apply: true, stateDir: queue.stateDir }), pr.number, 'MERGE', undefined, true);
+  assert.deepEqual(other.github.mergeCalls(), [mergeArgs(pr)]);
+});
+
+for (const repositoryPaused of [false, true]) {
+  test(`pause-resume: C6 a level resume ${repositoryPaused ? 'preserves an existing repository pause' : 'restores light final review'}`, async (t) => {
+    const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
+    const pr = addV4Pr(queue);
+    const repositoryState = repositoryPaused ? { ...SAVED_PAUSE, reason: 'Repository incident' } : { paused: false };
+    queue.save({ ...repositoryState, pausedLevels: { simples: LEVEL_PAUSE } });
+
+    await queue.command('--resume', RESUME_EVIDENCE, '--level', 'simples');
+
+    const { pausedLevels, lastResume } = queue.read();
+    assert.equal(pausedLevels?.simples, undefined);
+    assertResumeRecord(lastResume, PAUSE_REASON, 'simples');
+    const result = await queue.apply();
+    if (repositoryPaused) {
+      assertPaused(result, queue.stateFile, /Repository incident/, Date.parse(SAVED_PAUSE.since));
+      decision(result, pr.number, 'WAIT', /Repository incident/);
+      assert.deepEqual(queue.github.mergeCalls(), []);
+    } else {
+      assert.equal(result.paused, false);
+      decision(result, pr.number, 'MERGE', undefined, true);
+      assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+    }
+  });
+}
+
+for (const [name, args, saved] of [
+  ['an unsupported pause level', ['--pause', PAUSE_REASON, '--level', 'media']],
+  ['an unsupported resume level', ['--resume', RESUME_EVIDENCE, '--level', 'media'],
+    { ...SAVED_PAUSE, pausedLevels: { simples: LEVEL_PAUSE } }],
+  ['a level without a pause or resume operation', ['--level', 'simples']],
+]) {
+  test('pause-resume: C7 rejects ' + name, async (t) => {
+    const queue = commandFixture(t);
+    if (saved) queue.save(saved);
+
+    await assertRejectedCommand(queue.command, args);
+
+    if (saved) assert.deepEqual(queue.read(), saved);
+    else assert.equal(existsSync(queue.stateFile), false);
+    assert.deepEqual(queue.github.mergeCalls(), []);
+  });
+}
+
+test('pause-resume: D1 rollback to aviso leaves an approved PR for manual merge after resume', async (t) => {
+  const queue = commandFixture(t);
+  const pr = queue.addPr(1, { reviewDecision: 'APPROVED' });
+  finalReview(pr);
+  const ready = await queue.command();
+  assert.ok(ready.lines.includes(`queue: ${REPO}#${pr.number} MERGE`), ready.lines.join('\n'));
+
+  await queue.command('--pause', PAUSE_REASON);
+  queue.policy.mode = 'aviso';
+  await queue.command('--resume', RESUME_EVIDENCE);
+  const { lines, status } = await queue.command('--apply');
+
+  assert.equal(status, 'completed', lines.join('\n'));
+  assert.ok(lines.some((line) => line.includes('modo=aviso')), lines.join('\n'));
+  assert.ok(lines.includes(`queue: ${REPO}#${pr.number} MERGE`), lines.join('\n'));
+  assert.deepEqual(queue.github.mergeCalls(), []);
+});
+
+test('pause-resume: E a docs floor raised after an escape makes a declared simple PR require medium review', async (t) => {
+  const queue = fixture(t);
+  const pr = queue.addPr(1, { path: 'docs/x.md' });
+  decision(await queue.run(), pr.number, 'MERGE');
+
+  const policy = { ...queue.policy, rules: [...queue.policy.rules, { pattern: 'docs/**', level: 'media' }] };
+  decision(await queue.run({ policy }), pr.number, 'BLOCK', /final-review.*(?:tech-lead|Argos)/i);
+
+  finalReview(pr);
+  decision(await queue.run({ policy }), pr.number, 'MERGE');
+});
+
+function simplePauseFixture(t) {
+  const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
+  queue.save({ pausedLevels: { simples: LEVEL_PAUSE } });
+  return queue;
+}
+
+async function assertSimplePauseBlocks(queue, pr, options) {
+  const result = await queue.run({ ...options, apply: true, stateDir: queue.stateDir });
+  assert.deepEqual(queue.github.mergeCalls(), [], 'A PR with a simple path floor merged during the simple pause');
+  assertSimplePauseReason(result, pr);
+}
+
+function assertSimplePauseReason(result, pr) {
+  const entry = result.decisions.find(({ number }) => number === pr.number);
+  assert.ok(entry, 'Missing decision for the PR with a simple path floor');
+  assert.equal(entry.merged, false);
+  assert.match(entry.reasons.join('\n'), /nível simples pausado/i);
+}
+
+test('pause-resume: R1.1 a medium declaration keeps the simple path pause', async (t) => {
+  const queue = simplePauseFixture(t);
+  const pr = addV4Pr(queue, 'media');
+
+  await assertSimplePauseBlocks(queue, pr);
+});
+
+for (const [name, fields, options] of [
+  ['a pending check', {
+    statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }],
+  }],
+  ['a blocked merge state', { mergeStateStatus: 'BLOCKED' }],
+  ['partial integration', { integrated: null }, { integrate: () => 'PARTIAL' }],
+]) {
+  test('pause-resume: R1.2 promotion by ' + name + ' keeps the simple path pause', async (t) => {
+    const queue = simplePauseFixture(t);
+    const pr = addV4Pr(queue, 'simples', fields);
+
+    await assertSimplePauseBlocks(queue, pr, options);
+  });
+}
+
+test('pause-resume: R1.3 tech-lead approval releases the paused PR with a medium declaration', async (t) => {
+  const queue = simplePauseFixture(t);
+  const pr = addV4Pr(queue, 'media');
+  const withLightReview = await queue.run({ stateDir: queue.stateDir });
+
+  pr.comments.pop();
+  finalReview(pr);
+  decision(await queue.apply(), pr.number, 'MERGE', undefined, true);
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+  assertSimplePauseReason(withLightReview, pr);
+});
+
+test('pause-resume: R1.4 a medium path floor still allows light final review', async (t) => {
+  const queue = simplePauseFixture(t);
+  queue.policy.rules.push({ pattern: 'docs/**', level: 'media' });
+  const pr = addV4Pr(queue);
+
+  decision(await queue.apply(), pr.number, 'MERGE', undefined, true);
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+});
+
+test('pause-resume: R1.4 a high path floor keeps its usual gates during the simple pause', async (t) => {
+  const queue = simplePauseFixture(t);
+  const pr = addV4Pr(queue, 'simples', { path: 'migrations/x.sql' });
+  pr.comments.push(comment('cross-review: APPROVE tech-lead ' + pr.headRefOid));
+  const result = await queue.apply();
+  decision(result, pr.number, 'BLOCK', /final-review/i);
+  assert.doesNotMatch(result.decisions[0].reasons.join('\n'), /nível simples pausado/i);
+  assert.deepEqual(queue.github.mergeCalls(), []);
+
+  finalReview(pr);
+  pr.comments.push(comment('gate: seguranca PASS ' + pr.headRefOid));
+  decision(await queue.apply(), pr.number, 'MERGE', undefined, true);
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(pr)]);
+});
+
+for (const [name, scope] of [['repository', []], ['simple level', ['--level', 'simples']]]) {
+  test('pause-resume: R2.1 pauses the ' + name + ' with the execution lock held', async (t) => {
+    const queue = commandFixture(t);
+    const lockFile = queue.stateFile + '.lock';
+    const lock = JSON.stringify({ pid: process.ppid, since: NOW });
+    writeFileSync(lockFile, lock);
+
+    const result = await queue.command('--pause', PAUSE_REASON, ...scope);
+
+    assertNoPrEvaluation(queue, result);
+    const saved = queue.read();
+    if (scope.length) assert.equal(saved.pausedLevels?.simples?.reason, PAUSE_REASON);
+    else assertPaused(saved, queue.stateFile, /Unexpected merge in a simple PR/);
+    assert.equal(readFileSync(lockFile, 'utf8'), lock);
+  });
+
+  test('pause-resume: R2.3 resume removes the ' + name + ' pause recorded under the execution lock', async (t) => {
+    const queue = commandFixture(t);
+    const lockFile = queue.stateFile + '.lock';
+    writeFileSync(lockFile, JSON.stringify({ pid: process.ppid, since: NOW }));
+    await queue.command('--pause', PAUSE_REASON, ...scope);
+    rmSync(lockFile);
+
+    const result = await queue.command('--resume', RESUME_EVIDENCE, ...scope);
+
+    assertNoPrEvaluation(queue, result);
+    const saved = queue.read();
+    if (scope.length) assert.equal(saved.pausedLevels?.simples, undefined);
+    else assert.equal(saved.paused, false);
+    assertResumeRecord(saved.lastResume, PAUSE_REASON, scope[1]);
+  });
+
+  test('pause-resume: R2.5 resume keeps the ' + name + ' pause while execution owns the lock', async (t) => {
+    const queue = commandFixture(t);
+    const saved = scope.length ? { pausedLevels: { simples: LEVEL_PAUSE } } : SAVED_PAUSE;
+    queue.save(saved);
+    const lockFile = queue.stateFile + '.lock';
+    const lock = JSON.stringify({ pid: process.ppid, since: NOW });
+    writeFileSync(lockFile, lock);
+
+    await assertRejectedCommand(queue.command, ['--resume', RESUME_EVIDENCE, ...scope], /Fila já em execução/i);
+
+    assert.deepEqual(queue.read(), saved);
+    assert.equal(readFileSync(lockFile, 'utf8'), lock);
+    assert.deepEqual(queue.github.calls, []);
+  });
+}
+
+test('pause-resume: R2.2 apply sees a pause just before a later merge', async (t) => {
+  const queue = commandFixture(t);
+  const first = queue.addPr(1);
+  const next = queue.addPr(2, { integrated: null });
+  let nextViews = 0;
+  const gh = (args) => {
+    const [subject, action, number] = args;
+    if (subject !== 'pr' || action !== 'view' || number !== String(next.number)) return queue.github.gh(args);
+    nextViews += 1;
+    if (nextViews === 2) {
+      // Model a concurrent pause write independently of the manual command's lock behavior.
+      assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(first)]);
+      queue.save(SAVED_PAUSE);
+    }
+    return queue.github.gh(args);
+  };
+
+  const result = await queue.run({ apply: true, stateDir: queue.stateDir, gh });
+
+  assert.ok(nextViews >= 2, 'The concurrent pause was not recorded');
+  assert.deepEqual(queue.github.mergeCalls(), [mergeArgs(first)], 'Apply merged a second PR after the pause was recorded');
+  decision(result, next.number, 'WAIT', /Unexpected merge in a simple PR/);
+});
+
+for (const [name, reason] of [['broken main CI', /CI da main/i], ['failed smoke', /smoke.*FAIL/i]]) {
+  test('pause-resume: R2.4 apply records an automatic pause for ' + name + ' that resume removes', async (t) => {
+    const queue = commandFixture(t, { deploy: name === 'failed smoke' });
+    let next;
+    if (name === 'failed smoke') {
+      const previous = queue.addPr(1);
+      const oid = queue.mergeCommit(queue.base, previous.headRefOid);
+      queue.setMain(oid);
+      Object.assign(previous, { state: 'MERGED', mergedAt: MERGED, mergeCommit: { oid } });
+      previous.comments.push(smoke('FAIL', oid, SIGNAL));
+      next = queue.addPr(2, { integrated: oid });
+    } else {
+      queue.checkRuns.set(queue.base, [{ name: 'ci', status: 'completed', conclusion: 'failure' }]);
+      next = queue.addPr(1);
+    }
+    const result = await queue.apply();
+    assertPaused(result, queue.stateFile, reason);
+    decision(result, next.number, 'WAIT', reason);
+    assert.deepEqual(queue.github.mergeCalls(), []);
+    const savedReason = queue.read().reason;
+
+    await queue.command('--resume', RESUME_EVIDENCE);
+
+    assert.equal(queue.read().paused, false);
+    assertResumeRecord(queue.read().lastResume, savedReason);
+  });
+}
+
+const CONTROL_CHARACTERS = [
+  ['LF', '\n'], ['CR', '\r'], ['tab', '\t'], ['ESC', '\u001b'],
+  ['NUL', '\u0000'], ['unit separator', '\u001f'], ['DEL', '\u007f'],
+];
+
+for (const [flag, validText] of [['--pause', PAUSE_REASON], ['--resume', RESUME_EVIDENCE]]) {
+  for (const [name, character] of CONTROL_CHARACTERS) {
+    test(`pause-resume: R3 ${flag} rejects ${name} without changing state or emitting command output`, async (t) => {
+      const queue = commandFixture(t);
+      const resuming = flag === '--resume';
+      if (resuming) queue.save(SAVED_PAUSE);
+      const initialState = resuming ? readFileSync(queue.stateFile, 'utf8') : undefined;
+      const log = t.mock.method(console, 'log', () => {});
+      const errorLog = t.mock.method(console, 'error', () => {});
+
+      await assert.rejects(queue.command(flag, validText + character + 'fixture suffix'), (error) => {
+        assert.doesNotMatch(error.message, /[\u0000-\u001f\u007f]/);
+        return true;
+      });
+
+      assert.equal(log.mock.callCount(), 0);
+      assert.equal(errorLog.mock.callCount(), 0);
+      if (resuming) assert.equal(readFileSync(queue.stateFile, 'utf8'), initialState);
+      else assert.equal(existsSync(queue.stateFile), false);
+      assert.deepEqual(readdirSync(queue.stateDir), resuming ? [REPO.replace('/', '-') + '.json'] : []);
+
+      const result = await queue.command(flag, validText);
+      assertNoPrEvaluation(queue, result);
+      assert.ok(result.lines.some((line) => line.includes(validText)));
+      if (resuming) assertResumeRecord(queue.read().lastResume, PAUSE_REASON);
+      else assert.equal(queue.read().reason, PAUSE_REASON);
+    });
+  }
+}
 
 test('restart skips previously merged PRs and does not merge a PR twice', async (t) => {
   const { addPr, run, github } = fixture(t);

@@ -183,8 +183,8 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 - no último PR da leva, o orquestrador cumpre a segurança;
 - só então ele tira a label e faz o merge à mão, porque o Argos não retoma um SHA que a label bloqueou (até a Task 18).
 
-Sempre com merge commit (`gh pr merge <n> --merge`), nunca squash.
-12. **Limpeza** depois do merge: `git worktree remove <worktree>`. Atualize `## Status` do plano e o Linear antes de encerrar a sessão.
+Sempre com merge commit (`gh pr merge <n> --merge`), nunca squash. Antes do `gh pr merge` à mão, rode `delegate.mjs queue <repo>` em simulação: com `pausado=sim`, não faça o merge; com o nível simples pausado, um PR de piso simples só entra com a final do `tech-lead` ou do Argos.
+12. **Limpeza** depois do merge: `git worktree remove <worktree>`. Atualize `## Status` do plano e o Linear antes de encerrar a sessão. Quando o merge sai pela fila, ela imprime `queue: <repo>#<n> merged <oid>`: ao ver essa linha, siga a mesma cadeia (esta limpeza, o `## Status`, o Linear e, em repositório com deploy, o passo 13).
 
 13. **Pós-deploy.** Em repositório com deploy no merge, abra o `release-verifier` (Haiku) depois do merge: ele confere o health check, roda o smoke de um fluxo crítico e comenta o resultado na issue do Linear.
 
@@ -208,6 +208,26 @@ No fim da sessão de decisão, use `delegate.mjs review <worktree> [base] --plan
 
 ## Mudou um agente, uma skill de design ou o CLAUDE.md?
 Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele gera também o `~/.codex/AGENTS.md`, com a instrução de ler a preferência de trabalho ao vivo em `~/.claude/memory/` (e uma cópia do índice como reserva) e de guardar fato de empresa, infra, contas ou projeto em `~/.claude/context/memory/`.
+
+## Pausa e reversão
+Em `valer`, numa execução com `--apply`, a fila pausa um repositório sozinha quando o CI da `main` quebra e, em repositório com `deploy: true`, quando o `release-verifier` publica `smoke: FAIL` ou quando o sinal `smoke:` não chega no tempo limite. O dono também pausa e retoma à mão, sempre com registro:
+
+- `delegate.mjs queue <repo> --pause "<motivo>"` pausa o repositório inteiro. Vale em `aviso` e em `valer`, e funciona com a fila rodando: a execução relê a pausa antes de cada merge.
+- `delegate.mjs queue <repo> --pause "<motivo>" --level simples` pausa só o nível simples. Enquanto durar, um PR simples só entra com `final-review: APPROVE` do `tech-lead` ou do Argos no HEAD.
+- `delegate.mjs queue <repo> --resume "<evidência>"` retoma o repositório. Com `--level simples`, retoma só o nível. A evidência é o que prova a recuperação: o link do run verde, o commit da correção ou o PR do teste novo. A fila não confere a evidência: ela fica registrada para auditoria. A fila grava o motivo anterior e a evidência no estado e imprime `queue: <repo> RETOMADO ...`; o orquestrador copia essa linha para o `## Status` do plano.
+- Um `smoke: FAIL` prevalece sobre um `smoke: PASS` posterior do mesmo SHA. Só o `--resume` da pausa causada por esse FAIL o reconhece: uma retomada por outro motivo, ou só do nível, não reconhece FAIL nenhum.
+- A pausa manual fica no estado local desta máquina e só segura a fila: o guard e o merge à mão não a consultam sozinhos. Em outra máquina, repita o `--pause`, ou use o PR no mapa, que é a alavanca durável. O motivo e a evidência não aceitam quebra de linha nem outro caractere de controle.
+
+Quem pausa: o Alify, ou o orquestrador sozinho quando um gatilho da tabela acontece (spec da V3, §10). Quem retoma: o dono do repositório.
+
+| Gatilho | O que fazer | Dono |
+|---|---|---|
+| A política liberou um merge indevido | `queue <repo> --pause "<motivo>" --level simples`, na hora. O caso vira teste. Só então `--resume "<PR do teste>" --level simples`. | O orquestrador pausa e avisa o Alify. |
+| Critical ou Important escapado, atribuível a um PR simples | PR no `skills/delegate/gravity-map.json` que sobe o piso do caminho para `media` nas `rules` do repositório, com a análise no corpo. | O orquestrador abre; o `tech-lead` revisa, porque é regra de merge. |
+| Mais de 10% das simples subiram de nível em 14 dias | `delegate.mjs metrics` imprime a linha `gatilho: planner`. PR que aperta o critério de simples em `agents/planner.md`, com registro no `## Status` do plano. | O orquestrador. |
+| CI da `main` quebrado, `smoke: FAIL` ou tempo limite do smoke | A fila pausa sozinha, em `valer` e com `--apply`. Depois da correção ou do rollback, `--resume "<evidência>"`. | O dono do repositório. |
+
+**Volta a `aviso`.** Um PR que põe `mode: aviso` no repositório, no `gravity-map.json`, devolve o merge ao fluxo de `aviso`: o orquestrador faz o merge à mão, com a aprovação registrada no HEAD, e o guard só avisa o que a regra nova negaria. A fila deixa de fazer merge quando cada máquina roda `git fetch` no `~/.claude`. Enquanto esse PR não entra, `queue <repo> --pause "<motivo>"` segura a fila na hora. Num repositório do Argos, pause a fila antes do merge desse PR: o Argos lê o mapa da `main` na hora e volta a fazer merge enquanto a fila de uma máquina sem `git fetch` ainda está em `valer`.
 
 ## Medição
 `delegate.mjs usage` mostra os limites do Codex e a contagem de decisões por fornecedor nos últimos 7 dias. Com `--claude`, mostra também os tokens do Claude por modelo e por tipo (`main:` é a sessão de orquestração; `sub:` são subagentes) e, em `byAgent`, os tokens dos subagentes por tipo de agente (`backend-engineer`, `cross-reviewer`; sem meta, `unknown`). Toda segunda-feira, a primeira sessão de execução posta na issue "Uso semanal" do Linear os quatro números, cada um com a conta que o gerou: tempo da issue aberta até o merge, com a espera por revisão separada; consumo por entrega (tokens da semana, por fornecedor, divididos pelos PRs mergeados); fração de deploys que pediram hotfix ou rollback; e achados que só a revisão sombra pegou, sem apontamento da revisão única. Linha de base (08 a 22/10/2026, 14 dias, cada mensagem contada uma vez): `main:opus` 75% do consumo do Claude (2,14 bi de cache lido), subagentes 25% (0,67 bi); Codex 41% em revisão.

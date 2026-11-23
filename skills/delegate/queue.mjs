@@ -15,6 +15,7 @@ const SHA = /^[a-f0-9]{40}$/i;
 const CROSS_REVIEW = /^cross-review:[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+\S+[ \t]+([a-fA-F0-9]{40})$/;
 const INTEGRATE = /^integrate:[ \t]+(PASS parcial|PASS|FAIL)[ \t]+head=([a-f0-9]{40})[ \t]+base=([a-f0-9]{40})(?:[ \t]+sem:[ \t]+\S.*)?$/i;
 const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+([a-f0-9]{40})$/;
+const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
@@ -112,15 +113,28 @@ function needsRecheck(git, pr, base, changed, comments, authors) {
   return undefined;
 }
 
-function smokeStatus(pr, authors, now, timeout) {
+function smokeStatus(pr, authors, now, timeout, repositoryResume, enforcing) {
   if (!pr) return {};
   const mergedAt = Date.parse(pr.mergedAt);
-  const comments = orderedComments(pr.comments).filter(({ createdAt, lastEditedAt, includesCreatedEdit }) =>
-    Date.parse(createdAt) >= mergedAt && !includesCreatedEdit && !(Date.parse(lastEditedAt) > Date.parse(createdAt)));
-  const signal = signals(comments, authors, SMOKE).findLast((match) => match[2].toLowerCase() === pr.mergeCommit?.oid?.toLowerCase());
-  if (signal?.[1] === 'PASS') return {};
-  if (signal?.[1] === 'FAIL') return { pause: `smoke FAIL do PR #${pr.number}` };
-  if (now - mergedAt >= timeout) return { pause: `tempo limite do smoke do PR #${pr.number} excedido` };
+  const mergeSha = pr.mergeCommit?.oid?.toLowerCase();
+  const failReason = `smoke FAIL do PR #${pr.number}`;
+  const timeoutReason = `tempo limite do smoke do PR #${pr.number} excedido`;
+  const resumeAt = repositoryResume?.at;
+  const resumedAt = typeof resumeAt === 'number' ? resumeAt : Date.parse(resumeAt);
+  const resumedFailure = repositoryResume?.reason === failReason;
+  let hasSignal = false;
+  for (const comment of pr.comments ?? []) {
+    const created = Date.parse(comment.createdAt);
+    if (!(created >= mergedAt) || comment.includesCreatedEdit || Date.parse(comment.lastEditedAt) > created) continue;
+    for (const [, verdict, sha] of signals([comment], authors, SMOKE)) {
+      if (sha !== mergeSha) continue;
+      if (verdict === 'FAIL' && !(resumedFailure && created < resumedAt)) return { pause: failReason };
+      hasSignal = true;
+    }
+  }
+  if (hasSignal || !enforcing) return {};
+  if (repositoryResume?.reason === timeoutReason && resumedAt > mergedAt) return {};
+  if (now - mergedAt >= timeout) return { pause: timeoutReason };
   return { wait: `aguardando smoke do PR #${pr.number}` };
 }
 
@@ -199,6 +213,52 @@ async function withLock(stateFile, now, work) {
   }
 }
 
+function queueStateFile(stateDir, repo) {
+  return join(stateDir, `${repo.toLowerCase().replace('/', '-')}.json`);
+}
+
+function writeState(stateFile, state, ownsLock) {
+  if (ownsLock && !ownsLock()) throw new Error('A fila perdeu a trava antes de gravar o estado.');
+  const temp = `${stateFile}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(state) + '\n');
+  renameSync(temp, stateFile);
+}
+
+function updatePause(stateFile, repo, now, { pause, resume, level }) {
+  const update = (ownsLock) => {
+    const saved = readJson(stateFile) ?? {};
+    const current = level ? saved.pausedLevels?.[level] : saved.paused === true && saved;
+    const target = level ? `nível ${level}` : `repositório ${repo}`;
+    const next = { ...saved };
+    let message;
+    if (pause !== undefined) {
+      if (current) throw new Error(`${target} já está pausado: ${current.reason}`);
+      if (level) next.pausedLevels = { ...saved.pausedLevels, [level]: { reason: pause, since: now } };
+      else Object.assign(next, { paused: true, reason: pause, since: now });
+      message = level ? `PAUSADO ${target} ${pause}` : `PAUSADO ${pause}`;
+    } else {
+      if (!current) throw new Error(`${target} não está pausado.`);
+      next.lastResume = { reason: current.reason, evidence: resume, at: now };
+      if (level) {
+        // Preserve the repository resume record when recording a level-only resume.
+        if (saved.lastResume && !saved.lastResume.level) next.lastRepositoryResume = saved.lastResume;
+        next.pausedLevels = { ...saved.pausedLevels };
+        delete next.pausedLevels[level];
+        next.lastResume.level = level;
+      } else {
+        next.paused = false;
+      }
+      const scope = level ? `${target} ` : '';
+      message = `RETOMADO ${scope}motivo anterior: ${current.reason} evidência: ${resume}`;
+    }
+    writeState(stateFile, next, ownsLock);
+    return { lines: [`queue: ${repo} ${message}`], status: 'completed' };
+  };
+  if (pause === undefined) return withLock(stateFile, now, update);
+  mkdirSync(dirname(stateFile), { recursive: true });
+  return update();
+}
+
 export async function runQueue(options) {
   return processQueue(options, {});
 }
@@ -207,18 +267,23 @@ async function processQueue({
   repoDir, apply, gh, git, integrate, policy, stateDir, now, allowedAuthors, smokeTimeoutMs = SMOKE_TIMEOUT_MS,
 }, report) {
   const repo = repository(git);
-  const stateFile = join(stateDir, `${repo.toLowerCase().replace('/', '-')}.json`);
+  const stateFile = queueStateFile(stateDir, repo);
   const run = async (ownsLock) => {
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
+    let pauseReason = saved?.reason;
+    const repositoryResume = saved?.lastResume?.level ? saved.lastRepositoryResume : saved?.lastResume;
     const pause = (reason) => {
-      const temp = `${stateFile}.${process.pid}.tmp`;
-      mkdirSync(stateDir, { recursive: true });
-      writeFileSync(temp, JSON.stringify({ paused: true, reason, since: now }) + '\n');
-      renameSync(temp, stateFile);
+      const current = readJson(stateFile);
+      if (current?.paused === true) {
+        pauseReason = current.reason;
+      } else {
+        writeState(stateFile, { ...current, paused: true, reason, since: now }, ownsLock);
+        pauseReason = reason;
+        report.pause = reason;
+      }
       result.paused = true;
-      report.pause = reason;
     };
     const view = (number) => JSON.parse(gh(['pr', 'view', String(number), '--json', PR_FIELDS]));
     const open = JSON.parse(gh(['pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,state,createdAt']))
@@ -269,7 +334,7 @@ async function processQueue({
       const decide = (decision, ...reasons) => Object.assign(entry, { decision, reasons });
       result.decisions.push(entry);
       if (result.paused) {
-        decide('WAIT', `repositório pausado: ${report.pause ?? saved.reason}`);
+        decide('WAIT', `repositório pausado: ${pauseReason}`);
         continue;
       }
       if (mainCiFailure) {
@@ -306,11 +371,12 @@ async function processQueue({
         decide('WAIT', waiting ? `aguardando confirmação da dependência #${waiting[1]}` : 'PR em rascunho ou com destino diferente de main');
         continue;
       }
-      if (currentPolicy.deploy && result.mode === 'valer') {
-        const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs);
-        if (smoke.pause && apply) pause(smoke.pause);
+      if (currentPolicy.deploy) {
+        const enforcing = result.mode === 'valer';
+        const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs, repositoryResume, enforcing);
+        if (smoke.pause && apply && enforcing) pause(smoke.pause);
         if (smoke.wait || smoke.pause) {
-          decide('WAIT', smoke.wait ?? smoke.pause);
+          decide('WAIT', result.paused ? pauseReason : smoke.wait ?? smoke.pause);
           continue;
         }
       }
@@ -326,7 +392,8 @@ async function processQueue({
         loadedPrevious = false;
         continue;
       }
-      let level = effectiveLevel(normalizeLevel(body), floorLevel(changed, currentPolicy));
+      const floor = floorLevel(changed, currentPolicy);
+      let level = effectiveLevel(normalizeLevel(body), floor);
       const comments = orderedComments(pr.comments);
       const integration = signals(comments, authors, INTEGRATE).findLast((match) =>
         match[2].toLowerCase() === head && match[3].toLowerCase() === base);
@@ -367,8 +434,20 @@ async function processQueue({
         mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
         ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels, requireV4: currentPolicy.requireV4,
       });
-      decide(evaluation.ok ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
-      if (!evaluation.ok || !apply || result.mode !== 'valer') continue;
+      const levelPauseReason = (state) => {
+        const levelPause = floor === 'simples' && state?.pausedLevels?.simples;
+        if (levelPause && !comments.some((comment) =>
+          signals([comment], authors, FINAL_REVIEW).some(([, reviewer, sha]) =>
+            head.toLowerCase() === sha.toLowerCase() &&
+            (reviewer === 'tech-lead' || comment.author?.login?.toLowerCase() === argos.toLowerCase())))) {
+          return `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead ou Argos no HEAD atual.`;
+        }
+      };
+      const levelBlock = levelPauseReason(saved);
+      if (levelBlock) evaluation.reasons.push(levelBlock);
+      const canMerge = evaluation.ok && !levelBlock;
+      decide(canMerge ? 'MERGE' : 'BLOCK', ...evaluation.reasons);
+      if (!canMerge || !apply || result.mode !== 'valer') continue;
 
       const latest = view(number);
       if (DECISION_FIELDS.some((field) => JSON.stringify(latest[field]) !== JSON.stringify(pr[field]))) {
@@ -377,7 +456,7 @@ async function processQueue({
       }
       checkMain();
       if (result.paused) {
-        decide('WAIT', report.pause);
+        decide('WAIT', pauseReason);
         continue;
       }
       if (remoteMain(git) !== base) {
@@ -388,6 +467,18 @@ async function processQueue({
         continue;
       }
       if (!ownsLock()) throw new Error('A fila perdeu a trava antes do merge.');
+      const current = readJson(stateFile);
+      if (current?.paused === true) {
+        result.paused = true;
+        pauseReason = current.reason;
+        decide('WAIT', `repositório pausado: ${pauseReason}`);
+        continue;
+      }
+      const currentLevelBlock = levelPauseReason(current);
+      if (currentLevelBlock) {
+        decide('WAIT', currentLevelBlock);
+        continue;
+      }
       let mergeCommandFailed = false;
       try {
         gh(['pr', 'merge', String(number), '--merge', '--match-head-commit', head]);
@@ -417,7 +508,7 @@ async function processQueue({
       } catch {
         pause(`falha ao confirmar o merge ou a base do PR #${number}`);
         report.failed = true;
-        if (!entry.merged) decide('BLOCK', report.pause);
+        if (!entry.merged) decide('BLOCK', pauseReason);
       }
       load();
     }
@@ -427,8 +518,28 @@ async function processQueue({
 }
 
 export async function main(args, { integrate, runsDir }) {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { apply: { type: 'boolean' } } });
-  if (positionals.length !== 1 || !positionals[0]) throw new Error('Uso: delegate.mjs queue <repoDir> [--apply]');
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true,
+    options: { apply: { type: 'boolean' }, pause: { type: 'string' }, resume: { type: 'string' }, level: { type: 'string' } },
+  });
+  const { apply, pause, resume, level } = values;
+  const pausing = pause !== undefined;
+  const resuming = resume !== undefined;
+  if (positionals.length !== 1 || !positionals[0]) {
+    throw new Error('Uso: delegate.mjs queue <repoDir> [--apply] [--pause "<motivo>"] [--resume "<evidência>"] [--level simples]');
+  }
+  if ((pausing && resuming) || (apply && (pausing || resuming))) {
+    throw new Error('Use apenas uma das opções --apply, --pause ou --resume.');
+  }
+  if (level !== undefined && (level !== 'simples' || !(pausing || resuming))) {
+    throw new Error('Use --level simples com --pause ou --resume.');
+  }
+  if (/[\u0000-\u001f\u007f]/.test(pause ?? resume ?? '')) {
+    throw new Error('Motivo e evidência não podem conter caracteres de controle.');
+  }
+  if ((pausing && !pause.trim()) || (resuming && !resume.trim())) {
+    throw new Error('Informe um motivo para --pause ou uma evidência para --resume.');
+  }
   const repoDir = resolve(positionals[0]);
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
@@ -445,6 +556,8 @@ export async function main(args, { integrate, runsDir }) {
   };
   const git = (args) => execute('git', args);
   const repo = repository(git);
+  const stateDir = join(runsDir(), 'queue');
+  if (pausing || resuming) return updatePause(queueStateFile(stateDir, repo), repo, Date.now(), values);
   const config = readJson(join(homedir(), '.claude', 'context', 'config.json'));
   const owner = repo.split('/')[0].toLowerCase();
   const account = Object.entries(config?.accounts ?? {}).find(([name]) => name.toLowerCase() === owner)?.[1];
@@ -455,7 +568,7 @@ export async function main(args, { integrate, runsDir }) {
   }
   const report = { account, argosAuthor: config?.argosAuthor };
   const result = await processQueue({
-    repoDir, apply: values.apply, stateDir: join(runsDir(), 'queue'), now: Date.now(),
+    repoDir, apply, stateDir, now: Date.now(),
     gh: (args) => execute('gh', args[0] === 'api' ? args : [...args, '--repo', `github.com/${repo}`], repoDir, authenticated),
     git: (args) => execute('git', args, repoDir, authenticated),
     integrate: async (head, base) => {
