@@ -461,10 +461,27 @@ test('open blocker: a comment starting with BLOCKED holds an otherwise ready hea
   });
 });
 
-test('Argos authorship: the default argos-bot can authorize a medium PR', () => {
-  expectMerge(true, {
+test('valer-gaps: A. valer requires an explicit Argos author for the final review', () => {
+  const reasons = expectMerge(false, {
     level: 'media',
     comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, 'argos-bot')],
+  });
+  assert.ok(reasons.includes(legacyFinalReason));
+});
+
+test('valer-gaps: A. valer accepts a final review from the configured Argos author', () => {
+  expectMerge(true, {
+    level: 'media',
+    argosAuthor: 'argos-da-casa',
+    comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, 'argos-da-casa')],
+  });
+});
+
+test('valer-gaps: A. aviso accepts a current Argos final review from any author', () => {
+  expectMerge(true, {
+    mode: 'aviso',
+    level: 'media',
+    comments: [comment(`final-review: APPROVE argos ${HEAD}`, 'example-author')],
   });
 });
 
@@ -517,6 +534,61 @@ test('a later UNBLOCKED with a SHA and reason clears all earlier blockers', () =
   expectMerge(true, { allowedAuthors, comments: [...blocked, comment(`    ${unblock.body}`)] });
   expectMerge(true, { allowedAuthors, comments: [...blocked, unblock] });
   expectMerge(false, { allowedAuthors, comments: [...blocked, unblock, comment('BLOCKED: new finding')] });
+});
+
+const readyWithBlocker = [...mediumReady, comment(`BLOCKED ${HEAD} pending regression review`)];
+
+for (const [description, sha] of [
+  ['an abbreviated HEAD SHA', HEAD.slice(0, 7)],
+  ['the full SHA of another commit', OLD],
+]) {
+  test(`valer-gaps: D. valer keeps BLOCKED after UNBLOCKED with ${description}`, () => {
+    const reasons = expectMerge(false, {
+      level: 'media',
+      allowedAuthors: ['reviewer'],
+      comments: [...readyWithBlocker, comment(`UNBLOCKED ${sha} regression reviewed`)],
+    });
+    assert.ok(reasons.some((reason) => /\bBLOCKED\b/.test(reason)));
+  });
+}
+
+test('valer-gaps: D. valer clears BLOCKED after UNBLOCKED with the full HEAD SHA', () => {
+  expectMerge(true, {
+    level: 'media',
+    allowedAuthors: ['reviewer'],
+    comments: [...readyWithBlocker, comment(`UNBLOCKED ${HEAD} regression reviewed`)],
+  });
+});
+
+test('valer-gaps: D. aviso accepts a valid final review regardless of the UNBLOCKED SHA', () => {
+  for (const sha of [HEAD.slice(0, 7), OLD, HEAD]) {
+    expectMerge(true, {
+      mode: 'aviso',
+      level: 'media',
+      allowedAuthors: ['reviewer'],
+      comments: [...readyWithBlocker, comment(`UNBLOCKED ${sha} regression reviewed`)],
+    });
+  }
+});
+
+test('valer-gaps: E. valer denies an otherwise ready merge with GitHub changes requested', () => {
+  const reasons = expectMerge(false, {
+    level: 'media',
+    comments: mediumReady,
+    reviewDecision: 'CHANGES_REQUESTED',
+  });
+  assert.ok(reasons.some((reason) =>
+    /GitHub/i.test(reason) && /alteraç|mudança|CHANGES_REQUESTED|changes requested/i.test(reason),
+  ));
+});
+
+test('valer-gaps: E. aviso preserves acceptance based on a valid final review when GitHub requests changes', () => {
+  expectMerge(true, {
+    mode: 'aviso',
+    level: 'media',
+    comments: mediumReady,
+    reviewDecision: 'CHANGES_REQUESTED',
+  });
 });
 
 for (const level of ['alta (motivo)', 'alto', undefined, 'unrecognized', '<simples|media|alta>', 'unknown simples']) {
