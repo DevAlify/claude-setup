@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { validatePolicy } from "../skills/delegate/gravity.mjs";
 import { evaluateMerge, parsePrFlow } from "../skills/delegate/merge-policy.mjs";
 
 const CC = /^(feat|fix|docs|chore|refactor|test|perf|build|ci|style|revert|memory)(\([a-zA-Z0-9._/-]+\))?!?: .+/;
@@ -618,6 +619,11 @@ export function realDeps(cwd, config, { exec = execFileSync, read = readFileSync
         }
         if (entry.requireV4 !== undefined && typeof entry.requireV4 !== "boolean") {
           throw new Error(`gravity-map.json inválido: requireV4 deve ser booleano para ${name}`);
+        }
+        try {
+          validatePolicy({ v4Levels: entry.v4Levels }, name);
+        } catch (error) {
+          throw new Error(`gravity-map.json inválido: v4Levels deve ser uma lista de simples ou media para ${name}`, { cause: error });
         }
       }
       const key = `${owner}/${repo}`.toLowerCase();

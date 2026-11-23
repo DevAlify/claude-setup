@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { effectiveLevel, floorLevel, loadPolicy, normalizeLevel, requiredGates } from './gravity.mjs';
+import { effectiveLevel, floorLevel, loadPolicy, normalizeLevel, requiredGates, validatePolicy } from './gravity.mjs';
 import { evaluateMerge, maskHtmlComments, parsePrFlow } from './merge-policy.mjs';
 
 const MAIN_REF = 'refs/remotes/origin/main';
@@ -209,7 +209,7 @@ async function processQueue({
   const repo = repository(git);
   const stateFile = join(stateDir, `${repo.toLowerCase().replace('/', '-')}.json`);
   const run = async (ownsLock) => {
-    const result = { repo, mode: policy?.mode ?? 'aviso', paused: false, decisions: [] };
+    const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
     const pause = (reason) => {
@@ -236,7 +236,9 @@ async function processQueue({
     let authors;
     const load = () => {
       try {
-        currentPolicy = policy ?? { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) };
+        currentPolicy = policy == null
+          ? { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) }
+          : { ...policy, ...validatePolicy(policy, repo) };
         result.mode = currentPolicy.mode;
         const logins = report.account ? [report.account, currentPolicy.argosAuthor].filter(Boolean) : allowedAuthors;
         authors = new Set((logins ?? []).map((login) => login.toLowerCase()));

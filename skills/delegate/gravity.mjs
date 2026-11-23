@@ -57,6 +57,22 @@ function readPolicy(repoDir, path, optional = false) {
   }
 }
 
+export function validatePolicy({ mode = 'aviso', v4Levels = [], requireV4 = false }, identity) {
+  if (mode !== 'aviso' && mode !== 'valer') {
+    const error = new Error('Invalid mode in gravity policy for ' + identity + ': expected aviso or valer');
+    // Keep the diagnostic first when the error is stringified.
+    error.name = '';
+    throw error;
+  }
+  if (!Array.isArray(v4Levels) || Array.from(v4Levels).some((level) => level !== 'simples' && level !== 'media')) {
+    throw new Error('Invalid v4Levels in gravity policy for ' + identity + ': expected an array of simples or media');
+  }
+  if (typeof requireV4 !== 'boolean') {
+    throw new Error('Invalid requireV4 in gravity policy for ' + identity + ': expected a boolean');
+  }
+  return { mode, v4Levels, requireV4 };
+}
+
 export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '../..') } = {}) {
   const global = readPolicy(setupDir, 'skills/delegate/gravity-map.json');
   const origin = git(repoDir, 'remote', 'get-url', 'origin').trim();
@@ -66,10 +82,7 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
 
   const repo = Object.entries(global.repos ?? {})
     .find(([name]) => name.toLowerCase() === identity)?.[1];
-  const requireV4 = repo?.requireV4;
-  if (requireV4 !== undefined && typeof requireV4 !== 'boolean') {
-    throw new Error('Invalid requireV4 in gravity policy for ' + identity + ': expected a boolean');
-  }
+  const fields = validatePolicy(repo ?? {}, identity);
   const local = readPolicy(repoDir, '.claude/gravity.json', true);
   const rules = [...global.default, ...(repo?.rules ?? []), ...(local.rules ?? [])];
   if (rules.some((rule) => !LEVELS.includes(rule?.level))) {
@@ -78,9 +91,7 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
 
   return {
     rules,
-    mode: repo?.mode ?? 'aviso',
-    v4Levels: repo?.v4Levels ?? [],
-    requireV4: requireV4 ?? false,
+    ...fields,
     deploy: repo?.deploy ?? false,
   };
 }
