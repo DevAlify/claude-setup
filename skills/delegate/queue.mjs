@@ -15,7 +15,7 @@ const SHA = /^[a-f0-9]{40}$/i;
 const CROSS_REVIEW = /^cross-review:[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+\S+[ \t]+([a-fA-F0-9]{40})$/;
 const INTEGRATE = /^integrate:[ \t]+(PASS parcial|PASS|FAIL)[ \t]+head=([a-f0-9]{40})[ \t]+base=([a-f0-9]{40})(?:[ \t]+sem:[ \t]+\S.*)?$/i;
 const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+([a-f0-9]{40})$/;
-const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{7,40})$/;
+const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE', 'ACTION_REQUIRED']);
@@ -113,22 +113,28 @@ function needsRecheck(git, pr, base, changed, comments, authors) {
   return undefined;
 }
 
-function smokeStatus(pr, authors, now, timeout, resumedAt, enforcing) {
+function smokeStatus(pr, authors, now, timeout, repositoryResume, enforcing) {
   if (!pr) return {};
   const mergedAt = Date.parse(pr.mergedAt);
   const mergeSha = pr.mergeCommit?.oid?.toLowerCase();
+  const failReason = `smoke FAIL do PR #${pr.number}`;
+  const timeoutReason = `tempo limite do smoke do PR #${pr.number} excedido`;
+  const resumeAt = repositoryResume?.at;
+  const resumedAt = typeof resumeAt === 'number' ? resumeAt : Date.parse(resumeAt);
+  const resumedFailure = repositoryResume?.reason === failReason;
   let hasSignal = false;
   for (const comment of pr.comments ?? []) {
     const created = Date.parse(comment.createdAt);
     if (!(created >= mergedAt) || comment.includesCreatedEdit || Date.parse(comment.lastEditedAt) > created) continue;
     for (const [, verdict, sha] of signals([comment], authors, SMOKE)) {
       if (sha !== mergeSha) continue;
-      if (verdict === 'FAIL' && !(created < resumedAt)) return { pause: `smoke FAIL do PR #${pr.number}` };
+      if (verdict === 'FAIL' && !(resumedFailure && created < resumedAt)) return { pause: failReason };
       hasSignal = true;
     }
   }
   if (hasSignal || !enforcing) return {};
-  if (now - mergedAt >= timeout) return { pause: `tempo limite do smoke do PR #${pr.number} excedido` };
+  if (repositoryResume?.reason === timeoutReason && resumedAt > mergedAt) return {};
+  if (now - mergedAt >= timeout) return { pause: timeoutReason };
   return { wait: `aguardando smoke do PR #${pr.number}` };
 }
 
@@ -234,8 +240,8 @@ function updatePause(stateFile, repo, now, { pause, resume, level }) {
       if (!current) throw new Error(`${target} não está pausado.`);
       next.lastResume = { reason: current.reason, evidence: resume, at: now };
       if (level) {
-        // Keep the repository's smoke cutoff when recording a level-only resume.
-        if (saved.lastResume && !saved.lastResume.level) next.lastRepositoryResumeAt = saved.lastResume.at;
+        // Preserve the repository resume record when recording a level-only resume.
+        if (saved.lastResume && !saved.lastResume.level) next.lastRepositoryResume = saved.lastResume;
         next.pausedLevels = { ...saved.pausedLevels };
         delete next.pausedLevels[level];
         next.lastResume.level = level;
@@ -267,8 +273,7 @@ async function processQueue({
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
     let pauseReason = saved?.reason;
-    const resumeAt = saved?.lastResume?.level ? saved.lastRepositoryResumeAt : saved?.lastResume?.at;
-    const resumedAt = typeof resumeAt === 'number' ? resumeAt : Date.parse(resumeAt);
+    const repositoryResume = saved?.lastResume?.level ? saved.lastRepositoryResume : saved?.lastResume;
     const pause = (reason) => {
       const current = readJson(stateFile);
       if (current?.paused === true) {
@@ -368,7 +373,7 @@ async function processQueue({
       }
       if (currentPolicy.deploy) {
         const enforcing = result.mode === 'valer';
-        const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs, resumedAt, enforcing);
+        const smoke = smokeStatus(getPrevious(), authors, Number(now), smokeTimeoutMs, repositoryResume, enforcing);
         if (smoke.pause && apply && enforcing) pause(smoke.pause);
         if (smoke.wait || smoke.pause) {
           decide('WAIT', result.paused ? pauseReason : smoke.wait ?? smoke.pause);
@@ -387,7 +392,8 @@ async function processQueue({
         loadedPrevious = false;
         continue;
       }
-      let level = effectiveLevel(normalizeLevel(body), floorLevel(changed, currentPolicy));
+      const floor = floorLevel(changed, currentPolicy);
+      let level = effectiveLevel(normalizeLevel(body), floor);
       const comments = orderedComments(pr.comments);
       const integration = signals(comments, authors, INTEGRATE).findLast((match) =>
         match[2].toLowerCase() === head && match[3].toLowerCase() === base);
@@ -429,10 +435,10 @@ async function processQueue({
         ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels, requireV4: currentPolicy.requireV4,
       });
       const levelPauseReason = (state) => {
-        const levelPause = level === 'simples' && state?.pausedLevels?.simples;
+        const levelPause = floor === 'simples' && state?.pausedLevels?.simples;
         if (levelPause && !comments.some((comment) =>
           signals([comment], authors, FINAL_REVIEW).some(([, reviewer, sha]) =>
-            head.toLowerCase().startsWith(sha.toLowerCase()) &&
+            head.toLowerCase() === sha.toLowerCase() &&
             (reviewer === 'tech-lead' || comment.author?.login?.toLowerCase() === argos.toLowerCase())))) {
           return `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead ou Argos no HEAD atual.`;
         }
