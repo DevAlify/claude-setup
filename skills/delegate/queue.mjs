@@ -15,7 +15,7 @@ const SHA = /^[a-f0-9]{40}$/i;
 const CROSS_REVIEW = /^cross-review:[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+\S+[ \t]+([a-fA-F0-9]{40})$/;
 const INTEGRATE = /^integrate:[ \t]+(PASS parcial|PASS|FAIL)[ \t]+head=([a-f0-9]{40})[ \t]+base=([a-f0-9]{40})(?:[ \t]+sem:[ \t]+\S.*)?$/i;
 const RECHECK = /^recheck:[ \t]+(cross-reviewer|cruzada)[ \t]+(APPROVE|CHANGES_REQUIRED)[ \t]+([a-f0-9]{40})$/;
-const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+(tech-lead|argos)[ \t]+([a-f0-9A-F]{40})$/;
+const FINAL_REVIEW = /^final-review:[ \t]*APPROVE[ \t]+tech-lead[ \t]+([a-f0-9A-F]{40})$/;
 const SMOKE = /^smoke:[ \t]+(PASS|FAIL)[ \t]+([a-f0-9]{40})$/;
 const LOCK_TIMEOUT_MS = 2 * 60 * 60_000;
 const RECOVERY_TIMEOUT_MS = 10 * 60_000;
@@ -364,13 +364,13 @@ async function processQueue({
     const load = () => {
       try {
         if (policy === undefined) {
-          currentPolicy = { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) };
+          currentPolicy = loadPolicy(repoDir);
         } else {
           const fields = validatePolicy(policy, repo);
           currentPolicy = { ...policy, ...fields };
         }
         result.mode = currentPolicy.mode;
-        const logins = report.account ? [report.account, currentPolicy.argosAuthor].filter(Boolean) : allowedAuthors;
+        const logins = report.account ? [report.account] : allowedAuthors;
         authors = new Set((logins ?? []).map((login) => login.toLowerCase()));
         policyError = undefined;
       } catch (error) {
@@ -489,21 +489,17 @@ async function processQueue({
       const declared = /^Gates:[ \t]*([^\r\n]*)/im.exec(body)?.[1];
       const evidence = comments.map(({ body, author }) => ({ body, author: author?.login }));
       if (result.mode === 'valer') evidence.push({ body: `integrate: PASS head=${head} base=${base}`, author: [...authors][0] });
-      const argos = currentPolicy.argosAuthor ?? 'argos-bot';
       const evaluation = evaluateMerge({
         level, headSha: head, mainSha: base, comments: evidence,
         labels: (pr.labels ?? []).map((label) => label.name ?? label), reviewDecision: pr.reviewDecision,
         requiredGates: requiredGates(changed, level, declared?.split(/[\s,]+/).filter(Boolean)),
-        mode: result.mode, argosAuthor: authors.has(argos.toLowerCase()) ? argos : null, allowedAuthors: authors,
+        mode: result.mode, allowedAuthors: authors,
         ...parsePrFlow(pr.body), v4Levels: currentPolicy.v4Levels, requireV4: currentPolicy.requireV4,
       });
       const levelPauseReason = (state) => {
         const levelPause = floor === 'simples' && state?.pausedLevels?.simples;
-        if (levelPause && !comments.some((comment) =>
-          signals([comment], authors, FINAL_REVIEW).some(([, reviewer, sha]) =>
-            head.toLowerCase() === sha.toLowerCase() &&
-            (reviewer === 'tech-lead' || comment.author?.login?.toLowerCase() === argos.toLowerCase())))) {
-          return `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead ou Argos no HEAD atual.`;
+        if (levelPause && !signals(comments, authors, FINAL_REVIEW).some(([, sha]) => head.toLowerCase() === sha.toLowerCase())) {
+          return `nível simples pausado: ${levelPause.reason}. Falta final-review APPROVE de tech-lead no HEAD atual.`;
         }
       };
       const levelBlock = levelPauseReason(saved);
@@ -629,7 +625,7 @@ export async function main(args, { integrate, runsDir }) {
     authenticated.GH_TOKEN = execute('gh', ['auth', 'token', '--user', account]).trim();
     if (!authenticated.GH_TOKEN) throw new Error(`Token do GitHub ausente para o dono de ${repo}.`);
   }
-  const report = { account, argosAuthor: config?.argosAuthor };
+  const report = { account };
   const result = await processQueue({
     repoDir, apply, stateDir, now: Date.now(),
     gh: (args) => execute('gh', args[0] === 'api' ? args : [...args, '--repo', `github.com/${repo}`], repoDir, authenticated),

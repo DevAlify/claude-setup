@@ -92,8 +92,11 @@ const argosPr = (author) => ({
 });
 const policyMode = (mode) => ({ policyMode: () => mode });
 
-test("valer-gaps: A. guard in valer rejects all four Argos signals without a configured author", () => {
-  const result = realMerge({ prChanges: argosPr("argos-bot") });
+test("valer-gaps: A. guard in valer ignores all four signals from the former Argos account", () => {
+  const result = realMerge({
+    prChanges: argosPr("argos-da-casa"),
+    guardConfig: { ...config, argosAuthor: "argos-da-casa" },
+  });
   assert.equal(result?.decision, "deny");
   assert.match(result.reason, /falta cross-review/i);
   assert.match(result.reason, /falta integrate/i);
@@ -101,18 +104,7 @@ test("valer-gaps: A. guard in valer rejects all four Argos signals without a con
   assert.match(result.reason, /falta final-review/i);
 });
 
-test("valer-gaps: A. guard in valer accepts all four signals from the configured Argos author", () => {
-  const result = realMerge({
-    prChanges: argosPr("argos-da-casa"),
-    guardConfig: { ...config, argosAuthor: "argos-da-casa" },
-  });
-  assert.equal(result, null, result?.reason);
-});
-
-const avisoDeps = {
-  ...policyMode("aviso"),
-  config: { ...config, argosAuthor: "house-argos" },
-};
+const avisoDeps = policyMode("aviso");
 
 for (const [description, sha, author] of [
   ["a seven-character HEAD prefix from the owner", SHA.slice(0, 7), "DevAlify"],
@@ -138,7 +130,7 @@ const sensitivePr = { ...simplePr, changedFiles: 1, files: [{ path: "hooks/guard
 const docsPr = { ...simplePr, changedFiles: 1, files: [{ path: "docs/x.md", changeType: "MODIFIED" }] };
 
 function assertHighRequirements(message) {
-  assert.match(message, /final-review APPROVE de tech-lead ou Argos/i);
+  assert.match(message, /final-review APPROVE de tech-lead no HEAD/i);
   assert.match(message, /gate seguranca sem resultado/i);
 }
 
