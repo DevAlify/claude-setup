@@ -160,7 +160,7 @@ test('V4 valer 4: a medium PR outside v4Levels requires a tech-lead final instea
   expectMerge(true, { ...codexV4, comments: approvals });
 });
 
-const legacyFinalReason = 'falta final-review APPROVE de tech-lead ou Argos no HEAD atual.';
+const legacyFinalReason = 'falta final-review APPROVE de tech-lead no HEAD atual.';
 
 for (const level of ['media', 'simples']) {
   test(`valer-hardening text: a V4 Codex ${level} PR outside v4Levels explains its block`, () => {
@@ -173,7 +173,7 @@ for (const level of ['media', 'simples']) {
       }), [legacyFinalReason]);
     }
     assert.deepEqual(expectMerge(false, options), [
-      `falta final-review APPROVE de tech-lead ou Argos no HEAD atual (nível ${level} fora de v4Levels).`,
+      `falta final-review APPROVE de tech-lead no HEAD atual (nível ${level} fora de v4Levels).`,
     ]);
   });
 }
@@ -478,27 +478,22 @@ test('open blocker: a comment starting with BLOCKED holds an otherwise ready hea
   });
 });
 
-test('valer-gaps: A. valer requires an explicit Argos author for the final review', () => {
+test('argos-removed: a high-risk PR in valer requires the owner to approve as tech-lead', () => {
+  const options = { level: 'alta', allowedAuthors: ['reviewer'], argosAuthor: 'reviewer' };
+  const signals = [...ready, security];
+  expectMerge(true, { ...options, comments: [...signals, final] });
   const reasons = expectMerge(false, {
-    level: 'media',
-    comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, 'argos-bot')],
+    ...options,
+    comments: [...signals, comment(`final-review: APPROVE argos ${HEAD}`)],
   });
-  assert.ok(reasons.includes(legacyFinalReason));
+  assert.ok(reasons.includes('falta final-review APPROVE de tech-lead no HEAD atual.'));
 });
 
-test('valer-gaps: A. valer accepts a final review from the configured Argos author', () => {
-  expectMerge(true, {
-    level: 'media',
-    argosAuthor: 'argos-da-casa',
-    comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, 'argos-da-casa')],
-  });
-});
-
-test('aviso-strict: B preserves legacy Argos approval when allowedAuthors is omitted', () => {
+test('aviso-strict: B accepts an unknown reviewer when allowedAuthors is omitted', () => {
   expectMerge(true, {
     mode: 'aviso',
     level: 'media',
-    comments: [comment(`final-review: APPROVE argos ${HEAD}`, 'example-author')],
+    comments: [comment(`final-review: APPROVE example-reviewer ${HEAD}`, 'example-author')],
   });
 });
 
@@ -508,25 +503,12 @@ test('aviso-strict: B requires an allowed author for a regular final review', ()
   expectAvisoFinalReviewDenied({ ...options, comments: [comment(final.body, 'example-author')] });
 });
 
-test('aviso-strict: B requires the configured Argos author even if another author is allowed', () => {
-  const options = { allowedAuthors: ['reviewer', 'house-argos'], argosAuthor: 'house-argos' };
+test('aviso-strict: B requires the owner and full HEAD for a line naming Argos', () => {
+  const options = { allowedAuthors: ['reviewer'], argosAuthor: 'house-argos' };
   const body = `final-review: APPROVE argos ${HEAD}`;
-  expectMerge(true, { ...options, mode: 'aviso', comments: [comment(body, options.argosAuthor)] });
-  expectAvisoFinalReviewDenied({ ...options, comments: [comment(body, 'reviewer')] });
-});
-
-test('Argos authorship: a comment claiming to be Argos from another author is blocked', () => {
-  expectMerge(false, {
-    level: 'media',
-    comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, 'other-user')],
-  });
-});
-
-test('Argos authorship: the configured author replaces the default bot', () => {
-  const options = { level: 'media', argosAuthor: 'custom-argos-bot' };
-  const body = `final-review: APPROVE argos ${HEAD}`;
-  expectMerge(false, { ...options, comments: [...ready, comment(body, 'argos-bot')] });
-  expectMerge(true, { ...options, comments: [...ready, comment(body, 'custom-argos-bot')] });
+  expectMerge(true, { ...options, mode: 'aviso', comments: [comment(body)] });
+  expectAvisoFinalReviewDenied({ ...options, comments: [comment(body, 'house-argos')] });
+  expectAvisoFinalReviewDenied({ ...options, comments: [comment(body.replace(HEAD, HEAD.slice(0, 7)))] });
 });
 
 for (const blocker of ['BLOCKED', 'BLOCKED: achado demonstrado']) {
@@ -702,10 +684,4 @@ test('a recheck from outside the allowed authors cannot replace a cross-review',
   const approval = recheck('APPROVE');
   expectMerge(false, { allowedAuthors: ['reviewer'], comments: [integrate, comment(approval.body, 'outsider')] });
   expectMerge(true, { allowedAuthors: ['reviewer'], comments: [integrate, approval] });
-});
-
-test('the configured Argos bot can post its final review without being in the owner list', () => {
-  const options = { level: 'media', allowedAuthors: ['reviewer'], argosAuthor: 'custom-argos-bot' };
-  expectMerge(true, { ...options, comments: [...ready, comment(`final-review: APPROVE argos ${HEAD}`, options.argosAuthor)] });
-  expectMerge(false, { ...options, comments: [...ready, comment(final.body, options.argosAuthor)] });
 });

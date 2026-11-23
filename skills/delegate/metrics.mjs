@@ -470,8 +470,6 @@ export async function main(args, { runsDir }) {
   try { config = JSON.parse(readFileSync(join(homedir(), '.claude', 'context', 'config.json'), 'utf8')); } catch { /* no local context: no owners */ }
   const warnings = [];
   const envs = new Map();
-  const argosAuthor = typeof config.argosAuthor === 'string' ? config.argosAuthor.trim() : '';
-  if (!argosAuthor) warnings.push('metrics: aviso: argosAuthor ausente. Os sinais do Argos não contam.');
   const accounts = new Map(Object.entries(config.accounts ?? {}).map(([owner, account]) => [owner.toLowerCase(), account]));
   const repos = [];
   for (const owner of config.owners ?? []) {
@@ -499,7 +497,7 @@ export async function main(args, { runsDir }) {
   }
   const authorsByRepo = new Map(repos.map((repo) => {
     const account = accounts.get(repo.split('/')[0].toLowerCase());
-    return [repo, new Set([account, argosAuthor].filter(Boolean).map((login) => login.toLowerCase()))];
+    return [repo, new Set(account ? [account.toLowerCase()] : [])];
   }));
   const out = aggregate({ prs, metas, issues, truncatedRepos, since, now: Date.now(), authorsByRepo });
   if (out.plannerTrigger.windowDays < PLANNER_WINDOW_DAYS) {

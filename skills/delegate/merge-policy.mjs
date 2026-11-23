@@ -47,7 +47,7 @@ export function parsePrFlow(body) {
 
 export function evaluateMerge({
   level, headSha, mainSha, comments = [], labels = [], reviewDecision,
-  requiredGates = [], mode = "aviso", argosAuthor, allowedAuthors,
+  requiredGates = [], mode = "aviso", allowedAuthors,
   flow, executor, cards = [], v4Levels = [], requireV4 = false,
 }) {
   const reasons = [];
@@ -62,7 +62,6 @@ export function evaluateMerge({
   });
   const authors = allowedAuthors === undefined ? null : new Set(Array.from(allowedAuthors, (login) => login.toLowerCase()));
   const isAllowedAuthor = (author) => !authors || authors.has(author);
-  const argosLogin = argosAuthor?.toLowerCase();
 
   if (labels.includes("no-automerge")) {
     reasons.push("o PR tem a label no-automerge. Remova a label só depois de resolvida a pendência.");
@@ -75,8 +74,7 @@ export function evaluateMerge({
     const hasCurrentFinalReview = () => entries.some(({ lines, author }) => lines.some((line) => {
       const approval = FINAL_REVIEW.exec(line);
       if (!approval) return false;
-      const [, reviewer, sha] = approval;
-      if (authors && reviewer === "argos" && (!argosLogin || author !== argosLogin)) return false;
+      const [, , sha] = approval;
       return sha.length === 40 && sha.toLowerCase() === head && isAllowedAuthor(author);
     }));
     if (!reasons.length && reviewDecision !== "APPROVED" && !hasCurrentFinalReview()) {
@@ -99,8 +97,7 @@ export function evaluateMerge({
     return false;
   };
   const finalReviewers = new Set();
-  const hasFinalReview = (lightReviewer) => finalReviewers.has("tech-lead") ||
-    finalReviewers.has("argos") || finalReviewers.has(lightReviewer);
+  const hasFinalReview = (lightReviewer) => finalReviewers.has("tech-lead") || finalReviewers.has(lightReviewer);
   const crossReviews = new Map();
   const gates = new Map();
   const rechecks = new Map();
@@ -118,8 +115,7 @@ export function evaluateMerge({
       const final = FINAL_REVIEW.exec(line);
       if (final) {
         const [, reviewer, sha] = final;
-        const allowedFinalAuthor = reviewer === "argos" ? argosLogin && author === argosLogin : allowedAuthor;
-        if (allowedFinalAuthor && matchesHead(sha, "final-review", true)) finalReviewers.add(reviewer);
+        if (allowedAuthor && matchesHead(sha, "final-review", true)) finalReviewers.add(reviewer);
         continue;
       }
       if (!allowedAuthor) continue;
@@ -160,7 +156,7 @@ export function evaluateMerge({
         ? (cardExecutor === "claude" ? "codex" : claudeReviewer)
         : undefined;
       if (!hasFinalReview(lightReviewer)) {
-        const reviewers = lightReviewer ? `tech-lead, Argos ou ${lightReviewer}` : "tech-lead ou Argos";
+        const reviewers = lightReviewer ? `tech-lead ou ${lightReviewer}` : "tech-lead";
         const levelNote = effectiveLevel !== "alta" && !lightReviewer ? ` (nível ${effectiveLevel} fora de v4Levels)` : "";
         reasons.push(`falta final-review APPROVE de ${reviewers} no HEAD atual${levelNote}.`);
       }
@@ -172,7 +168,7 @@ export function evaluateMerge({
   }
   if (!integrated) reasons.push("falta integrate PASS para o HEAD e a main atuais.");
   if (flow !== "V4" && effectiveLevel !== "simples" && !hasFinalReview()) {
-    reasons.push("falta final-review APPROVE de tech-lead ou Argos no HEAD atual.");
+    reasons.push("falta final-review APPROVE de tech-lead no HEAD atual.");
   }
 
   const triggeredGates = new Set([...requiredGates.map((name) => String(name).trim()), ...gates.keys()]);

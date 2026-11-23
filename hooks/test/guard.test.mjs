@@ -171,11 +171,11 @@ test("rule 3 label", () => {
 test("rule 3 approval comment", () => {
   const ok = { body: `ok\nfinal-review: APPROVE tech-lead ${SHA}\nthx`, author: "DevAlify" };
   assert.equal(merge("gh pr merge 5 --merge", { comments: [ok] }), null);
-  assert.equal(merge("gh pr merge 5 --merge", { comments: [`final-review: APPROVE argos ${SHA}`] })?.decision, "deny");
-  const old = merge("gh pr merge 5 --merge", { comments: ["final-review: APPROVE argos bbbbbbb"] });
+  assert.equal(merge("gh pr merge 5 --merge", { comments: [`final-review: APPROVE tech-lead ${SHA}`] })?.decision, "deny");
+  const old = merge("gh pr merge 5 --merge", { comments: ["final-review: APPROVE tech-lead bbbbbbb"] });
   assert.equal(old.decision, "deny");
   assert.match(old.reason, /final-review: APPROVE <revisor> <sha>/);
-  assert.equal(merge("gh pr merge 5", { comments: ["final-review: APPROVE argos abc"] }).decision, "deny");
+  assert.equal(merge("gh pr merge 5", { comments: ["final-review: APPROVE tech-lead abc"] }).decision, "deny");
   assert.equal(merge("gh pr merge 5", { comments: [] }).decision, "deny");
 });
 test("rule 3 native approval", () => {
@@ -239,18 +239,17 @@ test("V4 compatibility: guard in aviso accepts a current final-review from any r
   assert.notEqual(result?.decision, "ask");
 });
 
-test("pause-resume: T4 D2 aviso allows manual merge with current tech-lead, Argos or cross-reviewer approval", () => {
+test("pause-resume: T4 D2 aviso allows manual merge with current tech-lead or cross-reviewer approval", () => {
   const modeByRepo = new Map([["devalify/repo", "aviso"]]);
   const deps = {
-    config: { ...config, argosAuthor: "argos-bot" },
     policyMode: (owner, repo) => modeByRepo.get(`${owner.toLowerCase()}/${repo}`) ?? "valer",
   };
   const pr = { body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex" };
 
-  for (const [reviewer, author] of [["tech-lead", "DevAlify"], ["argos", "argos-bot"], ["cross-reviewer", "DevAlify"]]) {
+  for (const reviewer of ["tech-lead", "cross-reviewer"]) {
     const result = policyMerge({
       ...pr,
-      comments: [{ body: `final-review: APPROVE ${reviewer} ${SHA}`, author }],
+      comments: [{ body: `final-review: APPROVE ${reviewer} ${SHA}`, author: "DevAlify" }],
     }, deps);
     assert.notEqual(result?.decision, "deny", `${reviewer} should authorize manual merge`);
     assert.notEqual(result?.decision, "ask", `${reviewer} should authorize manual merge`);
@@ -268,7 +267,7 @@ test("merge policy guard: valer denies native APPROVED alone", () => {
   assert.equal(result?.decision, "deny");
 });
 
-test("merge policy guard: valer denies a medium PR without tech-lead or Argos final-review", () => {
+test("merge policy guard: valer denies a medium PR without tech-lead final-review", () => {
   const result = policyMerge({
     level: "media",
     reviewDecision: "APPROVED",
@@ -290,12 +289,11 @@ const declaredPr = (changes = {}) => ({
     { body: `cross-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
     { body: `integrate: PASS head=${SHA} base=${POLICY_MAIN}`, author: "DevAlify" },
     { body: `gate: aceite PASS ${SHA}`, author: "DevAlify" },
-    { body: `final-review: APPROVE argos ${SHA}`, author: "house-argos" },
+    { body: `final-review: APPROVE tech-lead ${SHA}`, author: "DevAlify" },
   ],
   ...changes,
 });
 const declaredMerge = (command = MATCHED_MERGE, changes, deps = {}) => run(command, {
-  config: { ...config, argosAuthor: "house-argos" },
   prInfo: () => info(declaredPr(changes)),
   policyMode: () => "valer",
   mainSha: () => POLICY_MAIN,
@@ -305,9 +303,9 @@ const declaredMerge = (command = MATCHED_MERGE, changes, deps = {}) => run(comma
 test("merge integration: PR URL supplies the repo for mode and main, and configured authors authorize", () => {
   const lookups = [];
   const pr = declaredPr();
-  for (const comment of pr.comments.slice(0, 3)) comment.author = "repo-owner";
+  for (const comment of pr.comments) comment.author = "repo-owner";
   assert.equal(declaredMerge(MATCHED_MERGE, pr, {
-    config: { ...config, accounts: { ...config.accounts, syphraax: "repo-owner" }, argosAuthor: "house-argos" },
+    config: { ...config, accounts: { ...config.accounts, syphraax: "repo-owner" } },
     policyMode: (owner, repo) => (lookups.push([owner, repo]), "valer"),
     mainSha: (owner, repo) => (lookups.push([owner, repo]), POLICY_MAIN),
     remoteRepo: () => "checkout-repo",
@@ -315,13 +313,11 @@ test("merge integration: PR URL supplies the repo for mode and main, and configu
   assert.deepEqual(lookups, [["syphraax", "real-repo"], ["syphraax", "real-repo"]]);
 });
 
-test("merge integration: valer accepts the configured Argos author and the equals form of the head flag", () => {
-  const pr = declaredPr();
-  const guardConfig = { ...config, argosAuthor: "house-argos" };
-  assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit="), pr, { config: guardConfig }), null);
+test("merge integration: valer accepts the equals form of the head flag", () => {
+  assert.equal(declaredMerge(MATCHED_MERGE.replace("commit ", "commit=")), null);
 });
 
-test("merge integration: valer compares the owner and Argos logins case-insensitively", () => {
+test("merge integration: valer compares the owner login case-insensitively", () => {
   const comments = declaredPr().comments.map((comment) => ({ ...comment, author: comment.author.toUpperCase() }));
   assert.equal(declaredMerge(MATCHED_MERGE, { comments }), null);
 });
@@ -376,7 +372,7 @@ async function realMerge({
   const gitTimeouts = [];
   let now = 0;
   const pr = declaredPr({ reviewDecision: "APPROVED", ...prChanges });
-  const deps = realDeps("/x", { ...config, argosAuthor: "house-argos" }, {
+  const deps = realDeps("/x", config, {
     now: () => now,
     read: (path) => {
       assert.equal(path.pathname.endsWith("/skills/delegate/gravity-map.json"), true);
@@ -498,7 +494,7 @@ test("valer-hardening text: guard in aviso warns about a V4 Codex medium PR outs
     },
   });
   assert.equal(result?.decision, undefined);
-  assert.match(result?.warning ?? "", /falta final-review APPROVE de tech-lead ou Argos no HEAD atual \(nível media fora de v4Levels\)\./);
+  assert.match(result?.warning ?? "", /falta final-review APPROVE de tech-lead no HEAD atual \(nível media fora de v4Levels\)\./);
 });
 
 test("V4 acceptance: guard in aviso uses the V4 final review for a medium PR", async () => {
@@ -510,7 +506,7 @@ test("V4 acceptance: guard in aviso uses the V4 final review for a medium PR", a
     { body: `final-review: APPROVE cross-reviewer ${SHA}`, author: "DevAlify" },
   ];
   const check = async (body) => (await realMerge({ map, prChanges: { body, comments, reviewDecision: "" } })).result;
-  const legacyWarning = /final-review[^\n]*tech-lead ou Argos/i;
+  const legacyWarning = /final-review[^\n]*tech-lead no HEAD/i;
   const v3 = await check(v3Body);
   assert.equal(v3?.decision, undefined);
   assert.match(v3?.warning ?? "", legacyWarning);

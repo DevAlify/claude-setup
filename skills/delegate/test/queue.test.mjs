@@ -137,7 +137,7 @@ function fixture(t, { mode = 'valer', deploy = false, beforeMerge, v4Levels, req
     assert.equal(typeof runQueue, 'function', 'queue.mjs must export the runQueue acceptance contract');
     const result = await runQueue({
       repoDir, apply: false, gh: github.gh, git, integrate: () => 'PASS',
-      policy, stateDir, now: NOW, allowedAuthors: [OWNER, ARGOS], smokeTimeoutMs: 60_000,
+      policy, stateDir, now: NOW, allowedAuthors: [OWNER], smokeTimeoutMs: 60_000,
       ...overrides,
     });
     assert.equal(result.repo, repo);
@@ -465,7 +465,7 @@ test('deploy waits for smoke and allows the next merge after an authorized PASS 
   decision(waiting, 2, 'WAIT', /smoke/i);
   assert.deepEqual(github.mergeCalls(), []);
 
-  previous.comments.push(comment('smoke: PASS ' + oid, { author: { login: ARGOS } }));
+  previous.comments.push(smoke('PASS', oid, SIGNAL));
   decision(await run({ apply: true }), 2, 'MERGE', undefined, true);
   assert.deepEqual(github.mergeCalls(), [mergeArgs(next)]);
 });
@@ -586,7 +586,9 @@ function commandFixture(t, options) {
   mkdirSync(stateDir, { recursive: true });
   const configDir = join(queue.root, '.claude', 'context');
   mkdirSync(configDir, { recursive: true });
-  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ accounts: { [OWNER]: OWNER } }));
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({
+    accounts: { [OWNER]: OWNER }, ...options?.config,
+  }));
 
   const execute = childProcess.execFileSync;
   const home = t.mock.method(os, 'homedir', () => queue.root);
@@ -964,6 +966,19 @@ test('pause-resume: T2 a tech-lead approval for an abbreviated HEAD keeps the si
   assert.deepEqual(queue.github.mergeCalls(), []);
 });
 
+test('pause-resume: only an owner tech-lead signal releases a paused simple PR', async (t) => {
+  const queue = commandFixture(t, { v4Levels: ['simples'], config: { argosAuthor: ARGOS } });
+  const pr = addV4Pr(queue);
+  queue.save({ pausedLevels: { simples: LEVEL_PAUSE } });
+  finalReview(pr, 'argos');
+  pr.comments.push(comment(`final-review: APPROVE tech-lead ${pr.headRefOid}`, { author: { login: ARGOS } }));
+
+  const { lines } = await queue.command('--apply');
+  const decisionLine = lines.find((line) => line.startsWith(`queue: ${REPO}#${pr.number} `));
+  assert.match(decisionLine ?? '', /BLOCK.*Falta final-review APPROVE de tech-lead no HEAD atual/);
+  assert.deepEqual(queue.github.mergeCalls(), []);
+});
+
 test('pause-resume: C5 a simple level pause leaves another repository in the same state directory eligible', async (t) => {
   const queue = commandFixture(t, { v4Levels: ['simples', 'media'] });
   const other = fixture(t, { repo: OWNER + '/other-queue-fixture', v4Levels: ['simples', 'media'] });
@@ -1042,7 +1057,7 @@ test('pause-resume: E a docs floor raised after an escape makes a declared simpl
   decision(await queue.run(), pr.number, 'MERGE');
 
   const policy = { ...queue.policy, rules: [...queue.policy.rules, { pattern: 'docs/**', level: 'media' }] };
-  decision(await queue.run({ policy }), pr.number, 'BLOCK', /final-review.*(?:tech-lead|Argos)/i);
+  decision(await queue.run({ policy }), pr.number, 'BLOCK', /final-review.*tech-lead/i);
 
   finalReview(pr);
   decision(await queue.run({ policy }), pr.number, 'MERGE');

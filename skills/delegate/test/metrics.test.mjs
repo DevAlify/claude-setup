@@ -474,12 +474,12 @@ const metricPr = (number, comments) => rawPr(number, {
 
 // Exercise the CLI's public main entry point with both subprocesses and local config isolated.
 async function runMetricsCli(t, prsByRepo, {
-  argosAuthor = ARGOS, since = '2026-02-01', unmappedOwner, openPage,
+  argosAuthor, since = '2026-02-01', unmappedOwner, openPage,
 } = {}) {
   const owners = ['example-owner', 'other-owner'];
   const accounts = { 'example-owner': REPO_ACCOUNT, 'other-owner': OTHER_ACCOUNT };
   if (unmappedOwner) owners.push(unmappedOwner);
-  const config = { owners, accounts, ...(argosAuthor === null ? {} : { argosAuthor }) };
+  const config = { owners, accounts, argosAuthor };
   const configPath = join(homedir(), '.claude', 'context', 'config.json');
   const readFileSync = fs.readFileSync;
   const queries = [];
@@ -540,13 +540,13 @@ test('metrics-precision: C2. a creation-time edit flag disqualifies smoke even w
   assert.match(lines.find((line) => line.startsWith('metrics: deploys ')) ?? '', /\bverificados=1\b/);
 });
 
-test('metrics-precision: C3. smoke counts only the repository account and Argos', async (t) => {
+test('metrics-precision: C3. smoke counts only the account for each repository', async (t) => {
   const signal = (login) => from(smoke('PASS', sha('d'), 11), login);
   const { lines } = await runMetricsCli(t, {
     [R1]: [metricPr(404, [signal(REPO_ACCOUNT)]), metricPr(405, [signal(OTHER_ACCOUNT)]), metricPr(406, [signal(ARGOS)])],
     [OTHER_REPO]: [metricPr(407, [signal(OTHER_ACCOUNT)]), metricPr(408, [signal(REPO_ACCOUNT)])],
-  });
-  assert.match(lines.find((line) => line.startsWith('metrics: deploys ')) ?? '', /\bverificados=3\b/);
+  }, { argosAuthor: ARGOS });
+  assert.match(lines.find((line) => line.startsWith('metrics: deploys ')) ?? '', /\bverificados=2\b/);
 });
 
 test('metrics-precision: D. untrusted review-records do not affect level, calls, or so-final', async (t) => {
@@ -556,7 +556,7 @@ test('metrics-precision: D. untrusted review-records do not affect level, calls,
         from(record('simples', 'media', { so: 1, codex: 1 }), REPO_ACCOUNT),
         from({ ...record('media', 'alta', { so: 8, codex: 9, claude: 9 }), createdAt: at(1) }, OTHER_ACCOUNT),
       ]),
-      metricPr(410, [from(record('simples', 'media', { so: 2, codex: 3, claude: 2 }), ARGOS)]),
+      metricPr(410, [from(record('simples', 'media', { so: 2, codex: 3, claude: 2 }), REPO_ACCOUNT)]),
     ],
   });
   const rows = lines.filter((line) => line.startsWith(`metrics: ${R1} `));
@@ -568,7 +568,7 @@ test('metrics-precision: D. untrusted cross-review cannot start the review wait'
   const { lines } = await runMetricsCli(t, {
     [R1]: [
       metricPr(411, [from(cross(1), OTHER_ACCOUNT), from(cross(4), REPO_ACCOUNT)]),
-      metricPr(412, [from(cross(1), OTHER_ACCOUNT), from(cross(6), ARGOS)]),
+      metricPr(412, [from(cross(1), OTHER_ACCOUNT), from(cross(6), REPO_ACCOUNT)]),
     ],
   });
   assert.match(lines.find((line) => line.startsWith(`metrics: ${R1} media `)) ?? '', / revisao=4\.0\/6\.0 /);
@@ -578,13 +578,13 @@ test('metrics-precision: D. untrusted final-review cannot shorten the merge wait
   const { lines } = await runMetricsCli(t, {
     [R1]: [
       metricPr(413, [from(finalReview(4), REPO_ACCOUNT), from(finalReview(9), OTHER_ACCOUNT)]),
-      metricPr(414, [from(finalReview(6), ARGOS), from(finalReview(9), OTHER_ACCOUNT)]),
+      metricPr(414, [from(finalReview(6), REPO_ACCOUNT), from(finalReview(9), OTHER_ACCOUNT)]),
     ],
   });
   assert.match(lines.find((line) => line.startsWith(`metrics: ${R1} media `)) ?? '', / merge=4\.0\/6\.0 /);
 });
 
-test('metrics-precision: R1. only an explicit argosAuthor enables Argos signals', async (t) => {
+test('metrics-precision: R1. the obsolete argosAuthor setting has no effect', async (t) => {
   const signals = [
     smoke('PASS', sha('d'), 11),
     record('media', 'alta', { so: 1 }),
@@ -600,10 +600,9 @@ test('metrics-precision: R1. only an explicit argosAuthor enables Argos signals'
   };
   const measure = async (argosAuthor) => {
     const { lines } = await runMetricsCli(t, fixtures, { argosAuthor });
-    const warning = lines.find((line) => /aviso/i.test(line) && line.includes('argosAuthor')) ?? '';
+    assert.ok(!lines.some((line) => /aviso/i.test(line) && line.includes('argosAuthor')));
     const rows = lines.filter((line) => line.startsWith(`metrics: ${R1} `));
     return {
-      warnedSignalsIgnored: /sinais|signals/i.test(warning) && /(?:não|\bnot\b)[^.!?]*(?:cont|consider|comput)|ignor/i.test(warning),
       verified: lines.find((line) => line.startsWith('metrics: deploys '))?.match(/\bverificados=(\d+)\b/)?.[1],
       media: rows.find((line) => line.includes(' media '))?.match(/revisao=\S+ merge=\S+ so-final=\d+/)?.[0],
       alta: rows.find((line) => line.includes(' alta '))?.match(/revisao=\S+ merge=\S+ so-final=\d+/)?.[0],
@@ -611,16 +610,13 @@ test('metrics-precision: R1. only an explicit argosAuthor enables Argos signals'
         .map((line) => line.match(/\b(?:media|alta) cobertura=[1-9]\d*\b/)?.[0]).filter(Boolean),
     };
   };
-  assert.deepEqual(await measure('argos-bot'), {
-    warnedSignalsIgnored: false, verified: '2', media: undefined,
-    alta: 'revisao=4.0/4.0 merge=2.0/2.0 so-final=2',
-    shadow: ['alta cobertura=2'],
-  }, 'the configured author and the repository account both count');
-  assert.deepEqual(await measure(null), {
-    warnedSignalsIgnored: true, verified: '1', media: 'revisao=- merge=- so-final=0',
+  const ownerOnly = {
+    verified: '1', media: 'revisao=- merge=- so-final=0',
     alta: 'revisao=4.0/4.0 merge=2.0/2.0 so-final=1',
     shadow: ['alta cobertura=1'],
-  }, 'only the repository account counts when argosAuthor is absent');
+  };
+  assert.deepEqual(await measure(undefined), ownerOnly);
+  assert.deepEqual(await measure('argos-bot'), ownerOnly);
 });
 
 const plannerNow = T0 + 30 * 24 * 3600e3;

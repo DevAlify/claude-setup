@@ -102,18 +102,19 @@ test("guard-queue: 1 valer blocks a paused repository", () => {
   assert.match(result.reason, /queue <repo> --resume/);
 });
 
-for (const [scenario, approval] of [
+for (const [scenario, approval, guardConfig] of [
   ["missing", null],
   ["abbreviated", sign(`final-review: APPROVE tech-lead ${SHA.slice(0, 7)}`)],
   ["stale", sign(`final-review: APPROVE tech-lead ${POLICY_MAIN}`)],
   ["from an unapproved author", sign(techLead, "other-user")],
   ["inside a code fence", sign("```\n" + techLead + "\n```")],
-  ["from Argos", sign(`final-review: APPROVE argos ${SHA}`, "argos-da-casa")],
+  ["signed as Argos by the owner", sign(`final-review: APPROVE argos ${SHA}`)],
+  ["posted by the former Argos account", sign(techLead, "argos-da-casa"), { ...config, argosAuthor: "argos-da-casa" }],
 ]) {
   test(`guard-queue: 1 valer blocks a simple floor when tech-lead approval is ${scenario}`, () => {
     const result = realMerge({
       state: simplePause,
-      guardConfig: { ...config, argosAuthor: "argos-da-casa" },
+      guardConfig,
       prChanges: { comments: [...simpleSignals, ...(approval ? [approval] : [])] },
     });
     assert.equal(result?.decision, "deny");
@@ -129,14 +130,15 @@ test("guard-queue: 1 valer allows a paused simple floor with tech-lead approval 
 
 for (const [floor, path] of [["media", "CLAUDE.md"], ["alta", "hooks/guard.mjs"]]) {
   test(`guard-queue: 1 a simple pause leaves the ${floor} floor unaffected`, () => {
+    const files = [{ path, changeType: "MODIFIED" }];
+    const comments = [...simpleSignals, sign(`gate: seguranca PASS ${SHA}`)];
+    const missingFinal = realMerge({ state: simplePause, prChanges: { files, comments } });
+    assert.equal(missingFinal?.decision, "deny");
+    assert.doesNotMatch(missingFinal.reason, /simples pausado/);
+
     const result = realMerge({
       state: simplePause,
-      guardConfig: { ...config, argosAuthor: "argos-da-casa" },
-      prChanges: {
-        files: [{ path, changeType: "MODIFIED" }],
-        comments: [...simpleSignals, sign(`final-review: APPROVE argos ${SHA}`, "argos-da-casa"),
-          sign(`gate: seguranca PASS ${SHA}`)],
-      },
+      prChanges: { files, comments: [...comments, sign(techLead)] },
     });
     assert.equal(result, null, result?.reason);
   });
@@ -145,10 +147,9 @@ for (const [floor, path] of [["media", "CLAUDE.md"], ["alta", "hooks/guard.mjs"]
 test("guard-queue: 1 a simple path floor is still paused when the declared level is higher", () => {
   const result = realMerge({
     state: simplePause,
-    guardConfig: { ...config, argosAuthor: "argos-da-casa" },
     prChanges: {
       body: "Gravidade: media",
-      comments: [...simpleSignals, sign(`final-review: APPROVE argos ${SHA}`, "argos-da-casa")],
+      comments: [...simpleSignals, sign(`final-review: APPROVE argos ${SHA}`)],
     },
   });
   assert.equal(result?.decision, "deny");
@@ -270,9 +271,8 @@ test("guard-queue: 3 valer requires high evidence when the target checkout is un
 test("guard-queue: 3 valer requires tech-lead when a remote merge has Argos approval", () => {
   const result = realMerge({
     ...remoteMerge,
-    guardConfig: { ...config, argosAuthor: "argos-da-casa" },
     prChanges: {
-      comments: [...simpleSignals, sign(`final-review: APPROVE argos ${SHA}`, "argos-da-casa"), securityGate],
+      comments: [...simpleSignals, sign(`final-review: APPROVE argos ${SHA}`), securityGate],
     },
   });
   assert.equal(result?.decision, "deny");

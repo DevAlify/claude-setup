@@ -444,10 +444,8 @@ function mergeRule(tokens, ctx, cwd, warn) {
       ...parsePrFlow(pr.body),
       v4Levels,
     };
-    const argosAuthor = ctx.deps.config?.argosAuthor;
     const authors = {
-      argosAuthor,
-      allowedAuthors: [accountFor(ctx.deps.config, baseOwner), argosAuthor].filter(Boolean),
+      allowedAuthors: [accountFor(ctx.deps.config, baseOwner)].filter(Boolean),
     };
     const legacy = mode !== "valer" ? evaluateMerge({ ...input, ...authors, mode }) : null;
     const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
