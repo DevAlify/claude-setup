@@ -569,7 +569,16 @@ export function realDeps(cwd, config, { exec = execFileSync, now = () => perform
     } catch (error) {
       checkMergeDeadline();
       const reason = error.code === "ETIMEDOUT" ? "tempo limite da chamada" : "falha no gh";
-      throw new Error(`${operation}: ${reason}`);
+      let detail = "";
+      if (error.code !== "ETIMEDOUT" && args[0] === "pr" && args[1] === "view") {
+        detail = (error.stderr?.toString() ?? "").split(/[\r\n]/, 1)[0].replace(/[\u0000-\u001f\u007f]/g, "");
+        for (const [name, token] of Object.entries(env)) {
+          if (token && /^(GH|GITHUB)(_ENTERPRISE)?_TOKEN$/i.test(name))
+            detail = detail.replaceAll(token, "[redacted]");
+        }
+        detail = detail.trim().slice(0, 200);
+      }
+      throw new Error(`${operation}: ${reason}${detail ? `: ${detail}` : ""}`);
     }
     checkMergeDeadline();
     return output;
