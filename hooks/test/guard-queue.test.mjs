@@ -220,18 +220,6 @@ test("guard-queue: 2 valer requires no extra gate for a docs-only PR", () => {
   assert.equal(result, null, result?.reason);
 });
 
-test("guard-queue: 2 valer requires high-level plus declared gates when files are unavailable", () => {
-  const result = realMerge({ prChanges: {
-    files: undefined,
-    body: "Gravidade: simples\nGates: aceite",
-    comments: [...simpleSignals, sign(techLead)],
-  } });
-  assert.equal(result?.decision, "deny");
-  assert.match(result.reason, /gate seguranca sem resultado/);
-  assert.match(result.reason, /gate aceite sem resultado/);
-  assert.doesNotMatch(result.reason, /gate dependencias/);
-});
-
 const localHigh = JSON.stringify({ rules: [{ pattern: "docs/**", level: "alta" }] });
 const securityGate = sign(`gate: seguranca PASS ${SHA}`);
 
@@ -312,3 +300,61 @@ test("guard-queue: 3 valer preserves the map floor for edits to the local policy
   assert.match(result.reason, /final-review.*tech-lead/);
   assert.match(result.reason, /gate seguranca sem resultado/);
 });
+
+for (const [scenario, files] of [
+  ["an unavailable list", { files: undefined }],
+  ["a truncated list", { changedFiles: 2 }],
+  ["a missing file count", { changedFiles: undefined }],
+  ["a rename", { files: [{ path: "docs/x.md", changeType: "RENAMED" }] }],
+]) {
+  test(`guard-queue: 4 valer requires declared, security and dependency gates for ${scenario}`, () => {
+    const comments = [...simpleSignals, sign(techLead), sign(`gate: dependencias PASS ${POLICY_MAIN}`)];
+    const prChanges = { ...files, body: "Gravidade: simples\nGates: aceite", comments };
+    const result = realMerge({ prChanges });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /gate seguranca sem resultado/);
+    assert.match(result.reason, /gate aceite sem resultado/);
+    assert.match(result.reason, /gate dependencias sem resultado/);
+
+    const otherGates = [...comments, securityGate, sign(`gate: aceite PASS ${SHA}`)];
+    const missingDependencyGate = realMerge({ prChanges: { ...prChanges, comments: otherGates } });
+    assert.equal(missingDependencyGate?.decision, "deny");
+    assert.match(missingDependencyGate.reason, /gate dependencias sem resultado/);
+
+    const approved = realMerge({ prChanges: {
+      ...prChanges,
+      comments: [...otherGates, sign(`gate: dependencias PASS ${SHA}`)],
+    } });
+    assert.equal(approved, null, approved?.reason);
+  });
+}
+
+for (const risk of ["Risco: alto", "- **Risco:** alta"]) {
+  test(`guard-queue: 4 valer treats ${risk} as high despite a medium declaration`, () => {
+    const result = realMerge({ prChanges: {
+      body: `Gravidade: media\n${risk}`,
+      comments: [...simpleSignals, sign(techLead)],
+    } });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /gate seguranca sem resultado/);
+  });
+}
+
+test("guard-queue: 4 valer ignores high risk declarations in Markdown examples", () => {
+  const result = realMerge({ prChanges: {
+    body: "Gravidade: media\n```text\nRisco: alto\n```\n> Risco: alta\n    Risco: alto\n<!--\nRisco: alta\n-->",
+    comments: [...simpleSignals, sign(techLead)],
+  } });
+  assert.equal(result, null, result?.reason);
+});
+
+for (const [scenario, prChanges, gate] of [
+  ["unknown files", { changedFiles: undefined }, "dependencias"],
+  ["high risk", { body: "Gravidade: media\nRisco: alto" }, "seguranca"],
+]) {
+  test(`guard-queue: 4 aviso reports the missing ${gate} gate for ${scenario} without denying`, () => {
+    const result = realMerge({ mode: "aviso", prChanges });
+    assert.equal(result?.decision, undefined);
+    assert.match(result?.warning ?? "", new RegExp(`gate ${gate} sem resultado`));
+  });
+}

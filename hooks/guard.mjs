@@ -358,22 +358,28 @@ const LOCAL_POLICY_PATH = ".claude/gravity.json";
 const accountFor = (config, owner) => Object.entries(config?.accounts ?? {})
   .find(([key]) => key.toLowerCase() === String(owner).toLowerCase())?.[1];
 
+function* policyLines(body) {
+  let fence;
+  for (const line of maskHtmlComments(body).split(/\r\n?|\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+    } else if (marker) {
+      fence = marker[1];
+    } else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(line)) {
+      yield line.trim();
+    }
+  }
+}
+
 function hasTechLeadApproval({ comments, headSha }, allowedAuthors) {
   const authors = new Set(allowedAuthors.map((author) => author.toLowerCase()));
   const head = headSha.toLowerCase();
   for (const { body, author } of comments) {
     if (!authors.has(author?.toLowerCase())) continue;
-    let fence;
-    for (const line of maskHtmlComments(body).split(/\r\n?|\n/)) {
-      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      if (fence) {
-        if (marker?.[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
-      } else if (marker) {
-        fence = marker[1];
-      } else if (!/^(?: {4}| {0,3}\t|\s*>)/.test(line)) {
-        const approval = /^final-review:[ \t]*APPROVE[ \t]+tech-lead[ \t]+([0-9a-fA-F]{40})$/.exec(line.trim());
-        if (approval?.[1].toLowerCase() === head) return true;
-      }
+    for (const line of policyLines(body)) {
+      const approval = /^final-review:[ \t]*APPROVE[ \t]+tech-lead[ \t]+([0-9a-fA-F]{40})$/.exec(line);
+      if (approval?.[1].toLowerCase() === head) return true;
     }
   }
   return false;
@@ -466,8 +472,12 @@ function mergeRule(tokens, ctx, cwd, warn) {
       if (!target) reasons.push("a URL do PR retornada pelo gh não identifica um repositório no GitHub.");
       if (matchHead !== pr.headRefOid) reasons.push(`use --match-head-commit ${pr.headRefOid} para fixar o HEAD revisado do PR.`);
     }
-    const declaredLevel = /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
-    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length
+    // Match the queue's high-risk declaration without changing the guard's Gravidade defaults.
+    const highRisk = [...policyLines(pr.body)].some((line) => /^(?:[-+*][ \t]+)?(?:Risco:|\*\*Risco:\*\*)[ \t]*alt[oa]\b/i.test(line));
+    const declaredLevel = highRisk ? "alta" : /^Gravidade:[ \t]*([^\r\n]+)/im.exec(pr.body ?? "")?.[1].trim() ?? pr.level;
+    // gh reports only the destination path for a rename.
+    const files = Array.isArray(pr.files) && pr.changedFiles === pr.files.length &&
+      !pr.files.some((file) => file?.changeType === "RENAMED")
       ? pr.files
       : null;
     const paths = files?.map((file) => typeof file?.path === "string" ? file.path : null);
@@ -475,15 +485,10 @@ function mergeRule(tokens, ctx, cwd, warn) {
       ctx.deps.localMergePolicy?.(baseOwner, target?.[2], cwd) ?? {};
     localPolicyIssue = issue;
     const withLocalPolicyIssue = () => [...reasons, ...(localPolicyIssue ? [localPolicyIssue] : [])];
-    let level = legacy ? declaredLevel : "alta";
-    let floor = "alta";
-    if (files) {
-      // gh reports only the destination path for a rename.
-      floor = (!legacy && localPolicyIssue) || files.some((file) => file?.changeType === "RENAMED")
-        ? "alta"
-        : floorLevel(paths, { rules: [...rules, ...localRules] });
-      level = effectiveLevel(normalizeLevel(declaredLevel), floor);
-    }
+    const floor = !paths || (!legacy && localPolicyIssue)
+      ? "alta"
+      : floorLevel(paths, { rules: [...rules, ...localRules] });
+    const level = effectiveLevel(normalizeLevel(declaredLevel), floor);
     let state;
     try {
       if (baseOwner && name) state = ctx.deps.queueState?.(`${baseOwner}/${name}`);
@@ -509,9 +514,9 @@ function mergeRule(tokens, ctx, cwd, warn) {
     const mainSha = legacy ? advisoryMainSha : target ? lookupMainSha() : pr.mainSha;
     const result = evaluateMerge({
       ...input, ...authors, level, mainSha, mode: "valer",
-      requiredGates: paths || (!legacy && localPolicyIssue)
-        ? requiredGates(paths ?? [], level, declaredGates)
-        : declaredGates,
+      requiredGates: paths
+        ? requiredGates(paths, level, declaredGates)
+        : [...declaredGates, "dependencias"],
       requireV4: !legacy && requireV4,
     });
     if (!legacy) ctx.deps.checkMergeDeadline?.();
