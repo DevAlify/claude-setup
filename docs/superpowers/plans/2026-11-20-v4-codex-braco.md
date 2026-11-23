@@ -254,7 +254,10 @@
   - o `unedited()` aceita edição no mesmo segundo da criação;
   - o `settle` de `rate_limited` sem `resume` aceita um commit parcial do Codex (só contagem);
   - execuções do Codex anteriores ao #100 não têm `baseSha` e só fecham com `settle BLOCKED`;
-  - a lista `skills` da função mockup no `roles.json` cita três skills, e o `mockup-designer` cita a quarta (`redesign-existing-projects`). Alinhar na próxima mudança do `roles.json`.
+  - a lista `skills` da função mockup no `roles.json` cita três skills, e o `mockup-designer` cita a quarta (`redesign-existing-projects`). Alinhar na próxima mudança do `roles.json`;
+  - o guard valida o mapa inteiro, e o `loadPolicy` valida só a entrada do próprio repositório. Uma entrada inválida de outro repositório trava o merge manual, mas não a fila. As duas falham fechado para o repositório da entrada inválida;
+  - no teste do guard "applies valer from origin/main over aviso from the live checkout", o mock `read` que sobrou não é mais consultado. A ausência de leitura do checkout vivo é garantida pelo código, não pelo teste;
+  - o guard não tem teste com um `git show` real, porque o `exec` é sempre simulado.
 - **Próximo:**
   - retirar o motivo `share` de `readRoutingDecisions` depois de 28/11/2026;
   - as Tasks 19 (com a UMB-248), 18 e 20 e a Onda 3 do plano da V3, pela ordem de impacto;
