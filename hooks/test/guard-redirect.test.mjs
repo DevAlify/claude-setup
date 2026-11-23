@@ -85,9 +85,25 @@ for (const [command, reason] of [
   });
 }
 
+test("escaped angle bracket does not hide a protected removal target", () => {
+  for (const command of [String.raw`rm -rf x\> ~`, String.raw`rm -rf x\> /`]) {
+    const result = run(command);
+    assert.equal(result?.decision, "deny", command);
+    assert.match(result.reason, /remoção recursiva/, command);
+  }
+});
+
+test("escaped angle bracket preserves the confirmation for forced branch deletion", () => {
+  const result = run(String.raw`git branch \> -D foo`);
+  assert.equal(result?.decision, "ask");
+  assert.match(result.reason, /git branch -D/);
+});
+
 test("push to main: a redirection does not hide an explicit refspec", () => {
   for (const command of [
     "git push origin >x main",
+    "git push origin 2>/dev/null main",
+    "git push origin > out.txt main",
     "git push origin main>f",
     "git push origin HEAD:main>f",
     "git push origin >>x main",
