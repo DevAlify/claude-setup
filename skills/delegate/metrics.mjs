@@ -204,6 +204,15 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
   const verified = merged.filter((d) => d.verified);
   const fixed = verified.filter((v) => merged.some((f) => f.fixes === String(v.pr.number) && f.pr.repo === v.pr.repo
     && Date.parse(f.pr.mergedAt) > Date.parse(v.pr.mergedAt)));
+  const windowDays = 14;
+  const windowStart = now - windowDays * DAY;
+  const recentSimples = merged.filter(({ initial, pr }) => {
+    const mergedAt = Date.parse(pr.mergedAt);
+    return initial === 'simples' && mergedAt >= windowStart && mergedAt <= now;
+  });
+  const candidates = recentSimples.length;
+  const promoted = recentSimples.filter(({ level }) => level !== 'simples').length;
+  const fraction = candidates ? promoted / candidates : 0;
   return {
     readyForReviewApprox: READY_APPROX,
     byRepoLevel,
@@ -213,6 +222,7 @@ export function aggregate({ prs = [], metas = [], issues = [], truncatedRepos = 
     byProvider: Object.fromEntries(Object.entries(tally).map(([k, v]) =>
       [k, { deliveries: v.deliveries, tokensPerDelivery: v.withUsage ? v.tokens / v.withUsage : 0 }])),
     deploys: { verified: verified.length, withHotfixOrRollback: fixed.length, fraction: verified.length ? fixed.length / verified.length : 0 },
+    plannerTrigger: { windowDays, candidates, promoted, fraction, fired: candidates > 0 && fraction > 0.10 },
   };
 }
 
@@ -235,6 +245,10 @@ export function render(out) {
   for (const [k, v] of Object.entries(out.byProvider)) rows.push(`metrics: ${k} entregas=${v.deliveries} tokens/entrega=${Math.round(v.tokensPerDelivery)}`);
   rows.push(`metrics: deploys verificados=${out.deploys.verified} com-hotfix-ou-rollback=${out.deploys.withHotfixOrRollback} fracao=${out.deploys.fraction.toFixed(2)}`);
   rows.push(`metrics: ${out.readyForReviewApprox}`);
+  const trigger = out.plannerTrigger;
+  if (trigger?.fired) {
+    rows.push(`gatilho: planner ${(trigger.fraction * 100).toFixed(2)}% (${trigger.promoted}/${trigger.candidates}) - apertar o critério do planner`);
+  }
   return rows;
 }
 
