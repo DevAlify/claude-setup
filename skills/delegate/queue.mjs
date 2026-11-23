@@ -236,9 +236,12 @@ async function processQueue({
     let authors;
     const load = () => {
       try {
-        currentPolicy = policy == null
-          ? { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) }
-          : { ...policy, ...validatePolicy(policy, repo) };
+        if (policy === undefined) {
+          currentPolicy = { argosAuthor: report.argosAuthor, ...loadPolicy(repoDir) };
+        } else {
+          const fields = validatePolicy(policy, repo);
+          currentPolicy = { ...policy, ...fields };
+        }
         result.mode = currentPolicy.mode;
         const logins = report.account ? [report.account, currentPolicy.argosAuthor].filter(Boolean) : allowedAuthors;
         authors = new Set((logins ?? []).map((login) => login.toLowerCase()));

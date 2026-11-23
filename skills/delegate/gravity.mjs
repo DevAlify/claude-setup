@@ -22,15 +22,19 @@ export function normalizeLevel(cardText) {
   return LEVELS.includes(level) ? level : 'alta';
 }
 
-function git(repoDir, ...args) {
+export function gitEnvWithoutRepoOverrides() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (GIT_REPO_ENV.has(key.toUpperCase())) delete env[key];
   }
+  return env;
+}
+
+function git(repoDir, ...args) {
   try {
     return execFileSync('git', args, {
       cwd: repoDir,
-      env,
+      env: gitEnvWithoutRepoOverrides(),
       timeout: 10_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -57,7 +61,17 @@ function readPolicy(repoDir, path, optional = false) {
   }
 }
 
-export function validatePolicy({ mode = 'aviso', v4Levels = [], requireV4 = false }, identity) {
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+export function validatePolicy(policy, identity) {
+  if (!isPlainObject(policy)) {
+    throw new Error('Invalid gravity policy for ' + identity + ': expected a plain object');
+  }
+  const { mode = 'aviso', v4Levels = [], requireV4 = false } = policy;
   if (mode !== 'aviso' && mode !== 'valer') {
     const error = new Error('Invalid mode in gravity policy for ' + identity + ': expected aviso or valer');
     // Keep the diagnostic first when the error is stringified.
@@ -80,11 +94,13 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
     .exec(origin)?.[1].toLowerCase();
   if (!identity) throw new Error('Cannot determine repository identity from origin in ' + repoDir);
 
-  const repo = Object.entries(global.repos ?? {})
-    .find(([name]) => name.toLowerCase() === identity)?.[1];
-  const fields = validatePolicy(repo ?? {}, identity);
+  const { repos = {} } = global;
+  if (!isPlainObject(repos)) throw new Error('Invalid repos in gravity policy: expected a plain object');
+  const entry = Object.entries(repos).find(([name]) => name.toLowerCase() === identity);
+  const repo = entry ? entry[1] : {};
+  const fields = validatePolicy(repo, identity);
   const local = readPolicy(repoDir, '.claude/gravity.json', true);
-  const rules = [...global.default, ...(repo?.rules ?? []), ...(local.rules ?? [])];
+  const rules = [...global.default, ...(repo.rules ?? []), ...(local.rules ?? [])];
   if (rules.some((rule) => !LEVELS.includes(rule?.level))) {
     throw new Error('Invalid rule level in gravity policy for ' + identity);
   }
@@ -92,7 +108,7 @@ export function loadPolicy(repoDir, { setupDir = resolve(import.meta.dirname, '.
   return {
     rules,
     ...fields,
-    deploy: repo?.deploy ?? false,
+    deploy: repo.deploy ?? false,
   };
 }
 
