@@ -307,6 +307,62 @@ for (const { name, options, approval, missingReason } of sha40Signals) {
   }
 }
 
+const sha40Refusals = [
+  {
+    name: 'recheck CHANGES_REQUIRED from cross-reviewer',
+    options: { comments: [...ready, recheck('APPROVE')] },
+    refusal: (sha) => comment(`recheck: cross-reviewer CHANGES_REQUIRED ${sha}`),
+  },
+  {
+    name: 'cross-review CHANGES_REQUIRED from cross-reviewer',
+    options: { comments: ready },
+    refusal: (sha) => comment(`cross-review: CHANGES_REQUIRED cross-reviewer ${sha}`),
+  },
+  {
+    name: 'cross-review CHANGES_REQUIRED from tech-lead on a high V4 PR',
+    options: { ...codexV4, level: 'alta', comments: [leadCross, integrate, final, security] },
+    refusal: (sha) => comment(`cross-review: CHANGES_REQUIRED tech-lead ${sha}`),
+  },
+  ...['FAIL', 'BLOCK', 'CHANGES_REQUIRED'].map((verdict) => ({
+    name: `seguranca gate ${verdict}`,
+    options: { level: 'alta', comments: [...mediumReady, gate('seguranca', 'PASS')] },
+    refusal: (sha) => gate('seguranca', verdict, sha),
+  })),
+];
+
+for (const { name, options, refusal } of sha40Refusals) {
+  const withRefusal = (sha) => ({ ...options, comments: [...options.comments, refusal(sha)] });
+
+  for (const length of [7, 12]) {
+    test(`sha40: recusa A. ${name} with a ${length}-character HEAD prefix denies merge`, () => {
+      expectMerge(true, options);
+      const reasons = expectMerge(false, withRefusal(HEAD));
+      assert.deepEqual(expectMerge(false, withRefusal(HEAD.slice(0, length))), reasons);
+    });
+  }
+
+  test(`sha40: recusa B. ${name} with another commit's prefix leaves merge allowed`, () => {
+    expectMerge(true, options);
+    assert.deepEqual(expectMerge(true, withRefusal(OLD.slice(0, 7))), []);
+  });
+}
+
+for (const { name, options, approval, missingReason } of sha40Signals) {
+  const withApproval = (sha) => ({ ...options, comments: [...options.comments, approval(sha)] });
+
+  test(`sha40: colisão C. ${name} for a different full SHA with the same prefix is absent`, () => {
+    const collidingSha = HEAD.slice(0, 7) + 'b'.repeat(33);
+    expectMerge(true, withApproval(HEAD));
+    assert.deepEqual(expectMerge(false, withApproval(collidingSha)), [missingReason]);
+  });
+
+  test(`sha40: recusa D. the abbreviated ${name} approval hint includes the full HEAD`, () => {
+    const reasons = expectMerge(false, withApproval(HEAD.slice(0, 7)));
+    const hint = reasons.find((reason) => reason.includes('SHA completo (40 hex)'));
+    assert.ok(hint?.includes(HEAD), JSON.stringify(reasons));
+  });
+}
+
 test('sha40: B aviso accepts a seven-character final-review and asks for the full HEAD when missing', () => {
   const options = { mode: 'aviso' };
   expectMerge(true, {
