@@ -26,6 +26,10 @@
         { "pattern": "skills/start/**", "level": "alta" },
         { "pattern": "skills/setup-doctor/**", "level": "alta" },
         { "pattern": "CLAUDE.md", "level": "media" },
+        { "pattern": "agents/tech-lead.md", "level": "alta" },
+        { "pattern": "agents/security-reviewer.md", "level": "alta" },
+        { "pattern": "agents/cross-reviewer.md", "level": "alta" },
+        { "pattern": "agents/release-verifier.md", "level": "alta" },
         { "pattern": "agents/**", "level": "media" },
         { "pattern": "memory/**", "level": "media" }
       ]

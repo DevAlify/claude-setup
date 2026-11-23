@@ -101,6 +101,21 @@ for (const [path, expected] of [
   });
 }
 
+test('reviewer-floor: setup reviewers are alta and mockup designer remains media', async () => {
+  const map = readGravityMap();
+  const { floorLevel } = await loadGravity();
+  const rules = [...map.default, ...map.repos['DevAlify/claude-setup'].rules];
+  for (const path of [
+    'agents/tech-lead.md',
+    'agents/security-reviewer.md',
+    'agents/cross-reviewer.md',
+    'agents/release-verifier.md',
+  ]) {
+    assert.equal(floorLevel([path], { rules }), 'alta', path);
+  }
+  assert.equal(floorLevel(['agents/mockup-designer.md'], { rules }), 'media');
+});
+
 for (const [repo, path] of [
   ['DevAlify/claude-setup', '.gitignore'],
   ['DevAlify/claude-context', 'config.json'],
