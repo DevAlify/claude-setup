@@ -276,9 +276,10 @@ function writeState(stateFile, state, ownsLock) {
 }
 
 function updatePause(stateFile, repo, now, { pause, resume, level }) {
+  const findPause = (state) => level ? state?.pausedLevels?.[level] : state?.paused === true ? state : undefined;
   const update = (ownsLock) => {
     const saved = readJson(stateFile) ?? {};
-    const current = level ? saved.pausedLevels?.[level] : saved.paused === true && saved;
+    const current = findPause(saved);
     const target = level ? `nível ${level}` : `repositório ${repo}`;
     const next = { ...saved };
     let message;
@@ -303,6 +304,12 @@ function updatePause(stateFile, repo, now, { pause, resume, level }) {
       message = `RETOMADO ${scope}motivo anterior: ${current.reason} evidência: ${resume}`;
     }
     writeState(stateFile, next, ownsLock);
+    if (pause !== undefined) {
+      const persisted = findPause(readJson(stateFile));
+      if (persisted?.reason !== pause || persisted?.since !== now) {
+        throw new Error(`A pausa de ${target} não foi confirmada após a gravação. Repita o comando.`);
+      }
+    }
     return { lines: [`queue: ${repo} ${message}`], status: 'completed' };
   };
   if (pause === undefined) return withLock(stateFile, now, update);
@@ -323,6 +330,7 @@ async function processQueue({
     const result = { repo, mode: 'aviso', paused: false, decisions: [] };
     const saved = readJson(stateFile);
     result.paused = saved?.paused === true;
+    report.simplePaused = Boolean(saved?.pausedLevels?.simples);
     let pauseReason = saved?.reason;
     const repositoryResume = saved?.lastResume?.level ? saved.lastRepositoryResume : saved?.lastResume;
     const pause = (reason) => {
@@ -586,7 +594,7 @@ export async function main(args, { integrate, runsDir }) {
   if (level !== undefined && (level !== 'simples' || !(pausing || resuming))) {
     throw new Error('Use --level simples com --pause ou --resume.');
   }
-  if (/[\u0000-\u001f\u007f]/.test(pause ?? resume ?? '')) {
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(pause ?? resume ?? '')) {
     throw new Error('Motivo e evidência não podem conter caracteres de controle.');
   }
   if ((pausing && !pause.trim()) || (resuming && !resume.trim())) {
@@ -639,10 +647,12 @@ export async function main(args, { integrate, runsDir }) {
       }
     },
   }, report);
-  const lines = [`queue: ${result.repo} modo=${result.mode} pausado=${result.paused ? 'sim' : 'não'}`];
+  const simplePause = !apply && report.simplePaused ? ' nivel-simples=pausado' : '';
+  const lines = [`queue: ${result.repo} modo=${result.mode} pausado=${result.paused ? 'sim' : 'não'}${simplePause}`];
   for (const { number, decision, reasons, merged } of result.decisions) {
     const prefix = `queue: ${result.repo}#${number}`;
-    lines.push([prefix, decision, ...reasons.map((reason) => reason.replace(/\s+/g, ' '))].join(' '));
+    const safeReasons = reasons.map((reason) => reason.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').replace(/\s+/g, ' '));
+    lines.push([prefix, decision, ...safeReasons].join(' '));
     if (merged) lines.push(`${prefix} merged ${report.merges.get(number)}`);
   }
   if (report.pause) lines.push(`queue: ${result.repo} PAUSADO ${report.pause}`);

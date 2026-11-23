@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os, { tmpdir } from 'node:os';
@@ -624,6 +625,67 @@ function commandFixture(t, options) {
   const apply = (now = NOW) => queue.run({ apply: true, stateDir, now });
   return { ...queue, apply, command, read, save, setNow, stateDir, stateFile };
 }
+
+test('queue-robust: 4 strips controls from a declared gate in the decision output', async (t) => {
+  const queue = commandFixture(t);
+  const pr = queue.addPr(1, { body: 'Gravidade: simples\nGates: custom\u001b\u0080\u009f\u007fgate' });
+
+  const result = await queue.command();
+  const decisionLine = result.lines.find((line) => line.startsWith(`queue: ${REPO}#${pr.number} `));
+  assert.match(decisionLine, / BLOCK .*gate desconhecido: customgate\./);
+});
+
+for (const flag of ['--pause', '--resume']) {
+  for (const [name, controls] of [
+    ['C1', [0x80, 0x85, 0x9f]],
+    ['Unicode separators', [0x2028, 0x2029]],
+    ['bidirectional formatting', [0x202a, 0x202e, 0x2066, 0x2069]],
+  ]) {
+    test(`queue-robust: 4 ${flag} rejects ${name} without changing state`, async (t) => {
+      const queue = commandFixture(t);
+      const initialState = flag === '--resume' ? SAVED_PAUSE : { paused: false };
+      queue.save(initialState);
+
+      for (const control of controls) {
+        const input = `reason${String.fromCodePoint(control)}detail`;
+        await assertRejectedCommand(queue.command, [flag, input], /caracteres de controle/);
+        assert.deepEqual(queue.read(), initialState);
+      }
+    });
+  }
+}
+
+for (const scope of [[], ['--level', 'simples']]) {
+  const target = scope.length ? 'simple level' : 'repository';
+  test(`queue-robust: 4 ${target} pause fails if another write replaces it`, async (t) => {
+    const queue = commandFixture(t);
+    const competingState = scope.length
+      ? { pausedLevels: { simples: { reason: PAUSE_REASON, since: NOW + 1 } } }
+      : { paused: false };
+    const rename = fs.renameSync;
+    const race = t.mock.method(fs, 'renameSync', (from, to) => {
+      rename(from, to);
+      if (to === queue.stateFile) queue.save(competingState);
+    });
+    syncBuiltinESMExports();
+    try {
+      await assertRejectedCommand(queue.command, ['--pause', PAUSE_REASON, ...scope], /repita o comando/i);
+      assert.deepEqual(queue.read(), competingState);
+    } finally {
+      race.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+test('queue-robust: 4 reports a simple level pause on the simulation header', async (t) => {
+  const queue = commandFixture(t);
+  const header = `queue: ${REPO} modo=valer pausado=não`;
+  assert.equal((await queue.command()).lines[0], header);
+
+  await queue.command('--pause', PAUSE_REASON, '--level', 'simples');
+  assert.equal((await queue.command()).lines[0], `${header} nivel-simples=pausado`);
+});
 
 for (const levelResume of [false, true]) {
   const suffix = levelResume ? ' followed by a simple-level resume' : '';
