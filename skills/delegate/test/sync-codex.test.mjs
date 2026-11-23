@@ -287,11 +287,25 @@ test('sync mirrors agents of Codex roles and of Claude roles with a codex equiva
   assert.ok(!existsSync(join(options.codexHome, 'agents', 'pentester.toml')));
 });
 
-test('sync checks skills only for Codex roles', t => {
+test('mockup-fable: C sync checks mockup skills when the Claude role has a Codex equivalent', t => {
   const options = fixture(t, {
     backend: { executor: 'codex', agent: 'backend-engineer', skills: [] },
-    debug: { executor: 'claude', agent: 'debugger', skills: ['nonexistent'], codex: { model: 'm', effort: 'high' } },
+    debug: { executor: 'claude', agent: 'debugger', codex: { model: 'gpt-6.2-sol', effort: 'high' } },
+    mockup: {
+      executor: 'claude',
+      agent: 'mockup-designer',
+      codex: { model: 'gpt-6.2-astra', effort: 'high' },
+      skills: ['high-end-visual-design'],
+    },
   });
   writeFileSync(join(options.claudeHome, 'agents', 'debugger.md'), VALID_MD.replace('backend-engineer', 'debugger'));
+  writeFileSync(join(options.claudeHome, 'agents', 'mockup-designer.md'), VALID_MD.replace('backend-engineer', 'mockup-designer'));
+  const skillFile = join(options.claudeHome, 'skills', 'high-end-visual-design', 'SKILL.md');
+  rmSync(skillFile);
+  assert.throws(() => sync(options), /mockup.*missing Codex skill high-end-visual-design/);
+  assert.equal(existsSync(options.codexHome), false);
+
+  writeFileSync(skillFile, '# Skill');
   assert.doesNotThrow(() => sync(options));
+  assert.equal(readFileSync(join(options.codexHome, 'skills', 'high-end-visual-design', 'SKILL.md'), 'utf8'), '# Skill');
 });
