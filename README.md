@@ -271,7 +271,10 @@ O script só lê. Ele compara a máquina com este repositório (arquivos, hook r
 
 A fila é o `delegate.mjs queue`. Com `--pause`, a fila para o repositório inteiro; com `--level simples`, só o nível simples. O motivo e a evidência são obrigatórios e não aceitam quebra de linha.
 
-Na máquina onde a pausa foi gravada, o guard também nega `gh pr merge` do repositório pausado, em qualquer modo. Com o nível simples pausado, um PR simples só sai com `final-review: APPROVE tech-lead` no SHA completo do HEAD.
+Na máquina onde a pausa foi gravada, o efeito depende do modo do repositório:
+
+- em `valer`, o guard nega o `gh pr merge` do repositório pausado. Com o nível simples pausado, um PR simples só sai com `final-review: APPROVE tech-lead` no SHA completo do HEAD;
+- em `aviso`, o guard só mostra o motivo como aviso, e quem segura o merge é a fila.
 
 ```bash
 node ~/.claude/skills/delegate/delegate.mjs queue <repoDir> --pause "<motivo>"
