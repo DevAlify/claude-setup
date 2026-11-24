@@ -27,10 +27,10 @@ Os princípios da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code carre
 | Fluxo | Quando | Quem | Saída |
 |---|---|---|---|
 | 1. Planejamento com prova | Escolha de stack, infraestrutura, provedor, modelo de dados, autenticação, dinheiro ou decisão difícil de reverter | Sessão de decisão (Opus medium) com a skill `plan-with-proof`: pesquisadores só dos eixos da demanda (stack, infraestrutura, risco), `architect`, `verifier`, `planner` | Relatórios com fonte, ADR, veredito do verificador, spec e plano |
-| 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). A ponte `delegate` divide as tarefas entre Codex e Claude | Um commit por cartão, numa worktree e numa branch por tarefa |
-| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão cruzada pelo outro fornecedor, `security-reviewer`, revisão final (`tech-lead`), `release-verifier`, `docs-writer` | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
+| 2. Execução diluída e atômica | Todo plano aprovado | Sessão de execução (Sonnet, skill `start`). O Claude orquestra e o Codex executa as funções de implementação, pela ponte `delegate`. Vai ao Claude (fallback) quando o Codex atinge o teto semanal ou o cartão tem `Requer:` | Um commit por cartão, numa worktree e numa branch por tarefa |
+| 3. Revisão, merge e pós-deploy | Toda entrega | Revisão única por PR, do fornecedor que não executou, com teto de rodadas pelo nível (simples, média, alta). A final é a leve (`cross-reviewer` no código do Codex, `codex` no do Claude) no simples e na média, e o `tech-lead` na alta. `security-reviewer` na alta. `release-verifier` e `docs-writer` como hoje | Aprovação registrada no PR, merge com merge commit, health check e smoke conferidos |
 
-Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1. Nos dois caminhos, o pacote do planejamento vai num PR só e recebe uma revisão geral do Codex (`delegate.mjs review --plan`), uma rodada, antes da execução. Onde o superpowers e a casa cobrem a mesma etapa, vale a casa (seção "Superpowers dentro da casa" do `CLAUDE.md`).
+Demanda sem escolha de tecnologia segue o caminho curto: brainstorming, spec e plano, sem o Fluxo 1. Nos dois caminhos, o pacote do planejamento vai num PR só e recebe uma revisão geral do Codex (`delegate.mjs review --plan`), de até duas rodadas, antes da execução. Onde o superpowers e a casa cobrem a mesma etapa, vale a casa (seção "Superpowers dentro da casa" do `CLAUDE.md`).
 
 O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cada etapa abre um chat novo.
 
@@ -83,8 +83,8 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [mechanical](agents/mechanical.md) | Engenharia | Haiku, low | Luna, low | Tarefa mecânica, sem decisão de desenho. |
 | [test-engineer](agents/test-engineer.md) | Qualidade | Sonnet, medium | Sol, medium | Teste de aceitação antes da implementação, em tarefa de risco alto. |
 | [acceptance-tester](agents/acceptance-tester.md) | Qualidade | Sonnet, medium | só Claude (navegador) | Confere cada critério de aceite na aplicação rodando. |
-| [cross-reviewer](agents/cross-reviewer.md) | Qualidade | Sonnet, medium | Sol, low ou medium | Revisão cruzada entre fornecedores. Não edita. |
-| [tech-lead](agents/tech-lead.md) | Qualidade | Opus, medium | Sol, high | Revisão final de PR `agent/*` e de repositório fora da organização. |
+| [cross-reviewer](agents/cross-reviewer.md) | Qualidade | Sonnet, medium | Sol, low ou medium | Revisão única e final do simples e da média feitos pelo Codex. Itera com o executor até o teto. Não edita. |
+| [tech-lead](agents/tech-lead.md) | Qualidade | Opus, medium | Sol, high | Revisão final da alta, do PR misto em `valer` fora de nível liberado e revisão sombra (sem veto). |
 | [security-reviewer](agents/security-reviewer.md) | Segurança | Sonnet, high | Sol, high | Segurança em toda tarefa de risco alto e auditoria periódica da main. Não edita. |
 | [dependency-auditor](agents/dependency-auditor.md) | Segurança | Sonnet, low | só Claude (internet) | Licença, manutenção e vulnerabilidade de dependência nova. |
 | [release-verifier](agents/release-verifier.md) | Operações | Haiku, low | só Claude (rede e Linear) | Health check e smoke depois do merge. |
@@ -125,13 +125,14 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Comando destrutivo | Hook | Sempre |
 | Commit atômico | Hook e ponte | Sempre |
 | Verificação por commit | Ponte | Em toda execução do Codex |
-| Revisão cruzada | `cross-reviewer` do outro fornecedor | Em toda entrega, com teto pelo nível de gravidade (V3) e sem ciclo reaberto |
+| Revisão única, código do Codex | `cross-reviewer` no simples e na média, que também é a final; `tech-lead` na alta, que também é a final, com `security-reviewer` antes | Em todo PR, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2) e sem ciclo reaberto |
+| Revisão única, código do Claude (fallback) | Codex, com `review --level <nível>`. No simples e na média, o `APPROVE` do Codex é a final; na alta, a final é do `tech-lead`, com `security-reviewer` antes | Em todo PR. PR misto: cada parte pelo fornecedor que não a escreveu, com as duas cruzadas no HEAD; em `aviso` (simples e média), a final é o `cross-reviewer`; em `valer`, a final leve só vale em nível listado em `v4Levels`, e fora dele é o `tech-lead` |
 | Aceite na aplicação rodando | `acceptance-tester` | Em tarefa com tela ou fluxo de usuário |
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
-| Segurança | `security-reviewer` | Em tarefa de risco alto e uma vez por semana, sobre a main |
-| Revisão final | `tech-lead` | Em todo PR |
-| Merge | Hook | Em todo `gh pr merge` |
+| Segurança | `security-reviewer` | Em tarefa alta, antes da final, e auditoria periódica da main a cada 7 dias (passo 4c da skill `start`) |
+| Revisão final | Leve no simples e na média (`cross-reviewer` no código do Codex, `codex` no do Claude); `tech-lead` na alta | Em todo PR. Em `valer`, a leve só vale em nível liberado; fora dele, o `tech-lead` |
+| Merge | Hook e, em `valer`, a fila (`delegate.mjs queue`) | Em todo `gh pr merge`; a fila faz o merge quando o repositório está em `valer` |
 | Pós-deploy | `release-verifier` | Depois de todo merge com deploy |
 
 ## Papéis e modelos
@@ -145,8 +146,10 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | `frontend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | frontend-implementer | 70% | o outro fornecedor |
 | `backend` | Codex ou Claude | gpt-6.2-sol, medium, ou Sonnet | backend-engineer | 70% | o outro fornecedor |
 | `mechanical` | Codex ou Claude | gpt-6-luna, low, ou Haiku | mechanical; ponytail | 85% | o outro fornecedor |
-| `review` | o fornecedor que não implementou | gpt-6.2-sol, low (medium com `Risco: alto`), ou Sonnet | cross-reviewer | sempre liberada | |
-| `final-review` | Claude | Opus | tech-lead | | |
+| `review` | o fornecedor que não implementou | gpt-6.2-sol: low no simples, medium na média, high na alta (`--level`); Claude: Sonnet | cross-reviewer | sempre liberada | |
+| `final-review` | Claude, na alta (e no PR misto fora de nível liberado) | Opus, medium (no Codex, gpt-6.2-sol, high) | tech-lead | | |
+
+No simples e na média, a final leve depende do modo. Em `aviso`, que vale para todos os repositórios hoje, a final é a própria revisão única: `cross-reviewer` quando o Codex executou, `APPROVE` do Codex quando o Claude executou. Em `valer`, a final leve só vale em nível listado em `v4Levels`; fora dele, a final é do `tech-lead`. O PR misto segue a mesma regra, com as duas cruzadas no HEAD. Na alta, a final é sempre do `tech-lead`.
 
 O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude, executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
 
@@ -167,7 +170,13 @@ A regra de merge de cada repositório vem do `skills/delegate/gravity-map.json` 
 | Nada direto na main | Repositórios dos donos listados em `owners` | Nega `git commit` estando na `main` ou `master` (o primeiro commit de repositório vazio passa) e `git push` com destino `main` ou `master`. |
 | Gate de merge | Repositórios dos donos listados em `owners` | Nega `gh pr merge` com squash ou rebase, com a label `no-automerge` ou sem a aprovação registrada no PR. |
 
-A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`. O sinal leva o SHA completo do último commit (40 hexadecimais) e só vale publicado pela conta do dono do repositório. `GUARD_MERGE_GATE=off` desliga só o gate.
+A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`. O sinal leva o SHA completo do último commit (40 hexadecimais) e só vale publicado pela conta do dono do repositório. Em `aviso`, a linha `final-review` só vale com `cross-reviewer`, `codex` ou `tech-lead` como revisor. `GUARD_MERGE_GATE=off` desliga só o gate.
+
+**Gravidade e modos.** O nível do PR sobe pelo piso dos caminhos (os `default` e as `rules` do `gravity-map.json` de `origin/main`, e o `.claude/gravity.json` do repositório, também lido da `origin/main`) e por `Risco: alto`. Alguns caminhos exigem gates: `dependencias` quando muda `package.json` ou o lockfile, e `seguranca` na tarefa alta. O modo de cada repositório vem do mapa:
+
+- `aviso` é o modo de todos os repositórios hoje. O orquestrador faz o merge com a final da tabela de assinaturas.
+- `valer` faz o merge pela fila (`delegate.mjs queue`). Só liga depois da observação de 10 PRs simples em pelo menos 5 dias, com `so-final=0`.
+- A fila pausa um repositório inteiro, ou só o nível simples. Os comandos estão em [Pausar ou retomar a fila](#pausar-ou-retomar-a-fila-de-um-repositório).
 
 Limites: o hook analisa texto. Comando ofuscado, script em arquivo e merge por `gh api` não são vistos. Ele segura erro e pressa; não é controle de segurança.
 
@@ -235,7 +244,7 @@ Os plugins não ficam em `skills/`: são instalados à parte (ver [Instalar no L
 1. Copie o [molde](docs/agent-template.md) para `agents/<nome>.md` (ou `agents/on-demand/<nome>.md`) e preencha o frontmatter (`name`, `description`, `tools`, `model`, `effort`, `maxTurns`) e as sete seções. O `model` vale quando o agente roda no Claude.
 2. Se o agente for executar no Codex, aponte uma função do `roles.json` para ele (campo `agent`). No Codex, o modelo e o esforço vêm da função, não do agente.
 3. Rode `node ~/.claude/skills/delegate/sync-codex.mjs` para o Codex receber a mudança. Ele valida o molde, confere que as skills citadas no `roles.json` existem no Codex e remove agente gerado que ficou órfão.
-4. Abra branch e PR neste repositório, com revisão cruzada e revisão final do `tech-lead`.
+4. Abra branch e PR neste repositório, com revisão única e revisão final, como manda a skill [delegate](skills/delegate/SKILL.md).
 5. Depois do merge, dê pull nas outras máquinas e rode o `sync-codex.mjs` nelas.
 
 ### Alterar uma regra da casa
@@ -258,6 +267,24 @@ node ~/.claude/skills/setup-doctor/doctor.mjs
 
 O script só lê. Ele compara a máquina com este repositório (arquivos, hook registrado, plugins, agentes citados no `roles.json`, Codex sincronizado, ferramentas, contas do GitHub e apelido ssh) e imprime a correção de cada item que falta. Aplique uma correção por vez e rode de novo até sair com 0. O que é por conta e o script não vê: os conectores do claude.ai e as rotinas agendadas na nuvem.
 
+### Pausar ou retomar a fila de um repositório
+
+A fila é o `delegate.mjs queue`. Com `--pause`, a fila para o repositório inteiro; com `--level simples`, só o nível simples. O motivo e a evidência são obrigatórios e não aceitam quebra de linha.
+
+Na máquina onde a pausa foi gravada, o efeito depende do modo do repositório:
+
+- em `valer`, o guard nega o `gh pr merge` do repositório pausado. Com o nível simples pausado, um PR simples só sai com `final-review: APPROVE tech-lead` no SHA completo do HEAD;
+- em `aviso`, o guard só mostra o motivo como aviso, e quem segura o merge é a fila.
+
+```bash
+node ~/.claude/skills/delegate/delegate.mjs queue <repoDir> --pause "<motivo>"
+node ~/.claude/skills/delegate/delegate.mjs queue <repoDir> --pause "<motivo>" --level simples
+node ~/.claude/skills/delegate/delegate.mjs queue <repoDir> --resume "<evidência>"
+node ~/.claude/skills/delegate/delegate.mjs queue <repoDir> --resume "<evidência>" --level simples
+```
+
+Sem opção, o comando só simula a fila. Na fila, a pausa vale em `aviso` e em `valer`. Ela fica no estado desta máquina: em outra máquina, repita o `--pause`. A evidência é o que prova a recuperação (o link do run verde, o commit da correção ou o PR do teste) e fica registrada para auditoria; a fila não a confere.
+
 ### Despachar uma tarefa
 
 Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-template.md`, `delegate.mjs run` em segundo plano e leitura do resultado por `delegate.mjs summary <id>`.
@@ -271,7 +298,7 @@ Siga a skill [delegate](skills/delegate/SKILL.md): cartão a partir do `card-tem
 
 ## Convenções do repositório
 
-- **Mudança versionada:** branch, PR, revisão cruzada, revisão final e merge. Nada direto na `main`.
+- **Mudança versionada:** branch, PR, revisão única, revisão final e merge. Nada direto na `main`.
 - **Commits:** em inglês, um por mudança lógica, no formato Conventional Commits (`feat`, `fix`, `docs`, `chore`, com escopo quando ajuda, por exemplo `fix(delegate): ...`).
 - **Branches:** `agent/<id>` para trabalho do Codex (o `id` já traz a issue e a função), `feat/*` para trabalho do Claude, `fix/*` e `chore/*` para correção e manutenção, `docs/*` e `memory/*` para documentação e memória.
 - **Specs e planos:** `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md` e `docs/superpowers/plans/AAAA-MM-DD-<tema>.md`. Todo plano termina com `## Status`.
@@ -341,11 +368,13 @@ Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo
 
 | Data | Mudança | Documento |
 |---|---|---|
+| 23/11/2026 | V3, fase 2: fila de merge (`delegate.mjs queue`), pausa por repositório e por nível, segurança periódica no lugar da trava da leva, SHA completo nos sinais de aprovação, Argos aposentado | [plano](docs/superpowers/plans/2026-11-19-fluxo-por-gravidade.md) |
+| 20/11/2026 | V4: o Codex executa, o Claude orquestra; uma revisão por PR, do fornecedor que não executou; fallback no Claude pelo teto semanal ou `Requer:` | [plano do braço](docs/superpowers/plans/2026-11-20-v4-codex-braco.md), [plano da revisão](docs/superpowers/plans/2026-11-20-v4-skills-revisao.md) |
 | 19/11/2026 | V3, fase 1: gravidade (simples, média, alta) define a força da revisão; uma lente por revisor; tarefa vira um PR; sem ciclo reaberto; fila de merge nas fases 2 e 3 | [spec](docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md) |
 | 18/11/2026 | Codex nos modelos `gpt-6.2-sol` e `gpt-6.2-astra` (testados no Codex CLI 0.169.0; a 0.159.3 não os aceitava) | PR 52 |
 | 17/11/2026 | V2.2: uso por papel, travas da `main` e do RTK, RTK e agent-browser, dieta de plugins e conectores, skills de Postgres e de segurança | [relatório](docs/superpowers/research/2026-11-17-setup-v2-2/relatorio.md) |
-| 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
-| 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
 | 12/11/2026 | Setup genérico: contexto de empresa, infra, contas e projetos sai para `DevAlify/claude-context` (`~/.claude/context/`) | PR "setup genérico" |
 | 12/11/2026 | V2.1: 32 agentes com equivalente no Codex, especialistas atualizados, radar semanal e verificador do setup | [plano](docs/superpowers/plans/2026-11-12-setup-v2-1.md) |
 | 12/11/2026 | V2: time de 18 papéis, planejamento com prova, Claude e Codex implementam, commit atômico e travas | [spec](docs/superpowers/specs/2026-11-11-setup-v2-design.md) |
+| 21/10/2026 | Fluxo econômico: sessões separadas, teto de duas rodadas de revisão | [spec](docs/superpowers/specs/2026-10-21-fluxo-economico-design.md) |
+| 01/10/2026 | Orquestração multimodelo: o Claude orquestra e o Codex executa | [spec](docs/superpowers/specs/2026-10-01-orquestracao-multimodelo-design.md) |
