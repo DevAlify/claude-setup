@@ -101,6 +101,21 @@ for (const [path, expected] of [
   });
 }
 
+test('reviewer-floor: setup reviewers are alta and mockup designer remains media', async () => {
+  const map = readGravityMap();
+  const { floorLevel } = await loadGravity();
+  const rules = [...map.default, ...map.repos['DevAlify/claude-setup'].rules];
+  for (const path of [
+    'agents/tech-lead.md',
+    'agents/security-reviewer.md',
+    'agents/cross-reviewer.md',
+    'agents/release-verifier.md',
+  ]) {
+    assert.equal(floorLevel([path], { rules }), 'alta', path);
+  }
+  assert.equal(floorLevel(['agents/mockup-designer.md'], { rules }), 'media');
+});
+
 for (const [repo, path] of [
   ['DevAlify/claude-setup', '.gitignore'],
   ['DevAlify/claude-context', 'config.json'],
@@ -171,12 +186,30 @@ for (const path of [...dependencyPaths, './app\\PACKAGE.JSON', '/app/./package-l
   });
 }
 
-for (const path of ['', '"infra/caf\\303\\251.tf"', 'docs/../app.js', 'docs\\..\\app.js']) {
-  test(`ambiguous path ${JSON.stringify(path)} requires the high floor and security gate`, async () => {
+for (const path of ['pasta..x/package.json', 'a..b/pnpm-lock.yaml']) {
+  test(`dotdot: ${path} is a valid dependency path`, async () => {
+    const { floorLevel, requiredGates } = await loadGravity();
+    assert.equal(floorLevel([path], { rules: [{ pattern: path, level: 'media' }] }), 'media');
+    assert.deepEqual(requiredGates([path], 'media'), ['dependencias']);
+  });
+}
+
+test('dotdot: a parent segment keeps the high floor and requires both gates', async () => {
+  const { effectiveLevel, floorLevel, requiredGates } = await loadGravity();
+  const policy = { rules: [{ pattern: '**', level: 'media' }] };
+  for (const path of ['../package.json', 'a/../b.txt', 'a\\..\\b.txt']) {
+    const level = effectiveLevel('simples', floorLevel([path], policy));
+    assert.equal(level, 'alta', path);
+    assert.deepEqual(requiredGates([path], 'simples'), ['dependencias', 'seguranca'], path);
+  }
+});
+
+for (const path of ['', '"infra/caf\\303\\251.tf"']) {
+  test(`ambiguous path ${JSON.stringify(path)} requires the high floor and both gates`, async () => {
     const { floorLevel, requiredGates } = await loadGravity();
     assert.deepEqual(
       [floorLevel([path], { rules: [] }), requiredGates([path], 'simples')],
-      ['alta', ['seguranca']],
+      ['alta', ['dependencias', 'seguranca']],
     );
   });
 }

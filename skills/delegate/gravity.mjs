@@ -120,9 +120,12 @@ function globRegex(pattern) {
 }
 
 function normalizeChangedPath(path) {
-  if (!path || path.includes('..')) return null;
+  if (!path) return null;
 
-  const normalized = posix.normalize(path.replaceAll('\\', '/')).replace(/^\/+/, '');
+  const slashPath = path.replaceAll('\\', '/');
+  if (slashPath.split('/').includes('..')) return null;
+
+  const normalized = posix.normalize(slashPath).replace(/^\/+/, '');
   if (!normalized || normalized === '.' || normalized === './' || normalized.startsWith('"')) return null;
   return normalized;
 }
@@ -142,10 +145,11 @@ export function floorLevel(changedPaths, policy) {
 export function requiredGates(changedPaths, level, declaredGates = []) {
   const gates = new Set(declaredGates);
   const paths = changedPaths.map(normalizeChangedPath);
-  if (paths.some((path) => path !== null && DEPENDENCY_FILES.has(posix.basename(path).toLowerCase()))) {
+  const hasInvalidPath = paths.includes(null);
+  if (hasInvalidPath || paths.some((path) => DEPENDENCY_FILES.has(posix.basename(path).toLowerCase()))) {
     gates.add('dependencias');
   }
-  if (effectiveLevel(level, 'simples') === 'alta' || paths.includes(null)) gates.add('seguranca');
+  if (effectiveLevel(level, 'simples') === 'alta' || hasInvalidPath) gates.add('seguranca');
   return [...gates];
 }
 

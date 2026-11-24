@@ -230,10 +230,10 @@ test("merge policy guard: default aviso preserves approval and reports the missi
   assert.match(messages.join("\n"), /final-review|revis[aã]o final|final review/i);
 });
 
-test("V4 compatibility: guard in aviso accepts a current final-review from any reviewer when posted by the owner", () => {
+test("V4 compatibility: guard in aviso accepts a current codex final-review when posted by the owner", () => {
   const result = policyMerge({
     body: "Gravidade: media\nFluxo: V4\nExecutor: codex\nCartões: card-1 codex",
-    comments: [{ body: `final-review: APPROVE example-reviewer ${SHA}`, author: "DevAlify" }],
+    comments: [{ body: `final-review: APPROVE codex ${SHA}`, author: "DevAlify" }],
   }, { policyMode: () => "aviso" });
   assert.notEqual(result?.decision, "deny");
   assert.notEqual(result?.decision, "ask");

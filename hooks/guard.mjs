@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse guard for Bash/PowerShell. Text analysis only: it catches the common
 // shapes of a command, not every possible obfuscation (see README of the hook in the spec).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -495,9 +495,9 @@ function mergeRule(tokens, ctx, cwd, warn) {
     }
     const simplePause = floor === "simples" && state?.pausedLevels?.simples;
     if (state?.paused === true) {
-      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com queue <repo> --resume.`);
+      reasons.push(`Repositório pausado: ${pauseDetail(state)}. Retome com delegate.mjs queue <repo> --resume "<evidência>".`);
     } else if (simplePause && !hasTechLeadApproval(input, authors.allowedAuthors)) {
-      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual.`);
+      reasons.push(`Nível simples pausado: ${pauseDetail(simplePause)}. Falta final-review: APPROVE tech-lead com o SHA completo do HEAD atual. Retome com delegate.mjs queue <repo> --resume "<evidência>" --level simples.`);
     }
     if (!legacy && target && reasons.length) return rule("deny", withLocalPolicyIssue().join(" "));
     const advisoryResult = () => {
@@ -632,15 +632,28 @@ export function decide({ tool, command, cwd }, deps) {
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function realDeps(cwd, config, {
-  exec = execFileSync, now = () => performance.now(), readQueueState = (path) => readFileSync(path, "utf8"),
+  exec = execFileSync, spawn = spawnSync, now = () => performance.now(),
+  readQueueState = (path) => readFileSync(path, "utf8"),
 } = {}) {
   const opts = (extra) => ({ encoding: "utf8", timeout: GIT_TIMEOUT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(cwd ? { cwd } : {}), ...extra });
   const tokens = new Map();
+  const githubAliases = new Map();
   const deadline = now() + MERGE_TIMEOUT;
   const checkMergeDeadline = () => {
     const remaining = Math.floor(deadline - now());
     if (remaining <= 0) throw new Error("a conferência do merge excedeu o prazo de 15 s");
     return remaining;
+  };
+  const isGitHubAlias = (host) => {
+    if (!/^[A-Za-z0-9._-]+$/.test(host) || host.startsWith("-")) return false;
+    if (!githubAliases.has(host)) {
+      githubAliases.set(host, false);
+      const timeout = Math.min(5000, checkMergeDeadline());
+      const result = spawn("ssh", ["-G", host], opts({ shell: false, timeout, killSignal: "SIGKILL" }));
+      const hostname = /^hostname[ \t]+(\S+)[ \t]*\r?$/m.exec(result.stdout ?? "")?.[1];
+      githubAliases.set(host, !result.error && result.status === 0 && hostname?.toLowerCase() === "github.com");
+    }
+    return githubAliases.get(host);
   };
   const readPolicyGit = (dir, args) => {
     const timeout = Math.min(GIT_TIMEOUT, checkMergeDeadline());
@@ -760,7 +773,13 @@ export function realDeps(cwd, config, {
       try {
         const origin = readPolicyGit(dir, ["remote", "get-url", "origin"]).trim();
         const target = /^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?github\.com(?::\d+)?\/|(?:[^@/\s]+@)?github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin)?.[1];
-        if (target?.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) return unknownCheckout;
+        const expected = `${owner}/${repo}`.toLowerCase();
+        if (target?.toLowerCase() !== expected) {
+          const sshOrigin = /^(?:ssh:\/\/git@([^/]+)\/|git@([^:]+):)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin);
+          if (sshOrigin?.[3].toLowerCase() !== expected || !isGitHubAlias(sshOrigin[1] ?? sshOrigin[2])) {
+            return unknownCheckout;
+          }
+        }
       } catch {
         return unknownCheckout;
       }

@@ -30,13 +30,15 @@ const info = (overrides = {}) => ({
 
 function realMerge({
   mode = "valer", prChanges, guardConfig = config, state, rawState, localPolicy,
-  checkout = REPO, command = MATCHED_MERGE, onLocalRead,
+  checkout = REPO, origin = `https://github.com/${checkout}.git`,
+  command = MATCHED_MERGE, onLocalRead, spawn = () => assert.fail("unexpected ssh invocation"),
 } = {}) {
   const map = JSON.parse(readFileSync(gravityMap, "utf8"));
   map.repos[REPO].mode = mode;
   const pr = info({ ...docsPr, ...prChanges });
   const deps = realDeps("/x", guardConfig, {
     now: () => 0,
+    spawn,
     readQueueState: (path) => {
       assert.equal(path, stateFile);
       if (rawState !== undefined) return rawState;
@@ -61,7 +63,7 @@ function realMerge({
       }
       if (bin === "git") {
         assert.deepEqual(args, ["remote", "get-url", "origin"]);
-        return `https://github.com/${checkout}.git`;
+        return origin;
       }
       assert.equal(bin, "gh");
       if (args[0] === "auth") return "fixture-token\n";
@@ -95,11 +97,67 @@ const repoPause = { paused: true, reason: "maintenance window" };
 const simplePause = { pausedLevels: { simples: { reason: "review pause" } } };
 const techLead = `final-review: APPROVE tech-lead ${SHA}`;
 
+for (const origin of [`git@github-work:${REPO}.git`, `ssh://git@github-work/${REPO}.git`]) {
+  test(`ssh-alias: ${origin} applies the simple-level pause`, () => {
+    const calls = [];
+    const result = realMerge({
+      origin,
+      state: simplePause,
+      command: `${MATCHED_MERGE}; ${MATCHED_MERGE}`,
+      spawn: (bin, args, { shell, timeout }) => {
+        calls.push({ bin, args, shell, timeout });
+        return { status: 0, stdout: "user git\r\nhostname github.com\r\nport 22\r\n" };
+      },
+    });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /pausado.*review pause/i);
+    assert.deepEqual(calls, [{ bin: "ssh", args: ["-G", "github-work"], shell: false, timeout: 5000 }]);
+  });
+}
+
+for (const [scenario, sshResult] of [
+  ["another hostname", { status: 0, stdout: "hostname example.com\n" }],
+  ["a failed lookup", { status: 1, stdout: "hostname github.com\n" }],
+  ["a timeout", { status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }), stdout: "" }],
+]) {
+  test(`ssh-alias: ${scenario} keeps the checkout unknown`, () => {
+    const calls = [];
+    const result = realMerge({
+      origin: `git@github-work:${REPO}.git`,
+      state: simplePause,
+      command: `${MATCHED_MERGE}; ${MATCHED_MERGE}`,
+      spawn: (_bin, args) => {
+        calls.push(args);
+        return sshResult;
+      },
+    });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /piso aplicado: alta/i);
+    assert.deepEqual(calls, [["-G", "github-work"]]);
+  });
+}
+
+for (const host of ["github%work", "-github-work"]) {
+  test(`ssh-alias: rejects ${host} before invoking ssh`, () => {
+    let calls = 0;
+    const result = realMerge({
+      origin: `ssh://git@${host}/${REPO}.git`,
+      spawn: () => {
+        calls++;
+        return { status: 0, stdout: "hostname github.com\n" };
+      },
+    });
+    assert.equal(result?.decision, "deny");
+    assert.match(result.reason, /piso aplicado: alta/i);
+    assert.equal(calls, 0);
+  });
+}
+
 test("guard-queue: 1 valer blocks a paused repository", () => {
   const result = realMerge({ state: repoPause, prChanges: { comments: [...simpleSignals, sign(techLead)] } });
   assert.equal(result?.decision, "deny");
   assert.match(result.reason, /pausado.*maintenance window/i);
-  assert.match(result.reason, /queue <repo> --resume/);
+  assert.match(result.reason, /Retome com delegate\.mjs queue <repo> --resume "<evidência>"\./);
 });
 
 for (const [scenario, approval, guardConfig] of [
@@ -154,6 +212,7 @@ test("guard-queue: 1 a simple path floor is still paused when the declared level
   });
   assert.equal(result?.decision, "deny");
   assert.match(result.reason, /simples pausado/);
+  assert.match(result.reason, /Retome com delegate\.mjs queue <repo> --resume "<evidência>" --level simples\./);
 });
 
 for (const [scenario, state] of [["missing", undefined], ["resumed", { paused: false, reason: repoPause.reason }]]) {
