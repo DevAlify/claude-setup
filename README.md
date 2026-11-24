@@ -126,7 +126,7 @@ Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não
 | Commit atômico | Hook e ponte | Sempre |
 | Verificação por commit | Ponte | Em toda execução do Codex |
 | Revisão única, código do Codex | `cross-reviewer` no simples e na média, que também é a final; `tech-lead` na alta, que também é a final, com `security-reviewer` antes | Em todo PR, com teto pelo nível (simples: 1 rodada e 1 conferência; média e alta: 2) e sem ciclo reaberto |
-| Revisão única, código do Claude (fallback) | Codex, com `review --level <nível>`. No simples e na média, o `APPROVE` do Codex é a final; na alta, a final é do `tech-lead`, com `security-reviewer` antes | Em todo PR. PR misto: cada parte pelo fornecedor que não a escreveu |
+| Revisão única, código do Claude (fallback) | Codex, com `review --level <nível>`. No simples e na média, o `APPROVE` do Codex é a final; na alta, a final é do `tech-lead`, com `security-reviewer` antes | Em todo PR. PR misto: cada parte pelo fornecedor que não a escreveu, com as duas cruzadas no HEAD; em `aviso` (simples e média), a final é o `cross-reviewer`; em `valer`, a final leve só vale em nível listado em `v4Levels`, e fora dele é o `tech-lead` |
 | Aceite na aplicação rodando | `acceptance-tester` | Em tarefa com tela ou fluxo de usuário |
 | Revisão de UX | `ux-reviewer` | Em todo PR com mudança visível |
 | Dependência nova | `dependency-auditor` | Quando o PR altera `package.json` ou o lockfile |
@@ -149,7 +149,7 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | `review` | o fornecedor que não implementou | gpt-6.2-sol: low no simples, medium na média, high na alta (`--level`); Claude: Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude, na alta (e no PR misto fora de nível liberado) | Opus, medium (no Codex, gpt-6.2-sol, high) | tech-lead | | |
 
-No simples e na média, a final é a própria revisão única: `cross-reviewer` quando o Codex executou, `APPROVE` do Codex quando o Claude executou.
+No simples e na média, a final é a própria revisão única: `cross-reviewer` quando o Codex executou, `APPROVE` do Codex quando o Claude executou. No PR misto simples ou médio, em `aviso`, a final é o `cross-reviewer`, com as duas cruzadas no HEAD. Na alta, a final é sempre do `tech-lead`.
 
 O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude, executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
 
