@@ -149,7 +149,7 @@ A fonte única é o [roles.json](skills/delegate/roles.json). Se outra tabela di
 | `review` | o fornecedor que não implementou | gpt-6.2-sol: low no simples, medium na média, high na alta (`--level`); Claude: Sonnet | cross-reviewer | sempre liberada | |
 | `final-review` | Claude, na alta (e no PR misto fora de nível liberado) | Opus, medium (no Codex, gpt-6.2-sol, high) | tech-lead | | |
 
-No simples e na média, a final é a própria revisão única: `cross-reviewer` quando o Codex executou, `APPROVE` do Codex quando o Claude executou. No PR misto simples ou médio, em `aviso`, a final é o `cross-reviewer`, com as duas cruzadas no HEAD. Na alta, a final é sempre do `tech-lead`.
+No simples e na média, a final leve depende do modo. Em `aviso`, que vale para todos os repositórios hoje, a final é a própria revisão única: `cross-reviewer` quando o Codex executou, `APPROVE` do Codex quando o Claude executou. Em `valer`, a final leve só vale em nível listado em `v4Levels`; fora dele, a final é do `tech-lead`. O PR misto segue a mesma regra, com as duas cruzadas no HEAD. Na alta, a final é sempre do `tech-lead`.
 
 O `roles.json` descreve o time inteiro em três tipos de função: executor Codex com plano B no Claude, executor Claude com equivalente no Codex (o cartão força o Codex com `Executor: codex`) e só Claude. A tabela acima mostra as funções de implementação e de revisão mais usadas.
 
