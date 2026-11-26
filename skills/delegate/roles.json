@@ -18,6 +18,7 @@
   "plan-review": {"executor":"codex","model":"gpt-6.2-sol","effort":"high","agent":"cross-reviewer","skills":[]},
   "requirements": {"executor":"claude","model":"opus","effort":"medium","agent":"requirements-analyst","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "architect": {"executor":"claude","model":"opus","effort":"high","agent":"architect","codex":{"model":"gpt-6.2-sol","effort":"high"}},
+  "dba": {"executor":"claude","model":"opus","effort":"high","agent":"dba","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "plan": {"executor":"claude","model":"opus","effort":"medium","agent":"planner","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "debug": {"executor":"claude","model":"opus","effort":"high","agent":"debugger","codex":{"model":"gpt-6.2-sol","effort":"high"}},
   "security-review": {"executor":"claude","model":"sonnet","effort":"high","agent":"security-reviewer","codex":{"model":"gpt-6.2-sol","effort":"high"}},
