@@ -39,7 +39,7 @@ Transformar a spec aprovada num plano em que cada tarefa é um cartão, uma muda
    - Escreva `Gravidade:` com o motivo e, durante a transição, também `Risco:` (alta vira `alto`; o resto, `normal`).
    - Tarefa alta ganha antes um cartão do `test-engineer` com o teste de aceitação que falha.
 6a. Plano que mexe em revisão, merge ou guard traz uma tabela de exemplos (caso, e se libera ou bloqueia). Eles são os casos de teste da regra e a base da revisão cruzada.
-7. Tarefa que altera esquema de banco vira dois cartões em PRs separados (expandir, depois contrair), com a fase escrita no Objetivo, para o `migration-engineer`. Tarefa em pipeline, Dockerfile, plataforma de deploy ou borda vai para o `devops-engineer`.
+7. Tarefa que altera esquema de banco vira dois cartões em PRs separados (expandir, depois contrair), com a fase escrita no Objetivo, para o `migration-engineer`; antes deles, quando o modelo de dados é novo ou muda, um passo do `dba` (desenho ou revisão). Tarefa em pipeline, Dockerfile, plataforma de deploy ou borda vai para o `devops-engineer`.
 8. Ordenar em ondas: dentro de uma onda, nenhum par de cartões compartilha arquivo permitido. Cartões com arquivo em comum ficam em série, na mesma onda do mesmo fornecedor ou em ondas seguidas.
 9. Copiar as ressalvas do verifier como critério de aceite do cartão que as resolve, ou como item de "Travado" no Status.
 10. Terminar o plano com `## Status` e gravar.

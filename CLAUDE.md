@@ -48,7 +48,7 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 - **Commit atômico:** uma mudança lógica completa, com o teste dela, e só ela. `git add` pelo nome do arquivo (nunca `-A`, `.` ou `commit -a`). Trabalho que pede mais de um commit volta como `NEEDS_SPLIT`.
 - **Mensagem** em inglês, em Conventional Commits (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`, `build`, `ci`, `style`, `revert`, `memory`). **Merge** com merge commit, nunca squash.
 - **Tamanho:** PR acima de 400 linhas pede atenção; acima de 1.000, justificativa no corpo (gerados e lock não contam). Branch aberta há mais de dois dias é tarefa grande demais.
-- **Banco:** mudança de esquema em duas fases (expandir, depois contrair), em PRs separados, pelo `migration-engineer`. Rollback de imagem não desfaz migração.
+- **Banco:** modelo de dados novo ou alterado passa pelo `dba` (desenho, padrão de banco do repositório e revisão de nomes, tipos, índices e comentários) antes da migração. Mudança de esquema em duas fases (expandir, depois contrair), em PRs separados, pelo `migration-engineer`. Rollback de imagem não desfaz migração.
 - **Deploy:** toda aplicação tem health check real; sem ele, a plataforma considera pronto o container que só subiu.
 - **Travas:** o hook `guard.mjs` nega comando destrutivo, stage em massa, mensagem fora do formato e merge sem a aprovação registrada. É guarda-corpo, não controle de segurança.
 
