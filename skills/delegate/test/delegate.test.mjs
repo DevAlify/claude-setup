@@ -1677,7 +1677,7 @@ test('roles.json describes the whole team in the three function kinds', () => {
   assert.equal(routingRoles['final-review'].effort, 'medium');
   assert.equal(routingRoles.pentest.claudeOnly, 'rede');
   assert.equal(routingRoles.mechanical.fallback[0].agent, 'mechanical');
-  assert.equal(entries.length, 34);
+  assert.equal(entries.length, 35);
 });
 
 test('readRoutingDecisions counts every Codex role with a Claude fallback from roles.json', () => {
