@@ -1677,6 +1677,11 @@ test('roles.json describes the whole team in the three function kinds', () => {
   assert.equal(routingRoles['final-review'].effort, 'medium');
   assert.equal(routingRoles.pentest.claudeOnly, 'rede');
   assert.equal(routingRoles.mechanical.fallback[0].agent, 'mechanical');
+  assert.deepEqual(
+    { executor: routingRoles.dba.executor, agent: routingRoles.dba.agent, model: routingRoles.dba.model, effort: routingRoles.dba.effort },
+    { executor: 'claude', agent: 'dba', model: 'opus', effort: 'high' });
+  const dba = resolveRole('dba', 'codex');
+  assert.deepEqual({ agent: dba.agent, model: dba.model, effort: dba.effort }, { agent: 'dba', model: 'gpt-6.2-sol', effort: 'high' });
   assert.equal(entries.length, 35);
 });
 
