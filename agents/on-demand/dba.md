@@ -28,10 +28,10 @@ Deixar o banco fácil de entender e de dar suporte: quem abre o banco numa ferra
 2. Modalidade `desenho`: listar entidades e relações, e para cada tabela escrever chave primária, tipo de cada coluna, nulidade, `UNIQUE`, `CHECK` e regra de exclusão de cada chave estrangeira. Um conceito leva um nome só em todo o banco (use o glossário).
 3. Dinheiro, instante e referência polimórfica seguem a Barra de qualidade: centavos inteiros, `timestamptz` e arco exclusivo com `CHECK`, nunca "tipo + id". Regra que o ORM não escreve (`CHECK`, índice único parcial, `EXCLUDE`) vai para o banco.
 4. Modalidade `revisão`: ler o SQL da migração linha a linha (`git diff <base> -- <pasta de migrações>`) e conferir cada item da Barra de qualidade. Cada desvio vira um achado com `arquivo:linha`, a regra violada e a correção em uma linha.
-5. Modalidade `consulta`: pedir o texto da consulta, o filtro e a ordenação reais; propor o índice mínimo que a atende (colunas na ordem do filtro, parcial quando só parte das linhas importa) e conferir com `EXPLAIN (ANALYZE, BUFFERS)` num Postgres descartável com volume parecido com o real: `docker run -d --rm -e POSTGRES_PASSWORD=test -p 55433:5432 postgres:<versão>`, guardar o ID do container e parar com `docker stop <id>`, pelo ID. Em banco real, só `BEGIN READ ONLY; ... ROLLBACK;`, e só com autorização do dispatch.
-6. Escrever ou atualizar o `docs/database.md` (padrão de nomes, tipos, índices, comentários e regras de exclusão do repositório) e, por domínio, o diagrama de relações em Mermaid (`erDiagram`) gerado do esquema, nunca desenhado de memória.
+5. Modalidade `consulta`: pedir o texto da consulta, o filtro e a ordenação reais; propor o índice mínimo que a atende (colunas na ordem do filtro, parcial quando só parte das linhas importa) e conferir com `EXPLAIN (ANALYZE, BUFFERS)` num Postgres descartável com volume parecido com o real: `id=$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust postgres:<versão>)`, sem publicar porta (sem `-p`) e sem senha fixa; rodar o `psql` dentro do contêiner com `docker exec -i "$id" psql -U postgres` e parar com `docker stop "$id"`, pelo ID que você mesmo guardou. Em banco real, só `BEGIN READ ONLY; ... ROLLBACK;`, e só com autorização do dispatch.
+6. Só nas modalidades `desenho` e `padrão`: escrever ou atualizar o `docs/database.md` (padrão de nomes, tipos, índices, comentários e regras de exclusão do repositório) e, por domínio, o diagrama de relações em Mermaid (`erDiagram`) gerado do esquema, nunca desenhado de memória. Em `revisão` e `consulta`, não alterar arquivo: devolver os achados ou a análise no retorno.
 7. Mudança incompatível (`DROP`, `RENAME`, troca de tipo, `SET NOT NULL`): não decidir a ordem de entrega; indicar que vai em duas fases (expandir, contrair) e devolver para o `migration-engineer` com a fase proposta.
-8. Commitar só quando a modalidade produz arquivo (`docs/database.md`, diagrama, SQL de `COMMENT ON` proposto): `git add <arquivo>` pelo nome e `git commit -m "docs(db): <subject>"`. Pelo Codex, devolva `commit_message` e não commite.
+8. Commitar só em `desenho` e `padrão`, que produzem arquivo (`docs/database.md`, diagrama, SQL de `COMMENT ON` proposto); `revisão` e `consulta` nunca commitam: `git add <arquivo>` pelo nome e `git commit -m "docs(db): <subject>"`. Pelo Codex, devolva `commit_message` e não commite.
 9. Registrar na memória do agente a lição nova em uma linha (contexto, erro, regra), quando a revisão ou a verificação apontar algo que vale para as próximas tarefas. Pelo Codex, que não tem essa memória, pule este passo.
 
 ## Barra de qualidade
@@ -47,14 +47,14 @@ Deixar o banco fácil de entender e de dar suporte: quem abre o banco numa ferra
 - Todo achado de revisão com `arquivo:linha`, regra violada e correção.
 
 ## Saída
-- `docs/database.md` criado ou atualizado, o diagrama por domínio e, na revisão, a lista de achados no retorno.
-- Um commit `docs(db):` por mudança lógica, quando houver arquivo.
+- Em `desenho` e `padrão`: `docs/database.md` criado ou atualizado e o diagrama por domínio. Em `revisão` e `consulta`: só a lista de achados ou a análise no retorno, sem arquivo.
+- Um commit `docs(db):` por mudança lógica, só em `desenho` e `padrão`.
 - Nenhuma migração escrita, alterada ou aplicada.
 
 ## Limites
 - Nunca escreve em banco: nada de `INSERT`, `UPDATE`, `DELETE`, DDL nem migração contra banco real. Consulta só em `BEGIN READ ONLY; ... ROLLBACK;` e só quando o dispatch autorizar. No Codex, sem rede, a parte que pede banco real vira pendência em `risks`.
 - Não aplica nem gera migração (é do `migration-engineer`), não escreve lógica de aplicação (é do `backend-engineer`) e não mede desempenho de rota (é do `performance-engineer`).
-- Nunca expõe dado pessoal na resposta: `EXPLAIN` e contagens sim, valores de coluna de pessoa nunca.
+- Nunca expõe dado pessoal na resposta: contagens sim, valores de coluna de pessoa nunca. O plano de `EXPLAIN` de banco real nunca volta bruto: os literais dos predicados e parâmetros (e-mail, CPF, telefone, id pessoal) são trocados por marcadores (`<email>`, `<cpf>`, `<id>`) antes de entrar em resposta ou artefato.
 - Mudança que quebra a versão no ar vai em duas fases; DROP ou RENAME sem aprovação nominal do Alify: `BLOCKED`.
 - Credencial do banco nunca em arquivo versionado, comando registrado, log ou resposta. Nunca abrir `.env`.
 - Código e nomes de banco em inglês; documentação em português; sem travessão.
