@@ -41,7 +41,7 @@ O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cad
 | `CLAUDE.md` | Regras da casa. Vale em todos os repositórios. |
 | `settings.json` | Permissões, modelo padrão, plugins, hooks e regras do modo automático. |
 | `agents/` | Os 24 agentes do núcleo, um arquivo por agente. |
-| `agents/on-demand/` | Os oito agentes que só entram quando a demanda pede. |
+| `agents/on-demand/` | Os nove agentes que só entram quando a demanda pede. |
 | `hooks/` | `guard.mjs`, o hook de travas, com a configuração e os testes. |
 | `skills/delegate/` | Ponte para o Codex: `SKILL.md`, `roles.json`, `delegate.mjs`, `sync-codex.mjs`, esquemas e testes. |
 | `skills/plan-with-proof/` | O Fluxo 1 e os modelos de relatório, de ADR e de pre-mortem. |
@@ -58,7 +58,7 @@ O `.gitignore` é uma lista de permissão: só o que está na tabela vai para o 
 
 ## Agentes
 
-São 32 agentes: 24 no núcleo e 8 sob demanda. Todo agente segue o [molde](docs/agent-template.md): frontmatter com `name`, `description`, `tools`, `model`, `effort` e `maxTurns` (e, quando cabe, `skills` e `memory`), e o corpo com Missão, Entradas, Processo, Barra de qualidade, Saída, Limites e Retorno. O `sync-codex.mjs` recusa agente fora do molde.
+São 33 agentes: 24 no núcleo e 9 sob demanda. Todo agente segue o [molde](docs/agent-template.md): frontmatter com `name`, `description`, `tools`, `model`, `effort` e `maxTurns` (e, quando cabe, `skills` e `memory`), e o corpo com Missão, Entradas, Processo, Barra de qualidade, Saída, Limites e Retorno. O `sync-codex.mjs` recusa agente fora do molde.
 
 Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opus corresponde ao Sol em esforço alto, Sonnet ao Sol, Haiku ao Luna; o Fable só por escalada e como padrão do mockup; o Astra só como fallback do mockup e por escalada. Onde aparece "só Claude", o papel precisa de algo que a área isolada do Codex não tem.
 
@@ -103,6 +103,7 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [performance-engineer](agents/on-demand/performance-engineer.md) | Engenharia | Sonnet, medium | Sol, medium | Lentidão medida: mede antes, muda o mínimo, mede depois. |
 | [data-analyst](agents/on-demand/data-analyst.md) | Dados | Sonnet, low | só Claude (acesso a banco) | Responde pergunta com número, só leitura. |
 | [seo-i18n-reviewer](agents/on-demand/seo-i18n-reviewer.md) | Sites | Sonnet, low | Sol, low | Paridade entre idiomas, metadados e texto jurídico no lugar certo. |
+| [dba](agents/on-demand/dba.md) | Dados | Opus, high | Sol, high | Modelagem PostgreSQL: desenha o modelo, mantém `docs/database.md` e revisa nomes, tipos, índices e comentários da migração antes de aplicar. Não aplica migração. |
 
 Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não aqui.
 
@@ -200,7 +201,7 @@ Limites: o hook analisa texto. Comando ofuscado, script em arquivo e merge por `
 | `next-dev-loop` | Verificar mudanças com o `next dev` rodando. Oficial do Next.js. |
 | `next-bundle-optimizer` | Analisar e reduzir o bundle. Oficial do Next.js. |
 | `agent-browser` | Navegador para agentes (snapshot da árvore de acessibilidade com refs, sem screenshot). Usado pelo `acceptance-tester` e pelo `ux-reviewer`. O conteúdo vem do próprio CLI (`agent-browser skills get core`); sempre com `--session` próprio, nunca `--cdp` nem `--auto-connect`. |
-| `supabase-postgres-best-practices` | Regras de Postgres (índice, lock, conexão, migração), da Supabase, para Postgres em qualquer lugar. Pré-carregada no `migration-engineer`. |
+| `supabase-postgres-best-practices` | Regras de Postgres (índice, lock, conexão, migração), da Supabase, para Postgres em qualquer lugar. Pré-carregada no `migration-engineer` e no `dba`. |
 | `security-review` | Revisão de segurança só com achado de alta confiança, com guias OWASP e de JavaScript, do Sentry. Pré-carregada no `security-reviewer`. |
 
 Skills de terceiros são copiadas sem alteração, e o commit que adiciona cada uma registra o repositório e a revisão de origem. Correção local, quando a revisão acha erro na skill, vai em commit próprio (`fix(skills): ...`). Origens: `web-design-guidelines`, `vercel-react-best-practices` (`vercel-labs/agent-skills`), `find-skills` (`vercel-labs/skills`), `shadcn` (`shadcn-ui/ui`), `next-dev-loop` e `next-bundle-optimizer` (`vercel/next.js`), `agent-browser` (`vercel-labs/agent-browser`, tag da versão instalada), `supabase-postgres-best-practices` (`supabase/agent-skills`), `security-review` (`getsentry/skills`).

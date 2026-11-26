@@ -11,7 +11,7 @@ O setup de agentes do Alify é o repositório `DevAlify/claude-setup`, que é a 
 
 **Contexto local:** empresa, infra, contas, projetos, radar da stack e configuração da máquina ficam em `~/.claude/context/` (repositório privado `DevAlify/claude-context`, fora do git do setup). O `CLAUDE.md` importa `~/.claude/context/CONTEXT.md` quando existe (e ele importa o índice da memória de lá); o hook e o doctor leem `~/.claude/context/config.json`. Sem essa pasta, o setup funciona igual, só que sem contexto.
 
-**O que compõe o setup:** 32 agentes (núcleo em `agents/`, sob demanda em `agents/on-demand/`); os três fluxos (planejamento com prova, execução dividida entre Claude e Codex, revisão e pós-deploy); o hook `hooks/guard.mjs` registrado no `settings.json`; a ponte `skills/delegate`; as skills `plan-with-proof`, `start` e `setup-doctor`; os plugins `superpowers` e `ponytail`.
+**O que compõe o setup:** 33 agentes (núcleo em `agents/`, sob demanda em `agents/on-demand/`); os três fluxos (planejamento com prova, execução dividida entre Claude e Codex, revisão e pós-deploy); o hook `hooks/guard.mjs` registrado no `settings.json`; a ponte `skills/delegate`; as skills `plan-with-proof`, `start` e `setup-doctor`; os plugins `superpowers` e `ponytail`.
 
 **Ao trocar de conta do Claude ou de máquina (pedido do Alify em 12/11/2026):** rode `node ~/.claude/skills/setup-doctor/doctor.mjs`. Se faltar algo, instale e deixe igual ao repositório, uma correção por vez, até o script sair com 0. Não pergunte antes de corrigir o que o script aponta, com duas exceções: nunca troque a conta ativa do `gh` e nunca sobrescreva alteração local não commitada (mostre e pergunte).
 
