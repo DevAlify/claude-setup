@@ -1,5 +1,6 @@
 # graphify
-- **Grafo para dependências.** Leia sempre o diff inteiro. Em repositório com `graphify-out/graph.json` (a lista fica no contexto local), use `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` para localizar dependências e limitar a leitura complementar. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
+- **Obrigatório em todo repositório.** Sem `graphify-out/graph.json`, o grafo é criado antes de explorar código (o hook `skill-nudge.mjs` avisa no início da sessão). O CodeGraph só entra em repositório grande, só de código e em edição constante, depois de um A/B medido em tokens.
+- **Grafo para dependências.** Leia sempre o diff inteiro. Em repositório com `graphify-out/graph.json`, use `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` para localizar dependências e limitar a leitura complementar. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
 - O hook de commit refaz o grafo (só AST); depois de `git pull` no checkout principal, rode `graphify update .`. Grafo novo: `graphify extract . --code-only` e `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`. Modo que chama LLM só com aviso de custo.
 
 # Como trabalhamos (Alify)
@@ -56,6 +57,19 @@ Onde o superpowers e a casa cobrem a mesma etapa, vale a casa:
 - Toda mudança visível começa com mockup (imagem, protótipo HTML ou antes/depois) aprovado pelo Alify.
 - Componentes: shadcn mais o registry do 21st.dev antes de construir do zero. Design: design-taste-frontend, high-end-visual-design, impeccable e redesign-existing-projects. Identidade de cliente: `getdesign` extrai o `design.md` (sem site, de 2 ou 3 referências do segmento), para entender, não copiar.
 - Revisão de front: `web-design-guidelines` junto com o impeccable. `getdesign` e `web-design-guidelines` precisam de internet: rodam no Claude.
+
+## Skills obrigatórias por gatilho
+A skill é carregada quando o gatilho aparece, mesmo que um agente da casa também entre. O hook `skill-nudge.mjs` lembra uma vez por sessão ao editar arquivo de banco, de front ou de auth; o resto vale pela regra.
+
+| Gatilho | Skill |
+|---|---|
+| Qualquer repositório | `graphify` (seção no topo) |
+| Funcionalidade nova ou mudança em vários arquivos | `brainstorming` → `writing-plans` (ou `plan-with-proof`, nos casos dele) |
+| Bug ou teste falhando | `systematic-debugging` (com o `debugger`) |
+| Tabela, migração, índice ou consulta SQL | `supabase-postgres-best-practices` (com o `dba`) |
+| Tela ou componente | `shadcn`; na revisão, `impeccable` e `web-design-guidelines` |
+| Auth, segurança ou tarefa alta | `security-review` (com o `security-reviewer`) |
+| Antes de dizer que está pronto, commitar ou abrir PR | `verification-before-completion` |
 
 ## Regras da casa
 - **Nada pago sem aviso:** o padrão é grátis. Se precisar de algo pago, trazer o preço e uma alternativa grátis, e esperar a aprovação.
