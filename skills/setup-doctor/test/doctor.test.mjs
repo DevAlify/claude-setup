@@ -13,10 +13,12 @@ const X = '/h/.codex';
 const MARK = '# generated-by: sync-codex\nname = "x"\n';
 
 const RET = 'node "$HOME/.claude/hooks/agent-return.mjs"';
+const NUDGE = 'node "$HOME/.claude/hooks/skill-nudge.mjs"';
 const settings = over => JSON.stringify({
   model: 'opus',
   hooks: {
-    PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }],
+    PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }, { hooks: [{ command: NUDGE }] }],
+    SessionStart: [{ hooks: [{ command: NUDGE }] }],
     SubagentStart: [{ hooks: [{ command: RET }] }],
     SubagentStop: [{ hooks: [{ command: RET }] }],
     PostToolUse: [{ matcher: 'Agent|SubagentHandback', hooks: [{ command: RET }] }],
@@ -26,7 +28,7 @@ const settings = over => JSON.stringify({
 });
 
 const baseFiles = () => ({
-  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/hooks/agent-return.mjs`]: '', [`${C}/docs/agent-template.md`]: '',
+  [`${C}/CLAUDE.md`]: '', [`${C}/hooks/guard.mjs`]: '', [`${C}/hooks/agent-return.mjs`]: '', [`${C}/hooks/skill-nudge.mjs`]: '', [`${C}/docs/agent-template.md`]: '',
   [`${C}/settings.json`]: settings(),
   [`${C}/hooks/guard.config.json`]: JSON.stringify({ owners: [], accounts: {} }),
   [`${C}/context/config.json`]: JSON.stringify({ accounts: { a: 'DevAlify', b: 'DevAlify' }, ssh: ['prod'] }),
@@ -84,6 +86,8 @@ const cases = {
   hook: ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: {} }) } })],
   'hook-return': ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: { PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }] } }) } })],
   'files-return': ['files', mk({ drop: [`${C}/hooks/agent-return.mjs`] })],
+  'files-nudge': ['files', mk({ drop: [`${C}/hooks/skill-nudge.mjs`] })],
+  'hook-nudge': ['hook', mk({ files: { [`${C}/settings.json`]: settings({ hooks: { ...JSON.parse(settings()).hooks, SessionStart: [] } }) } })],
   plugins: ['plugins', mk({ files: { [`${C}/settings.json`]: settings({ enabledPlugins: { 'ponytail@ponytail': true } }) } })],
   agents: ['agents', mk({ drop: [`${C}/agents/on-demand/tech-lead.md`] })],
   'codex-agents-md': ['codex', mk({ drop: [`${X}/AGENTS.md`] })],
