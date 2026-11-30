@@ -217,7 +217,7 @@ export function buildPrompt({ agentBody, role, card }) {
     '# Retorno',
     'Uma execução é uma mudança lógica e um commit; se a tarefa pedir mais de uma mudança lógica, não implemente e devolva NEEDS_SPLIT com a divisão proposta em summary.',
     // The two most common first-review rejections (30-day review findings): a test that does not prove the change, and files outside the card.
-    'Antes de encerrar, confira e registre em verification: (1) cada teste novo ou alterado falha sem a sua mudança e passa com ela (diga como conferiu); (2) só arquivos de "Arquivos permitidos" foram alterados; se outro arquivo for necessário, não o altere e devolva NEEDS_CONTEXT dizendo qual e por quê.',
+    'Antes de encerrar, confira e registre em verification: (1) cada teste novo ou alterado falha sem a sua mudança e passa com ela (diga como conferiu); (2) se o cartão tiver a linha "Arquivos permitidos", só arquivos dessa lista foram alterados; se outro arquivo for necessário, não o altere e devolva NEEDS_CONTEXT dizendo qual e por quê.',
     'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você depois que você terminar (não diga que não houve commit). A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
   ].filter(Boolean).join('\n\n');
 }

@@ -51,7 +51,7 @@ test('buildPrompt puts agent, skills, card and return contract in order', () => 
   assert.match(prompt, /# Retorno/);
   assert.match(prompt, /Não faça commit: a ponte commita por você depois que você terminar \(não diga que não houve commit\)\./);
   assert.match(prompt, /cada teste novo ou alterado falha sem a sua mudança/);
-  assert.match(prompt, /só arquivos de "Arquivos permitidos" foram alterados/);
+  assert.match(prompt, /se o cartão tiver a linha "Arquivos permitidos", só arquivos dessa lista foram alterados/);
   assert.ok(prompt.indexOf('Antes de encerrar, confira') < prompt.indexOf('Rode o comando de Verificação'));
 });
 
