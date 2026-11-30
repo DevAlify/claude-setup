@@ -121,7 +121,7 @@ Antes do cartão: bug passa primeiro pelo `debugger`, que devolve a causa raiz p
 4. **Ler o resumo:** `delegate.mjs summary <id>`. Só abra `<run>/final.json`, `stderr.txt` ou `events.jsonl` se o resumo não bastar para decidir.
 5. **Agir pelo status:**
    - `DONE`: revisão única (passo 6).
-   - `DONE_WITH_CONCERNS`: revisão única focada na dúvida. `outOfScope` lista arquivos fora de `Arquivos permitidos`, guardados no stash `delegate:<id> out-of-scope` da worktree quando `stashed: true`.
+   - `DONE_WITH_CONCERNS`: revisão única focada na dúvida. Quando `stashed: true`, `outOfScope` lista os arquivos guardados em `refs/delegate/out-of-scope/<id>` e `stashSha` identifica o commit. Use o comando da linha `restore:` do resumo, `git -C <worktree> stash apply <sha>`. Após conferir a restauração, rode `git update-ref -d refs/delegate/out-of-scope/<id>` no repositório. Se uma retomada salvou outro commit, `previousStashShas` lista os SHAs anteriores. Restaure cada um pelo SHA quando precisar e remova seu ref com `git update-ref -d refs/delegate/out-of-scope-history/<id>/<sha>` após conferir.
    - `NEEDS_SPLIT`: não houve commit nem stash. Divida o cartão conforme a proposta em `summary` e remova a worktree com `git worktree remove <worktree>` (preserve eventuais alterações antes de remover).
    - `NEEDS_CONTEXT`: escreva a resposta num arquivo e rode `delegate.mjs resume <id> <msg.md>` em background. Uma linha `Verificação:` na mensagem substitui a Verificação do cartão.
    - `BLOCKED` dentro da spec: decida e mande a decisão via `resume`. `BLOCKED` que muda a spec (arquitetura, auth, dinheiro, migração destrutiva): leve ao Alify com opções e a sua recomendação, numa sessão de decisão se a mudança for grande.

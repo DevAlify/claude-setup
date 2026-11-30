@@ -302,8 +302,51 @@ test('runTask stashes out-of-scope changes without an empty commit and downgrade
   assert.equal(meta.commit, undefined);
   assert.equal(meta.stashed, true);
   assert.equal(existsSync(join(meta.worktree, 'fake-change.txt')), false);
-  assert.match(worktreeGit(meta, 'stash', 'list'), new RegExp(`delegate:${meta.id} out-of-scope`));
-  assert.match(worktreeGit(meta, 'stash', 'show', '-u', '-p'), /change/);
+  assert.equal(worktreeGit(meta, 'stash', 'list'), '');
+  assert.equal(meta.stashRef, `refs/delegate/out-of-scope/${meta.id}`);
+  assert.equal(worktreeGit(meta, 'rev-parse', meta.stashRef), meta.stashSha);
+  worktreeGit(meta, 'stash', 'apply', meta.stashSha);
+  assert.equal(readFileSync(join(meta.worktree, 'fake-change.txt'), 'utf8'), 'change\n');
+});
+
+test('runTask preserves an existing stash entry byte for byte', async () => {
+  const { card, repo, git } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  writeFileSync(join(repo, 'personal.txt'), 'personal edits');
+  git('stash', 'push', '-u', '-m', 'personal edits');
+  const before = git('stash', 'list', '--format=%H%x09%gs');
+
+  const meta = await runTask({ cardPath: card });
+
+  assert.deepEqual(git('stash', 'list', '--format=%H%x09%gs'), before);
+  assert.equal(worktreeGit(meta, 'rev-parse', meta.stashRef), meta.stashSha);
+});
+
+test('runTask preserves a stash pushed between snapshot creation and cleanup', async t => {
+  const { card, repo, git } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  const realExecFileSync = childProcess.execFileSync;
+  let concurrentEntry;
+  childProcess.execFileSync = (command, args, options) => {
+    if (command === 'git' && args[2] === 'update-ref' && args[3].startsWith('refs/delegate/out-of-scope/') && !concurrentEntry) {
+      writeFileSync(join(repo, 'personal.txt'), 'concurrent edits');
+      git('stash', 'push', '-u', '-m', 'concurrent edits');
+      concurrentEntry = git('stash', 'list', '-1', '--format=%H%x09%gs').toString().trimEnd();
+    }
+    return realExecFileSync(command, args, options);
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    childProcess.execFileSync = realExecFileSync;
+    syncBuiltinESMExports();
+  });
+
+  const meta = await runTask({ cardPath: card });
+
+  assert.doesNotMatch(git('stash', 'list').toString(), /delegate:.* out-of-scope/);
+  assert.match(concurrentEntry, /concurrent edits$/);
+  assert.equal(git('stash', 'list', '--format=%H%x09%gs').toString().trimEnd(), concurrentEntry);
+  assert.equal(worktreeGit(meta, 'rev-parse', meta.stashRef), meta.stashSha);
 });
 
 test('finish checks each new file inside a new directory against a narrow glob', async () => {
@@ -361,6 +404,8 @@ test('finish commits only allowed paths including staged renames and deletions',
   worktreeGit(first, 'rm', 'src/delete.txt');
   writeFileSync(join(first.worktree, 'outside.txt'), 'outside staged');
   worktreeGit(first, 'add', 'outside.txt');
+  writeFileSync(join(first.worktree, 'staged addition.txt'), 'staged addition');
+  worktreeGit(first, 'add', 'staged addition.txt');
   writeFileSync(join(first.worktree, 'extra file.txt'), 'untracked');
   for (const folder of ['src', 'other']) {
     mkdirSync(join(first.worktree, folder, 'ação'), { recursive: true });
@@ -371,16 +416,18 @@ test('finish commits only allowed paths including staged renames and deletions',
   const meta = await resumeTask({ id: first.id, messagePath });
   assert.equal(meta.status, 'DONE_WITH_CONCERNS');
   assert.equal(meta.stashed, true);
-  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'other/ação/novo arquivo.txt', 'outside.txt']);
+  assert.deepEqual([...meta.outOfScope].sort(), ['extra file.txt', 'other/ação/novo arquivo.txt', 'outside.txt', 'staged addition.txt']);
   assert.deepEqual(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-z', '-r', 'HEAD').split('\0').filter(Boolean),
     ['src/ação/novo arquivo.txt', 'src/delete.txt', 'src/new name.txt', 'src/old name.txt']);
   assert.equal(worktreeGit(meta, 'show', 'HEAD:src/ação/novo arquivo.txt'), 'src');
   assert.equal(existsSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt')), false);
   assert.equal(worktreeGit(meta, 'status', '--porcelain'), '');
   assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'original');
-  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(typeof meta.stashSha, 'string');
+  worktreeGit(meta, 'stash', 'apply', meta.stashSha);
   assert.equal(readFileSync(join(meta.worktree, 'outside.txt'), 'utf8'), 'outside staged');
   assert.equal(readFileSync(join(meta.worktree, 'extra file.txt'), 'utf8'), 'untracked');
+  assert.equal(readFileSync(join(meta.worktree, 'staged addition.txt'), 'utf8'), 'staged addition');
   assert.equal(readFileSync(join(meta.worktree, 'other', 'ação', 'novo arquivo.txt'), 'utf8'), 'other');
 });
 
@@ -403,6 +450,31 @@ test('resume clears stashed metadata when no new files are stashed', async () =>
   assert.equal(allowed.stashed, undefined);
   assert.deepEqual(allowed.outOfScope, []);
   assert.ok(!bridge.summarize(allowed, null).some(line => line.startsWith('stashed:')));
+});
+
+test('resume retains the previous snapshot when publishing a new one', async () => {
+  const { base, card, git } = sandbox();
+  writeFileSync(card, readFileSync(card, 'utf8') + 'Arquivos permitidos: src/**\n');
+  const first = await runTask({ cardPath: card });
+  const messagePath = join(base, 'msg.md');
+  writeFileSync(messagePath, 'finish');
+  process.env.FAKE_CODEX_NO_CHANGE = '1';
+  await resumeTask({ id: first.id, messagePath });
+  writeFileSync(join(first.worktree, 'new.txt'), 'new snapshot');
+
+  const resumed = await resumeTask({ id: first.id, messagePath });
+
+  assert.equal(resumed.stashed, true);
+  assert.equal(resumed.stashRef, first.stashRef);
+  assert.notEqual(resumed.stashSha, first.stashSha);
+  assert.equal(git('rev-parse', resumed.stashRef).toString().trimEnd(), resumed.stashSha);
+  assert.deepEqual(resumed.previousStashShas, [first.stashSha]);
+  assert.equal(git('rev-parse', `refs/delegate/out-of-scope-history/${first.id}/${first.stashSha}`).toString().trimEnd(), first.stashSha);
+  assert.equal(git('stash', 'list').length, 0);
+  worktreeGit(resumed, 'stash', 'apply', first.stashSha);
+  worktreeGit(resumed, 'stash', 'apply', resumed.stashSha);
+  assert.equal(readFileSync(join(resumed.worktree, 'fake-change.txt'), 'utf8'), 'change\n');
+  assert.equal(readFileSync(join(resumed.worktree, 'new.txt'), 'utf8'), 'new snapshot');
 });
 
 for (const source of ['card', 'resume']) {
@@ -455,7 +527,8 @@ test('finish stashes out-of-scope staged removals while committing allowed edits
   assert.deepEqual(meta.outOfScope, ['README.md']);
   assert.equal(readFileSync(join(meta.worktree, 'README.md'), 'utf8'), 'x');
   assert.equal(worktreeGit(meta, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'), 'fake-change.txt');
-  worktreeGit(meta, 'stash', 'apply');
+  assert.equal(typeof meta.stashSha, 'string');
+  worktreeGit(meta, 'stash', 'apply', meta.stashSha);
   assert.equal(existsSync(join(meta.worktree, 'README.md')), false);
 });
 
@@ -510,10 +583,15 @@ test('return prompt instructs splitting multiple logical changes', () => {
   assert.match(prompt, /não implemente.*NEEDS_SPLIT.*summary/s);
 });
 
-test('summary exposes verification errors and stashed paths', () => {
-  const lines = bridge.summarize({ id: 'x', status: 'failed', verifyError: 'verification failed', stashed: true, outOfScope: ['extra.txt'] }, null);
+test('summary exposes verification errors and the snapshot restore command', () => {
+  const lines = bridge.summarize({
+    id: 'x', status: 'failed', verifyError: 'verification failed', stashed: true, outOfScope: ['extra.txt'],
+    worktree: 'my worktree', stashRef: 'refs/delegate/out-of-scope/x', stashSha: 'abc123',
+  }, null);
   assert.ok(lines.includes('verifyError: verification failed'));
-  assert.ok(lines.includes('stashed: extra.txt'));
+  const stashed = lines.indexOf('stashed: extra.txt (refs/delegate/out-of-scope/x)');
+  assert.ok(stashed >= 0);
+  assert.equal(lines[stashed + 1], "restore: git -C 'my worktree' stash apply abc123");
 });
 
 test('summary omits stashed line when outOfScope is empty or absent', () => {

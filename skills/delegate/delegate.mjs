@@ -460,6 +460,54 @@ async function integrate(worktree, base, command) {
   };
 }
 
+function saveOutOfScope(meta) {
+  const worktreeGit = (...args) => gitClean(meta.worktree, ...args);
+  const files = [...new Set(meta.outOfScope)];
+  const pathspecs = files.map(file => `:(literal)${file}`);
+  // Classify against the reset index: a staged addition is now untracked.
+  const indexed = new Set(worktreeGit('ls-files', '-z', '--', ...pathspecs).split('\0'));
+  const tracked = [];
+  const untracked = [];
+  for (const [i, file] of files.entries()) {
+    (indexed.has(file) ? tracked : untracked).push(pathspecs[i]);
+  }
+  const temp = mkdtempSync(join(tmpdir(), 'delegate-out-of-scope-'));
+  let stashSha;
+  try {
+    const env = { ...cleanEnv(), GIT_INDEX_FILE: join(temp, 'index') };
+    const snapshotGit = (...args) => runGit(meta.worktree, args, env);
+    const head = worktreeGit('rev-parse', 'HEAD');
+    const message = `delegate:${meta.id} out-of-scope`;
+    // Stash parents are HEAD, the index snapshot, and optionally an untracked-only snapshot.
+    snapshotGit('read-tree', head);
+    const index = snapshotGit('commit-tree', snapshotGit('write-tree'), '-p', head, '-m', `index: ${message}`);
+    if (tracked.length) snapshotGit('add', '-u', '--', ...tracked);
+    const tree = snapshotGit('write-tree');
+    const parents = ['-p', head, '-p', index];
+    if (untracked.length) {
+      snapshotGit('read-tree', '--empty');
+      snapshotGit('add', '-f', '--', ...untracked);
+      parents.push('-p', snapshotGit('commit-tree', snapshotGit('write-tree'), '-m', `untracked: ${message}`));
+    }
+    stashSha = snapshotGit('commit-tree', tree, ...parents, '-m', message);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+
+  const stashRef = `refs/delegate/out-of-scope/${meta.id}`;
+  const previous = worktreeGit('for-each-ref', '--format=%(objectname)', stashRef);
+  if (previous && previous !== stashSha) {
+    worktreeGit('update-ref', `refs/delegate/out-of-scope-history/${meta.id}/${previous}`, previous);
+  }
+  worktreeGit('update-ref', stashRef, stashSha, previous);
+  if (previous && previous !== stashSha) {
+    meta.previousStashShas = [...new Set([...(meta.previousStashShas ?? []), previous])];
+  }
+  Object.assign(meta, { stashed: true, stashRef, stashSha });
+  if (untracked.length) worktreeGit('clean', '-fx', '--', ...untracked);
+  if (tracked.length) worktreeGit('restore', '--worktree', '--', ...tracked);
+}
+
 function finish({ code, runDir, meta, stderr, finalFile }) {
   const eventsText = readFileSync(join(runDir, 'events.jsonl'), 'utf8');
   const { threadId, usage } = parseEvents(eventsText);
@@ -498,10 +546,7 @@ function finish({ code, runDir, meta, stderr, finalFile }) {
           // no longer match stash/add pathspecs, including rename sources.
           gitClean(meta.worktree, 'reset', '--mixed', 'HEAD');
         }
-        if (meta.outOfScope.length) {
-          gitClean(meta.worktree, 'stash', 'push', '-u', '-m', `delegate:${meta.id} out-of-scope`, '--', ...meta.outOfScope.map(file => `:(literal)${file}`));
-          meta.stashed = true;
-        }
+        if (meta.outOfScope.length) saveOutOfScope(meta);
         const allowed = meta.changedFiles.filter(file => !meta.outOfScope.includes(file));
         if (allowed.length) {
           if (globs.length) {
@@ -855,7 +900,14 @@ export function summarize(meta, result) {
     lines.push(clip(`${key}: ${meta[key]}${hint}`));
   }
   if (meta.outOfScope?.length) lines.push(clip(`outOfScope: ${meta.outOfScope.join(', ')}`));
-  if (meta.stashed && meta.outOfScope?.length) lines.push(clip(`stashed: ${meta.outOfScope.join(', ')}`));
+  if (meta.stashed && meta.outOfScope?.length) {
+    const ref = meta.stashRef ? ` (${meta.stashRef})` : '';
+    lines.push(`${clip(`stashed: ${meta.outOfScope.join(', ')}`)}${ref}`);
+    if (meta.stashSha && meta.worktree) {
+      const worktree = meta.worktree.replaceAll("'", process.platform === 'win32' ? "''" : "'\\''");
+      lines.push(`restore: git -C '${worktree}' stash apply ${meta.stashSha}`);
+    }
+  }
   if (result?.summary) lines.push(clip(`summary: ${result.summary}`));
   if (result?.verification?.command) lines.push(clip(`verification: ${result.verification.command} → ${String(result.verification.output ?? '').split(/\r?\n/)[0]}`));
   if (result?.risks && !/^none$/i.test(result.risks)) lines.push(clip(`risks: ${result.risks}`));
