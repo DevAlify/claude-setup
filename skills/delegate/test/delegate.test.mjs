@@ -50,6 +50,16 @@ test('buildPrompt puts agent, skills, card and return contract in order', () => 
   assert.ok(prompt.indexOf('# Tarefa') < prompt.indexOf('Issue: UMB-64'));
   assert.match(prompt, /# Retorno/);
   assert.match(prompt, /Não faça commit: a ponte commita por você depois que você terminar \(não diga que não houve commit\)\./);
+  assert.match(prompt, /cada teste novo ou alterado falha sem a sua mudança/);
+  assert.ok(prompt.indexOf('Antes de encerrar, confira') < prompt.indexOf('Rode o comando de Verificação'));
+});
+
+test('buildPrompt asks for the allowed-files check only when the card lists files', () => {
+  const ask = /só arquivos de "Arquivos permitidos" foram alterados/;
+  const build = card => buildPrompt({ agentBody: 'AGENT', role: resolveRole('backend'), card });
+  assert.doesNotMatch(build(CARD), ask);
+  assert.doesNotMatch(build(`${CARD}Arquivos permitidos:\n`), ask);
+  assert.match(build(`${CARD}Arquivos permitidos: src/a.ts, src/b.ts\n`), ask);
 });
 
 test('exec args pin model, effort, workspace-write sandbox and schema', () => {
