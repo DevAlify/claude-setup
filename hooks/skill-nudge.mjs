@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // SessionStart / PreToolUse(Edit|Write|MultiEdit) hook: reminds the house skills when their trigger shows up.
 // Never blocks: it only adds context. Each reminder fires once per session. Fails open on any error.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const RULES = [
@@ -19,19 +20,23 @@ export const RULES = [
   },
   {
     id: "auth",
-    re: /(^|\/)(auth|session|sessions|security)\/|(password|token|crypto)[^/]*$/i,
+    re: /(^|\/)(auth|session|sessions|security)\/|(^|\/)auth\.[cm]?[jt]sx?$|(password|token|crypto)[^/]*$/i,
     text: "Arquivo de auth ou segurança: tarefa alta; skill `security-review` e `security-reviewer` antes do merge.",
   },
 ];
 
-// Context for a session that starts in a git checkout without a graph (worktrees use the main checkout's graph).
+// Context for a session that starts in a git repo whose main checkout has no graph (worktrees and subfolders included).
 export function sessionStartContext(cwd) {
   if (typeof cwd !== "string" || !cwd) return "";
-  let isMainCheckout = false;
-  try { isMainCheckout = statSync(join(cwd, ".git")).isDirectory(); } catch { return ""; }
-  if (!isMainCheckout || existsSync(join(cwd, "graphify-out", "graph.json"))) return "";
-  return "Este repositório está sem grafo do graphify (obrigatório em todo repositório). Antes de explorar código, rode " +
-    "`graphify extract . --code-only` e `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`.";
+  let common;
+  try {
+    common = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+  } catch { return ""; }
+  const main = dirname(common);
+  if (!common || existsSync(join(main, "graphify-out", "graph.json"))) return "";
+  return `O repositório ${main} está sem grafo do graphify (obrigatório em todo repositório). Antes de explorar código, rode ` +
+    "`graphify extract . --code-only` e `graphify cluster-only . --no-label` no checkout principal, com `graphify-out/` em `.git/info/exclude`.";
 }
 
 // Rules matched by an edited path, minus the ones already shown in this session.

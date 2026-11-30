@@ -14,22 +14,27 @@ test('matchRules maps paths to skills', () => {
   assert.deepEqual(matchRules('db/migrations/0001_init.sql').map((r) => r.id), ['db']);
   assert.deepEqual(matchRules('C:\\repo\\src\\components\\Button.tsx').map((r) => r.id), ['front']);
   assert.deepEqual(matchRules('src/modules/auth/session.service.ts').map((r) => r.id), ['auth']);
+  assert.deepEqual(matchRules('auth.ts').map((r) => r.id), ['auth']);
+  assert.deepEqual(matchRules('src/auth.ts').map((r) => r.id), ['auth']);
   assert.deepEqual(matchRules('src/lib/math.ts'), []);
+  assert.deepEqual(matchRules('src/author.ts'), []);
   assert.deepEqual(matchRules('db/migrations/1.sql', ['db']), []);
   assert.deepEqual(matchRules(undefined), []);
 });
 
-test('sessionStartContext only flags a main checkout without a graph', () => {
+test('sessionStartContext checks the main checkout, also from worktrees and subfolders', () => {
+  const git = (cwd, ...a) => spawnSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
   const base = mkdtempSync(join(tmpdir(), 'nudge-'));
   assert.equal(sessionStartContext(base), '');                // not a repo
-  mkdirSync(join(base, '.git'));
-  assert.match(sessionStartContext(base), /graphify extract/);
+  git(base, 'init', '-q');
+  git(base, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+  mkdirSync(join(base, 'src'));
+  const wt = join(mkdtempSync(join(tmpdir(), 'nudge-wt-')), 'wt');
+  git(base, 'worktree', 'add', '-q', wt);
+  for (const cwd of [base, join(base, 'src'), wt]) assert.match(sessionStartContext(cwd), /graphify extract/);
   mkdirSync(join(base, 'graphify-out'));
   writeFileSync(join(base, 'graphify-out', 'graph.json'), '{}');
-  assert.equal(sessionStartContext(base), '');
-  const wt = mkdtempSync(join(tmpdir(), 'nudge-wt-'));
-  writeFileSync(join(wt, '.git'), 'gitdir: /x');                // worktree: uses the main graph
-  assert.equal(sessionStartContext(wt), '');
+  for (const cwd of [base, join(base, 'src'), wt]) assert.equal(sessionStartContext(cwd), '');
 });
 
 test('PreToolUse reminds once per session, never blocks, fails open', () => {
