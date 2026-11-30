@@ -260,7 +260,13 @@ function destructive(cmd, tokens, ctx) {
   return null;
 }
 
-function gitAsk(rest) {
+// The delegate bridge parks out-of-scope files in stashes with this subject; dropping one is routine cleanup.
+const DELEGATE_STASH = /^On [^:]+: delegate:[A-Za-z0-9._-]+ out-of-scope$/;
+// Only as the whole command: indexes shift after each drop, so a chain or a loop could reach other stashes.
+// No ".." in -C: the hook resolves it lexically and git follows symlinks, so they could look at different repos.
+const SOLO_STASH_DROP = /^\s*git(\s+-C\s+(?:~\/)?(?!(?:[^\s]*\/)?\.\.(?:\/|\s))[A-Za-z0-9_.\/-]+)?\s+stash\s+drop\s+stash@\{\d+\}\s*$/;
+
+function gitAsk(rest, stashSubject) {
   const [sub, ...a] = rest;
   const ask = (m) => rule("ask", m);
   if (sub === "push") {
@@ -277,7 +283,11 @@ function gitAsk(rest) {
   }
   if (sub === "restore" && a.includes(".") && !(a.includes("--staged") && !a.includes("--worktree")))
     return ask("git restore . descarta todas as mudanças do diretório.");
-  if (sub === "stash" && ["drop", "clear"].includes(a[0])) return ask("git stash drop/clear apaga trabalho guardado.");
+  if (sub === "stash" && ["drop", "clear"].includes(a[0])) {
+    const refs = a.slice(1);
+    const bridge = a[0] === "drop" && refs.length === 1 && /^stash@\{\d+\}$/.test(refs[0]) && DELEGATE_STASH.test(stashSubject?.(refs[0]) ?? "");
+    if (!bridge) return ask("git stash drop/clear apaga trabalho guardado.");
+  }
   if (sub === "branch" && a.includes("-D")) return ask("git branch -D apaga a branch mesmo sem merge.");
   return null;
 }
@@ -581,7 +591,7 @@ function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
       if (d) out.push(d);
       if (cmd === "git") {
         const rest = gitArgs(tokens);
-        const a = gitAsk(rest);
+        const a = gitAsk(rest, (ref) => (st.unknown || depth > 0 || !SOLO_STASH_DROP.test(command) ? null : ctx.deps.stashSubject?.(gitDir(tokens, st.cwd, ctx.deps.home ?? homedir()), ref)));
         if (a) out.push(a);
         if (["add", "commit", "push"].includes(rest[0])) {
           const dir = gitDir(tokens, st.cwd, ctx.deps.home ?? homedir());
@@ -712,6 +722,13 @@ export function realDeps(cwd, config, {
     branch: (dir) => {
       try {
         return exec("git", ["branch", "--show-current"], opts({ cwd: dir || undefined })).trim();
+      } catch {
+        return null;
+      }
+    },
+    stashSubject: (dir, ref) => {
+      try {
+        return exec("git", ["log", "-1", "--format=%s", ref, "--"], opts({ cwd: dir || undefined })).trim();
       } catch {
         return null;
       }
