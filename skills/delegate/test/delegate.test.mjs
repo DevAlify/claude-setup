@@ -50,6 +50,9 @@ test('buildPrompt puts agent, skills, card and return contract in order', () => 
   assert.ok(prompt.indexOf('# Tarefa') < prompt.indexOf('Issue: UMB-64'));
   assert.match(prompt, /# Retorno/);
   assert.match(prompt, /Não faça commit: a ponte commita por você depois que você terminar \(não diga que não houve commit\)\./);
+  assert.match(prompt, /cada teste novo ou alterado falha sem a sua mudança/);
+  assert.match(prompt, /só arquivos de "Arquivos permitidos" foram alterados/);
+  assert.ok(prompt.indexOf('Antes de encerrar, confira') < prompt.indexOf('Rode o comando de Verificação'));
 });
 
 test('exec args pin model, effort, workspace-write sandbox and schema', () => {
