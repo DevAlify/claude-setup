@@ -815,3 +815,20 @@ test("rule 4 tag-only pushes pass from main", () => {
   assert.equal(kind("git push origin --tags main", m), "deny");
   assert.equal(kind("git push origin HEAD --tags", m), "deny");
 });
+
+test("pr title must carry the issue for owners with prTitleIssue", () => {
+  const cfg = { ...config, prTitleIssue: { "clinic-cursos": "\\bCLI-\\d+\\b" } };
+  const clinic = (command, owner = "clinic-cursos") => decide({ tool: "Bash", command, cwd: "/x" }, mk({ config: cfg, remoteOwner: () => owner }))?.decision ?? "pass";
+  assert.equal(clinic('gh pr create --title "feat(crm): send messages (CLI-123)" --body x'), "pass");
+  assert.equal(clinic('gh pr create -t "CLI-9 fix login" -b x'), "pass");
+  assert.equal(clinic('gh pr create --title="fix: login (cli-77)"'), "pass");
+  assert.equal(clinic('gh pr create --title "feat(crm): send messages" --body x'), "deny");
+  assert.equal(clinic("gh pr create --fill"), "deny");
+  assert.equal(clinic('gh pr edit 5 --title "rename"'), "deny");
+  assert.equal(clinic('gh pr edit 5 --add-label x'), "pass");
+  assert.equal(clinic('gh pr create --title "no issue" --repo clinic-cursos/crm', "DevAlify"), "deny");
+  assert.equal(clinic('gh pr create --title "no issue" --repo DevAlify/claude-setup', "clinic-cursos"), "pass");
+  assert.equal(clinic('gh pr create --title "no issue"', "DevAlify"), "pass");
+  assert.equal(clinic('GH_TOKEN=x gh pr create --title "no issue"'), "deny");
+  assert.equal(kind('gh pr create --title "no issue"'), "pass");
+});

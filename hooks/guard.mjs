@@ -537,6 +537,37 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const FETCH = new Set(["curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"]);
 const EXEC = new Set(["sh", "bash", "zsh", "iex", "invoke-expression"]);
 
+// gh pr create / gh pr edit --title: when the local config maps the repo owner to an issue pattern
+// (prTitleIssue: { "<owner>": "<regex>" }), the PR title must carry it, so issue-to-merge time can be measured.
+function prTitleRule(tokens, ctx, cwd) {
+  const pos = [];
+  let repo;
+  let title;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === "-R" || t === "--repo") repo = tokens[++i];
+    else if (t.startsWith("--repo=")) repo = t.slice(7);
+    else if (t === "-t" || t === "--title") title = tokens[++i] ?? "";
+    else if (t.startsWith("--title=")) title = t.slice(8);
+    else if (VAL_FLAGS.has(t) || ["-H", "--head", "-B", "--base", "-a", "--assignee", "-l", "--label", "-m", "--milestone", "-p", "--project", "-r", "--reviewer", "-T", "--template", "--add-label", "--remove-label"].includes(t)) i++;
+    else if (!t.startsWith("-")) pos.push(t);
+  }
+  if (pos[0] !== "pr" || !["create", "new", "edit"].includes(pos[1])) return null;
+  if (pos[1] === "edit" && title === undefined) return null;
+  const patterns = ctx.deps.config?.prTitleIssue ?? {};
+  const parts = (repo ?? "").split("/");
+  const owner = (parts.length >= 2 && parts[parts.length - 2]) || ctx.owner(cwd);
+  const key = Object.keys(patterns).find((k) => k.toLowerCase() === String(owner ?? "").toLowerCase());
+  if (!key) return null;
+  let re;
+  try { re = new RegExp(patterns[key], "i"); } catch { return null; }
+  if (title === undefined)
+    return rule("deny", `PR de ${key} precisa de --title com a issue (padrão ${patterns[key]}), para medir o tempo da issue até o merge.`);
+  if (!re.test(title))
+    return rule("deny", `o título do PR precisa citar a issue (padrão ${patterns[key]}), ex.: "feat(crm): send WhatsApp messages (CLI-123)".`);
+  return null;
+}
+
 function inner(cmd, tokens) {
   if (SHELLS.has(cmd)) {
     const i = tokens.findIndex((t, k) => k > 0 && /^-[a-zA-Z]*c$/.test(t));
@@ -590,6 +621,10 @@ function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
             out.push(...rs[rest[0]]().filter(Boolean));
           }
         }
+      }
+      if (cmd === "gh") {
+        const t = prTitleRule(tokens, ctx, st.cwd);
+        if (t) out.push(t);
       }
       if (cmd === "gh" && ctx.env.GUARD_MERGE_GATE !== "off") {
         const r = mergeRule(tokens, ctx, st.cwd, (warning) => out.push({ warning }));
