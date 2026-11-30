@@ -54,6 +54,25 @@ const ASK = [
 // owner not listed: rule 2 and 3 stay out of the way
 const other = { remoteOwner: () => "someoneelse" };
 
+test("stash drop passes only for a single delegate bridge stash", () => {
+  const subjects = {
+    "stash@{0}": "On agent/cli-1-x: delegate:cli-1-backend-abc out-of-scope",
+    "stash@{1}": "WIP on main: 1234567 my own work",
+    "stash@{2}": "On main: delegate:cli-1-backend-abc out-of-scope and more",
+  };
+  const deps = { ...other, stashSubject: (_dir, ref) => subjects[ref] ?? null };
+  assert.equal(kind("git stash drop stash@{0}", deps), "pass");
+  assert.equal(kind("git -C /x/w stash drop stash@{0}", deps), "pass");
+  for (const c of [
+    "git stash drop", "git stash drop stash@{1}", "git stash drop stash@{2}", "git stash drop stash@{9}",
+    "git stash drop stash@{0} stash@{1}", "git stash drop -q stash@{0}", "git stash drop 0", "git stash clear",
+    "cd $X && git stash drop stash@{0}",
+    "git stash drop stash@{0}; git stash drop stash@{0}", "git stash drop stash@{0} && git status",
+    'bash -c "git stash drop stash@{0}"',
+  ]) assert.equal(kind(c, deps), "ask", c);
+  assert.equal(kind("git stash drop stash@{0}", other), "ask");
+});
+
 test("rule 1 deny", () => {
   for (const c of DENY) assert.equal(kind(c, other), "deny", c);
 });
