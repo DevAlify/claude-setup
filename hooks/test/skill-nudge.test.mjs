@@ -31,6 +31,12 @@ test('finds the working tree when the git dir lives elsewhere, and skips bare re
   assert.match(sessionStartContext(tree), /graphify extract/);
   addGraph(tree);
   assert.equal(sessionStartContext(tree), '');
+  // linked worktree of that repo: git lists the separate git dir, not the tree
+  const wt = join(tmp('nudge-swt-'), 'wt');
+  git(tree, 'worktree', 'add', '-q', wt);
+  assert.match(sessionStartContext(wt), /não foi verificada/);
+  git(tree, 'config', 'core.worktree', tree);
+  assert.equal(sessionStartContext(wt), '');
   const bare = tmp('nudge-bare-');
   git(bare, 'init', '-q', '--bare');
   assert.equal(sessionStartContext(bare), '');
