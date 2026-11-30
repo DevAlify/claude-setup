@@ -17,7 +17,7 @@ const NUDGE = 'node "$HOME/.claude/hooks/skill-nudge.mjs"';
 const settings = over => JSON.stringify({
   model: 'opus',
   hooks: {
-    PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }, { hooks: [{ command: NUDGE }] }],
+    PreToolUse: [{ hooks: [{ command: 'node "$HOME/.claude/hooks/guard.mjs"' }] }],
     SessionStart: [{ hooks: [{ command: NUDGE }] }],
     SubagentStart: [{ hooks: [{ command: RET }] }],
     SubagentStop: [{ hooks: [{ command: RET }] }],
