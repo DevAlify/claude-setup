@@ -1,5 +1,6 @@
 # graphify
-- **Grafo para dependências.** Leia sempre o diff inteiro. Em repositório com `graphify-out/graph.json` (a lista fica no contexto local), use `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` para localizar dependências e limitar a leitura complementar. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
+- **Obrigatório em todo repositório.** Sem `graphify-out/graph.json`, o grafo é criado antes de explorar código (o hook `skill-nudge.mjs` avisa no início da sessão). O CodeGraph só entra em repositório grande, só de código e em edição constante, depois de um A/B medido em tokens.
+- **Grafo para dependências.** Leia sempre o diff inteiro. Em repositório com `graphify-out/graph.json`, use `graphify query "<pergunta>"`, `path "A" "B"`, `explain "X"` ou `affected "X"` para localizar dependências e limitar a leitura complementar. Em worktree, passe `--graph <checkout principal>/graphify-out/graph.json`.
 - O hook de commit refaz o grafo (só AST); depois de `git pull` no checkout principal, rode `graphify update .`. Grafo novo: `graphify extract . --code-only` e `graphify cluster-only . --no-label`, com `graphify-out/` em `.git/info/exclude`. Modo que chama LLM só com aviso de custo.
 
 # Como trabalhamos (Alify)
