@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sessionStartContext } from '../skill-nudge.mjs';
 
@@ -27,7 +27,8 @@ test('checks the main checkout, also from worktrees and subfolders', () => {
 
 test('finds the working tree when the git dir lives elsewhere, and skips bare repos', () => {
   const tree = tmp('nudge-tree-');
-  git(tree, 'init', '-q', `--separate-git-dir=${join(tmp('nudge-meta-'), 'meta.git')}`); commit(tree);
+  const metaDir = join(tmp('nudge-meta-'), 'meta.git');
+  git(tree, 'init', '-q', `--separate-git-dir=${metaDir}`); commit(tree);
   assert.match(sessionStartContext(tree), /graphify extract/);
   addGraph(tree);
   assert.equal(sessionStartContext(tree), '');
@@ -37,6 +38,17 @@ test('finds the working tree when the git dir lives elsewhere, and skips bare re
   assert.match(sessionStartContext(wt), /não foi verificada/);
   git(tree, 'config', 'core.worktree', tree);
   assert.equal(sessionStartContext(wt), '');
+  git(tree, 'config', 'core.worktree', relative(metaDir, tree));   // relative values resolve from the git dir
+  assert.equal(sessionStartContext(wt), '');
+  // git dir named .git inside another folder: that folder is not the checkout
+  const tree2 = tmp('nudge-tree2-');
+  const holder = tmp('nudge-holder-');
+  git(tree2, 'init', '-q', `--separate-git-dir=${join(holder, '.git')}`); commit(tree2);
+  addGraph(tree2);
+  const wt2 = join(tmp('nudge-swt2-'), 'wt');
+  git(tree2, 'worktree', 'add', '-q', wt2);
+  git(tree2, 'config', 'core.worktree', tree2);
+  assert.equal(sessionStartContext(wt2), '');
   const bare = tmp('nudge-bare-');
   git(bare, 'init', '-q', '--bare');
   assert.equal(sessionStartContext(bare), '');

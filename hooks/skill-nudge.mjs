@@ -3,7 +3,7 @@
 // Never blocks: it only adds context. Fails open on any error.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Main checkout of the repo that holds cwd: a path, "" outside a repo or in a bare one, or null when the repo
@@ -18,11 +18,20 @@ export function mainCheckout(cwd) {
     // linked worktree: the first entry of the list is the main working tree, or its git dir when that is separate
     const first = git("worktree", "list", "--porcelain").split("\n\n")[0].split("\n");
     if (first.includes("bare") || !first[0].startsWith("worktree ")) return "";
-    const path = first[0].slice("worktree ".length);
-    if (existsSync(join(path, ".git"))) return path;
+    // a candidate only counts when git itself says it is a working tree root of this same repository
+    const isRoot = (dir) => {
+      try {
+        const [common, root] = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim().split("\n");
+        return common === commonDir && root === dir;
+      } catch { return false; }
+    };
+    const listed = first[0].slice("worktree ".length);
+    if (isRoot(listed)) return listed;
     let configured = "";
     try { configured = git("--git-dir", commonDir, "config", "--get", "core.worktree"); } catch { /* not set */ }
-    return configured && existsSync(join(configured, ".git")) ? configured : null;
+    const resolved = configured ? resolve(commonDir, configured) : ""; // git resolves it from the git dir
+    return resolved && isRoot(resolved) ? resolved : null;
   } catch { return ""; }
 }
 
