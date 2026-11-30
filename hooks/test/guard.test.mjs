@@ -63,12 +63,16 @@ test("stash drop passes only for a single delegate bridge stash", () => {
   const deps = { ...other, stashSubject: (_dir, ref) => subjects[ref] ?? null };
   assert.equal(kind("git stash drop stash@{0}", deps), "pass");
   assert.equal(kind("git -C /x/w stash drop stash@{0}", deps), "pass");
+  assert.equal(kind("git -C ~/w stash drop stash@{0}", deps), "pass");
+  assert.equal(kind("git -C ./w..x/y stash drop stash@{0}", deps), "pass");
   for (const c of [
     "git stash drop", "git stash drop stash@{1}", "git stash drop stash@{2}", "git stash drop stash@{9}",
     "git stash drop stash@{0} stash@{1}", "git stash drop -q stash@{0}", "git stash drop 0", "git stash clear",
     "cd $X && git stash drop stash@{0}",
     "git stash drop stash@{0}; git stash drop stash@{0}", "git stash drop stash@{0} && git status",
     'bash -c "git stash drop stash@{0}"',
+    "git -C ~- stash drop stash@{0}", "git -C ~-/x stash drop stash@{0}", "git -C ~root/x stash drop stash@{0}",
+    "git -C /bin/.. stash drop stash@{0}", "git -C ../w stash drop stash@{0}", "git -C a/../b stash drop stash@{0}", "git -C .. stash drop stash@{0}",
   ]) assert.equal(kind(c, deps), "ask", c);
   assert.equal(kind("git stash drop stash@{0}", other), "ask");
 });

@@ -263,7 +263,8 @@ function destructive(cmd, tokens, ctx) {
 // The delegate bridge parks out-of-scope files in stashes with this subject; dropping one is routine cleanup.
 const DELEGATE_STASH = /^On [^:]+: delegate:[A-Za-z0-9._-]+ out-of-scope$/;
 // Only as the whole command: indexes shift after each drop, so a chain or a loop could reach other stashes.
-const SOLO_STASH_DROP = /^\s*git(\s+-C\s+[A-Za-z0-9_.\/~-]+)?\s+stash\s+drop\s+stash@\{\d+\}\s*$/;
+// No ".." in -C: the hook resolves it lexically and git follows symlinks, so they could look at different repos.
+const SOLO_STASH_DROP = /^\s*git(\s+-C\s+(?:~\/)?(?!(?:[^\s]*\/)?\.\.(?:\/|\s))[A-Za-z0-9_.\/-]+)?\s+stash\s+drop\s+stash@\{\d+\}\s*$/;
 
 function gitAsk(rest, stashSubject) {
   const [sub, ...a] = rest;
