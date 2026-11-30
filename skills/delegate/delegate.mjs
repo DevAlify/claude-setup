@@ -209,6 +209,10 @@ export function validateCard(card) {
 export const stripFrontmatter = md => md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
 
 export function buildPrompt({ agentBody, role, card }) {
+  // The two most common first-review rejections (30-day review findings): a test that does not prove the change, and files outside the card.
+  const listsFiles = cardField(card, 'Arquivos permitidos').split(/[,\s]+/).filter(Boolean).length > 0;
+  const selfCheck = 'Antes de encerrar, confira e registre em verification: cada teste novo ou alterado falha sem a sua mudança e passa com ela (diga como conferiu).' +
+    (listsFiles ? ' Confira também que só arquivos de "Arquivos permitidos" foram alterados; se outro arquivo for necessário, não o altere e devolva NEEDS_CONTEXT dizendo qual e por quê.' : '');
   return [
     agentBody?.trim(),
     role.skills?.length ? `Use as skills: ${role.skills.join(', ')}.` : '',
@@ -216,6 +220,7 @@ export function buildPrompt({ agentBody, role, card }) {
     card.trim(),
     '# Retorno',
     'Uma execução é uma mudança lógica e um commit; se a tarefa pedir mais de uma mudança lógica, não implemente e devolva NEEDS_SPLIT com a divisão proposta em summary.',
+    selfCheck,
     'Rode o comando de Verificação antes de encerrar. Não faça commit: a ponte commita por você depois que você terminar (não diga que não houve commit). A resposta final segue o JSON do schema: status, summary, files, verification, risks e commit_message (uma linha em inglês no padrão conventional commits, ex.: "chore: declare engines.node >=24").',
   ].filter(Boolean).join('\n\n');
 }
