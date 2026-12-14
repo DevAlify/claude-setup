@@ -333,10 +333,17 @@ for src, n in sorted(covered.items()):
     p = Path(src)
     if not p.is_absolute():
         p = Path(INPUT_PATH) / src
-    # shortcut: PDF coverage is in pages, not lines, so partial reads of PDFs are not flagged.
-    if not p.is_file() or p.suffix.lower() == '.pdf':
+    if not p.is_file():
         continue
-    total = sum(1 for _ in p.open(encoding='utf-8', errors='replace'))
+    if p.suffix.lower() == '.pdf':
+        # PDF coverage is in pages. Unknown page count keeps the file pending.
+        try:
+            from pypdf import PdfReader
+            total = len(PdfReader(p).pages)
+        except Exception:
+            total = n + 1
+    else:
+        total = sum(1 for _ in p.open(encoding='utf-8', errors='replace'))
     if total and n < total:
         partial.append((src, n, total))
 

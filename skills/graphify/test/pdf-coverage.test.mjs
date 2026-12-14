@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Runs the coverage check exactly as written in SKILL.md, with a fake pypdf.
+const skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const block = skill.match(/    if not p\.is_file\(\):\n[\s\S]*?partial\.append\(\(src, n, total\)\)\n/)[0];
+const python = process.platform === 'win32' ? 'python' : 'python3';
+
+function partial(pypdf, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'pdf-coverage-'));
+  writeFileSync(join(dir, 'pypdf.py'), pypdf);
+  for (const [name, , body] of files) writeFileSync(join(dir, name), body);
+  const code = `from pathlib import Path\npartial = []\nfor src, n in ${JSON.stringify(files.map(f => f.slice(0, 2)))}:\n    p = Path(src)\n${block}print(','.join(s for s, _, _ in partial))\n`;
+  return execFileSync(python, ['-c', code], { cwd: dir, encoding: 'utf8' }).trim();
+}
+
+// A fake PDF holds only its page count.
+const pages = 'class PdfReader:\n    def __init__(self, p): self.pages = range(int(open(p).read()))\n';
+
+test('a fully read PDF is not partial and a partly read one is', () => {
+  assert.equal(partial(pages, [['full.pdf', 12, '12'], ['part.pdf', 2, '12']]), 'part.pdf');
+});
+
+test('without a page count the PDF stays pending', () => {
+  assert.equal(partial('raise ImportError\n', [['any.pdf', 12, '12']]), 'any.pdf');
+});
+
+test('text files are still compared by lines', () => {
+  assert.equal(partial(pages, [['full.md', 2, 'a\nb\n'], ['part.md', 1, 'a\nb\n']]), 'part.md');
+});
