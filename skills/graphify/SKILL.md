@@ -341,7 +341,12 @@ for src, n in sorted(covered.items()):
             from pypdf import PdfReader
             total = len(PdfReader(p).pages)
         except Exception:
-            total = n + 1
+            try:
+                import subprocess
+                info = subprocess.run(['pdfinfo', str(p)], capture_output=True, text=True, errors='replace').stdout
+                total = next(int(l.split()[1]) for l in info.splitlines() if l.startswith('Pages:'))
+            except Exception:
+                total = n + 1
     else:
         total = sum(1 for _ in p.open(encoding='utf-8', errors='replace'))
     if total and n < total:
