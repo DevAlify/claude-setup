@@ -344,7 +344,8 @@ for src, n in sorted(covered.items()):
             try:
                 import subprocess
                 info = subprocess.run(['pdfinfo', str(p)], capture_output=True, text=True, errors='replace').stdout
-                total = next(int(l.split()[1]) for l in info.splitlines() if l.startswith('Pages:'))
+                # Last match: a multi-line title can print its own Pages: line first.
+                total = [int(l.split()[1]) for l in info.splitlines() if l.startswith('Pages:')][-1]
             except Exception:
                 total = n + 1
     else:
