@@ -11,7 +11,7 @@ O Claude orquestra; as funções de execução vão sempre para o Codex, salvo `
 |---|---|---|---|
 | sessão de decisão (spec, plano) | Claude, chat | Opus medium | (brainstorming, writing-plans) |
 | sessão de execução (esta skill) | Claude, chat | Sonnet | (start, executing-plans) |
-| mockup | Claude; Codex no fallback | Claude: Fable / high; Codex: gpt-6.2-astra / high | mockup-designer; skills de design |
+| mockup | Claude; Codex no fallback | Claude: Fable / high; Codex: gpt-6.3-astra / high | mockup-designer; skills de design |
 | frontend | Codex; Claude no fallback | Codex: gpt-6.2-sol / medium; Claude: Sonnet | frontend-implementer |
 | backend | Codex; Claude no fallback | Codex: gpt-6.2-sol / medium; Claude: Sonnet | backend-engineer |
 | mechanical | Codex; Claude no fallback | Codex: gpt-6-luna / low; Claude: Haiku | mechanical; ponytail |

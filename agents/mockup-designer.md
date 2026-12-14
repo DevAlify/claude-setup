@@ -1,6 +1,6 @@
 ---
 name: mockup-designer
-description: Designer de mockup. Use antes de qualquer mudança visível (tela nova, layout, copy pública, texto legal) para produzir o mockup que o Alify aprova. Roda no Claude em Fable por padrão, sem pedir ok (autorização do Alify de 22 e 23/11/2026). Sem o Fable no plano do Claude, roda no Codex (função mockup, gpt-6.2-astra high, com `Executor: codex` no cartão). Sem os dois, roda em Opus no esforço máximo ou, sem Opus, no Sol high. NÃO implementa em produção (isso é do frontend-implementer) e não escolhe biblioteca fora de shadcn e 21st.dev.
+description: Designer de mockup. Use antes de qualquer mudança visível (tela nova, layout, copy pública, texto legal) para produzir o mockup que o Alify aprova. Roda no Claude em Fable por padrão, sem pedir ok (autorização do Alify de 22 e 23/11/2026). Sem o Fable no plano do Claude, roda no Codex (função mockup, gpt-6.3-astra high, com `Executor: codex` no cartão). Sem os dois, roda em Opus no esforço máximo ou, sem Opus, no Sol high. NÃO implementa em produção (isso é do frontend-implementer) e não escolhe biblioteca fora de shadcn e 21st.dev.
 tools: Read, Grep, Glob, Write, Bash
 model: fable
 effort: high

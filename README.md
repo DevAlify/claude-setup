@@ -369,6 +369,7 @@ Mostra os limites do Codex e os tokens do Claude dos últimos 7 dias, por modelo
 
 | Data | Mudança | Documento |
 |---|---|---|
+| 14/12/2026 | Astra passa a `gpt-6.3-astra` (testado no Codex CLI 0.177.4); skills de terceiros e graphify atualizados | este PR |
 | 23/11/2026 | V3, fase 2: fila de merge (`delegate.mjs queue`), pausa por repositório e por nível, segurança periódica no lugar da trava da leva, SHA completo nos sinais de aprovação, Argos aposentado | [plano](docs/superpowers/plans/2026-11-19-fluxo-por-gravidade.md) |
 | 20/11/2026 | V4: o Codex executa, o Claude orquestra; uma revisão por PR, do fornecedor que não executou; fallback no Claude pelo teto semanal ou `Requer:` | [plano do braço](docs/superpowers/plans/2026-11-20-v4-codex-braco.md), [plano da revisão](docs/superpowers/plans/2026-11-20-v4-skills-revisao.md) |
 | 19/11/2026 | V3, fase 1: gravidade (simples, média, alta) define a força da revisão; uma lente por revisor; tarefa vira um PR; sem ciclo reaberto; fila de merge nas fases 2 e 3 | [spec](docs/superpowers/specs/2026-11-19-fluxo-por-gravidade-design.md) |

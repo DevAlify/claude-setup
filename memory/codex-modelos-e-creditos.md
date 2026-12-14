@@ -10,7 +10,7 @@ metadata:
 
 Codex (conta do Alify, créditos que renovam): CLI `codex` instalado via npm (0.159 em 01/10/2026; 0.169.0 desde 17/11/2026, testada com os modelos 6.2); o app desktop já estava logado. Decisão do Alify (01/10): Codex só pelo CLI/IDE com o Claude orquestrando; o app do ChatGPT fica só para assinatura e limites.
 
-Modelos (17/11/2026): **gpt-6.2-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.2-sol** = carro-chefe. **gpt-6-luna** = rápido/barato. Os 6.2 entraram no `roles.json` em 17/11, no lugar do `gpt-6.1-sol` e do `gpt-6-astra`.
+Modelos (17/11/2026): **gpt-6.2-astra** = o mais potente, compete com o **Fable** (não com o Opus; correção do Alify). **gpt-6.2-sol** = carro-chefe. **gpt-6-luna** = rápido/barato. Os 6.2 entraram no `roles.json` em 17/11, no lugar do `gpt-6.1-sol` e do `gpt-6-astra`. Em 14/12/2026 o Astra passou a `gpt-6.3-astra` (testado no CLI 0.177.4); o `gpt-6.2-sol` e o `gpt-6-luna` seguem os mais novos.
 
 **Lição (17/11/2026):** modelo novo que responde `model_not_found` ("is not supported when using Codex with a ChatGPT account") pode ser só o **CLI desatualizado**, não a conta. O `gpt-6.2-sol` e o `gpt-6.2-astra` davam esse erro no CLI 0.159.3 e passaram a responder no 0.169.0. Antes de concluir que o modelo não está disponível, atualizar o CLI (`npm i -g @openai/codex@<versão>`). O app desktop e a extensão do VS Code têm binário próprio e não se atualizam com isso.
 
