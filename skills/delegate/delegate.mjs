@@ -860,7 +860,7 @@ export async function reviewTask({ worktree, base = 'main', level, risk, plan = 
   const planReview = plan && !delta;
   const role = resolveRole(planReview ? 'plan-review' : 'review');
   if (!planReview) role.effort = delta ? 'high' : REVIEW_EFFORT[level];
-  if (astra) Object.assign(role, { model: 'gpt-6.2-astra', effort: 'high' });
+  if (astra) Object.assign(role, { model: 'gpt-6.3-astra', effort: 'high' });
   const resolvedBase = delta ? prior.headSha : reviewBaseRef(dir, base);
   const id = `review-${basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 4)}`;
   const runDir = join(runs, id);

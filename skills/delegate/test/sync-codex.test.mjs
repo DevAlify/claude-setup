@@ -294,7 +294,7 @@ test('mockup-fable: C sync checks mockup skills when the Claude role has a Codex
     mockup: {
       executor: 'claude',
       agent: 'mockup-designer',
-      codex: { model: 'gpt-6.2-astra', effort: 'high' },
+      codex: { model: 'gpt-6.3-astra', effort: 'high' },
       skills: ['high-end-visual-design'],
     },
   });

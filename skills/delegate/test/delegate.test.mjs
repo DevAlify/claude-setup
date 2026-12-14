@@ -1103,7 +1103,7 @@ test('mockup-fable: A and D define the exact mockup role with Fable as its defau
   assert.deepEqual(routingRoles.mockup, {
     ...mockupFable,
     reserve: true,
-    codex: { model: 'gpt-6.2-astra', effort: 'high' },
+    codex: { model: 'gpt-6.3-astra', effort: 'high' },
     maxWeekly: 40,
     lastResort: [
       mockupOpus,
@@ -1297,7 +1297,7 @@ function assertMockupReservation(result, destination, reason) {
 function assertMockupAstra(result) {
   assert.equal(result.status, 'DONE', result.message);
   assert.equal(result.executor, 'codex');
-  assert.equal(result.model, 'gpt-6.2-astra');
+  assert.equal(result.model, 'gpt-6.3-astra');
   assert.equal(result.effort, 'high');
   assert.equal(metaOf(result.id).forced, true);
   assert.ok(existsSync(join(process.env.AGENT_RUNS_DIR, result.id, 'received-prompt.txt')));
@@ -1940,17 +1940,17 @@ test('review --plan --astra without --ok is refused and does not call Codex', ()
   assert.equal(calls().length, 0);
 });
 
-test('review --plan --astra --ok reviews on gpt-6.2-astra with high effort and records astraOk', () => {
+test('review --plan --astra --ok reviews on gpt-6.3-astra with high effort and records astraOk', () => {
   const { base, repo } = sandbox();
   const calls = recordCodexArgs(base);
   const r = reviewCli(repo, 'main', '--plan', '--astra', '--ok', 'Alify approved the Astra review');
   assert.equal(r.status, 0, r.stderr);
   const meta = metaOf(JSON.parse(r.stdout).id);
-  assert.equal(meta.model, 'gpt-6.2-astra');
+  assert.equal(meta.model, 'gpt-6.3-astra');
   assert.equal(meta.effort, 'high');
   assert.equal(meta.astraOk, 'Alify approved the Astra review');
   const args = calls().at(-1);
-  assert.equal(argOf(args, '-m'), 'gpt-6.2-astra');
+  assert.equal(argOf(args, '-m'), 'gpt-6.3-astra');
   assert.equal(effortOf(args), 'high');
 });
 
