@@ -34,6 +34,8 @@ If the DESIGN.md path can't be read (macOS privacy blocks `~/Downloads` and `~/D
 
 ## Step 1: Scaffold
 
+House rule: run `init` and `add` only after the mockup is approved and the user asked to implement.
+
 With a preset code from the user:
 
 ```bash
