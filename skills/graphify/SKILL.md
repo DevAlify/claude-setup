@@ -333,7 +333,8 @@ for src, n in sorted(covered.items()):
     p = Path(src)
     if not p.is_absolute():
         p = Path(INPUT_PATH) / src
-    if not p.is_file():
+    # shortcut: PDF coverage is in pages, not lines, so partial reads of PDFs are not flagged.
+    if not p.is_file() or p.suffix.lower() == '.pdf':
         continue
     total = sum(1 for _ in p.open(encoding='utf-8', errors='replace'))
     if total and n < total:
