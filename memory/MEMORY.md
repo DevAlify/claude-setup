@@ -20,3 +20,4 @@
 - [Linear pelo linear-cli](feedback-linear-cli.md) — `linear` (schpet/linear-cli) quando for mais econômico que o MCP; só ele deleta e arquiva issue; deletar só com ok.
 - [Prioridade por impacto](feedback-prioridade-impacto.md) — começar pelo mais difícil que devolve mais horas; prioridade é o maior impacto.
 - [Retorno garantido dos agentes](feedback-retorno-garantido-dos-agentes.md) — retorno vazio ou parada nunca em silêncio; vigia no journal do workflow; o hook de retorno segura uma vez o agente da casa sem Retorno; avisar o Alify ao concluir.
+- [Evals no setup](feedback-evals-no-setup.md) — toda melhoria no harness tem teste e nota dos agentes; qualidade não cai em silêncio.
