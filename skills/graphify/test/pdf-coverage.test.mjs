@@ -35,8 +35,8 @@ test('without pypdf, pdfinfo gives the page count', () => {
 });
 
 test('a Pages: line inside the title does not win over the real count', () => {
-  const titled = 'class run:\n    def __init__(self, cmd, **k): self.stdout = "Title: x\\nPages: 2\\nPages:  12\\n"\n';
-  assert.equal(partial(noPypdf, [['part.pdf', 2, '12']], titled), 'part.pdf');
+  const titled = 'class run:\n    def __init__(self, cmd, **k): self.stdout = "Title: x\\nPages: 2\\nPages: appendix\\nPages:  12\\n"\n';
+  assert.equal(partial(noPypdf, [['full.pdf', 12, '12'], ['part.pdf', 2, '12']], titled), 'part.pdf');
 });
 
 test('without any page count the PDF stays pending', () => {
