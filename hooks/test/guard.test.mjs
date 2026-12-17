@@ -694,7 +694,8 @@ test("parseOwner", () => {
 });
 
 // end to end
-const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir() });
+// Empty HOME: the local ~/.claude/context/config.json (e.g. gitAsk off) must not change the result.
+const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: tmpdir(), USERPROFILE: tmpdir() } });
 test("e2e Bash and PowerShell", () => {
   let r = exec(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git -C . push --force" }, cwd: tmpdir() }));
   assert.equal(r.status, 0);
@@ -846,4 +847,5 @@ test("gitAsk: off silences ask for git commands but keeps deny", () => {
   assert.equal(kind("git reset --hard HEAD~1", off), "pass");
   assert.equal(kind("taskkill /IM node.exe", off), "deny");
   assert.equal(kind("git push -f; rm -rf /", off), "deny");
+  assert.equal(kind("git push --force origin main", { ...off, ...onBranch("feat/x") }), "deny");
 });
