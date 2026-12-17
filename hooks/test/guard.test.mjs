@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -695,7 +695,8 @@ test("parseOwner", () => {
 
 // end to end
 // Empty HOME: the local ~/.claude/context/config.json (e.g. gitAsk off) must not change the result.
-const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: tmpdir(), USERPROFILE: tmpdir() } });
+const emptyHome = mkdtempSync(resolve(tmpdir(), "guard-home-"));
+const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome } });
 test("e2e Bash and PowerShell", () => {
   let r = exec(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git -C . push --force" }, cwd: tmpdir() }));
   assert.equal(r.status, 0);
