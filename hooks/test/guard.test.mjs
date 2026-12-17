@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -694,7 +694,9 @@ test("parseOwner", () => {
 });
 
 // end to end
-const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir() });
+// Empty HOME: the local ~/.claude/context/config.json (e.g. gitAsk off) must not change the result.
+const emptyHome = mkdtempSync(resolve(tmpdir(), "guard-home-"));
+const exec = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: emptyHome, USERPROFILE: emptyHome } });
 test("e2e Bash and PowerShell", () => {
   let r = exec(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git -C . push --force" }, cwd: tmpdir() }));
   assert.equal(r.status, 0);
@@ -707,6 +709,17 @@ test("e2e Bash and PowerShell", () => {
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
   r = exec(JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls -la" }, cwd: tmpdir() }));
   assert.deepEqual([r.status, r.stdout], [0, ""]);
+});
+test("e2e reads gitAsk off from the local config file", () => {
+  const offHome = mkdtempSync(resolve(tmpdir(), "guard-home-off-"));
+  mkdirSync(resolve(offHome, ".claude", "context"), { recursive: true });
+  writeFileSync(resolve(offHome, ".claude", "context", "config.json"), JSON.stringify({ gitAsk: "off" }));
+  const run = (command, tool = "Bash") =>
+    spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: tool, tool_input: { command }, cwd: tmpdir() }), encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: offHome, USERPROFILE: offHome } });
+  let r = run("git -C . push --force");
+  assert.deepEqual([r.status, r.stdout], [0, ""]);
+  r = run("taskkill /F /IM node.exe", "PowerShell");
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
 });
 test("e2e ignores other tools and survives bad input", () => {
   let r = exec(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "x" } }));
@@ -837,4 +850,14 @@ test("rule 4 tag-only pushes pass from main", () => {
   for (const c of ["git push --tags", "git push origin --tags"]) assert.equal(kind(c, m), "pass", c);
   assert.equal(kind("git push origin --tags main", m), "deny");
   assert.equal(kind("git push origin HEAD --tags", m), "deny");
+});
+
+test("gitAsk: off silences ask for git commands but keeps deny", () => {
+  const off = { config: { ...config, gitAsk: "off" } };
+  assert.equal(kind("git push -f", other), "ask");
+  assert.equal(kind("git push -f", off), "pass");
+  assert.equal(kind("git reset --hard HEAD~1", off), "pass");
+  assert.equal(kind("taskkill /IM node.exe", off), "deny");
+  assert.equal(kind("git push -f; rm -rf /", off), "deny");
+  assert.equal(kind("git push --force origin main", { ...off, ...onBranch("feat/x") }), "deny");
 });
