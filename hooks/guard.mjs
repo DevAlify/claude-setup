@@ -591,7 +591,7 @@ function scan(command, ctx, depth, out, st = { cwd: ctx.cwd, unknown: false }) {
       if (d) out.push(d);
       if (cmd === "git") {
         const rest = gitArgs(tokens);
-        const a = gitAsk(rest, (ref) => (st.unknown || depth > 0 || !SOLO_STASH_DROP.test(command) ? null : ctx.deps.stashSubject?.(gitDir(tokens, st.cwd, ctx.deps.home ?? homedir()), ref)));
+        const a = ctx.deps.config?.gitAsk === "off" ? null : gitAsk(rest, (ref) => (st.unknown || depth > 0 || !SOLO_STASH_DROP.test(command) ? null : ctx.deps.stashSubject?.(gitDir(tokens, st.cwd, ctx.deps.home ?? homedir()), ref)));
         if (a) out.push(a);
         if (["add", "commit", "push"].includes(rest[0])) {
           const dir = gitDir(tokens, st.cwd, ctx.deps.home ?? homedir());

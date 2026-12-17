@@ -838,3 +838,12 @@ test("rule 4 tag-only pushes pass from main", () => {
   assert.equal(kind("git push origin --tags main", m), "deny");
   assert.equal(kind("git push origin HEAD --tags", m), "deny");
 });
+
+test("gitAsk: off silences ask for git commands but keeps deny", () => {
+  const off = { config: { ...config, gitAsk: "off" } };
+  assert.equal(kind("git push -f", other), "ask");
+  assert.equal(kind("git push -f", off), "pass");
+  assert.equal(kind("git reset --hard HEAD~1", off), "pass");
+  assert.equal(kind("taskkill /IM node.exe", off), "deny");
+  assert.equal(kind("git push -f; rm -rf /", off), "deny");
+});
