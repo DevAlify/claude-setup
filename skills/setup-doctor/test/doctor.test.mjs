@@ -108,6 +108,14 @@ for (const [name, [id, env]] of Object.entries(cases)) {
   });
 }
 
+test('an agent in agents/product counts as present', () => {
+  const roles = JSON.parse(mk().read(`${C}/skills/delegate/roles.json`));
+  roles['finance-review'] = { executor: 'claude', agent: 'finance-specialist' };
+  const files = { [`${C}/skills/delegate/roles.json`]: JSON.stringify(roles) };
+  assert.equal(item(check(mk({ files: { ...files, [`${C}/agents/product/finance-specialist.md`]: '' } })), 'agents').ok, true);
+  assert.equal(item(check(mk({ files })), 'agents').ok, false);
+});
+
 test('items never leak the gh token or the ssh ip', () => {
   const s = JSON.stringify(check(mk()));
   assert.ok(!s.includes('SECRET') && !s.includes('10.0.0.9'));
