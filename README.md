@@ -42,6 +42,7 @@ O contexto mora em arquivos (spec, plano, Linear e memória), nunca no chat. Cad
 | `settings.json` | Permissões, modelo padrão, plugins, hooks e regras do modo automático. |
 | `agents/` | Os 24 agentes do núcleo, um arquivo por agente. |
 | `agents/on-demand/` | Os nove agentes que só entram quando a demanda pede. |
+| `agents/product/` | A linha de produto: três revisores de regra de negócio, fluxo ou mockup, sob demanda. |
 | `hooks/` | `guard.mjs`, o hook de travas, com a configuração e os testes. |
 | `skills/delegate/` | Ponte para o Codex: `SKILL.md`, `roles.json`, `delegate.mjs`, `sync-codex.mjs`, esquemas e testes. |
 | `skills/plan-with-proof/` | O Fluxo 1 e os modelos de relatório, de ADR e de pre-mortem. |
@@ -104,6 +105,16 @@ Cada papel tem o modelo do Claude e o equivalente do Codex. A equivalência: Opu
 | [data-analyst](agents/on-demand/data-analyst.md) | Dados | Sonnet, low | só Claude (acesso a banco) | Responde pergunta com número, só leitura. |
 | [seo-i18n-reviewer](agents/on-demand/seo-i18n-reviewer.md) | Sites | Sonnet, low | Sol, low | Paridade entre idiomas, metadados e texto jurídico no lugar certo. |
 | [dba](agents/on-demand/dba.md) | Dados | Opus, high | Sol, high | Modelagem PostgreSQL: desenha o modelo, mantém `docs/database.md` e revisa nomes, tipos, índices e comentários da migração antes de aplicar. Não aplica migração. |
+
+### Linha de produto
+
+Revisam regra de negócio, fluxo ou mockup antes da spec, cada um por um lado, só leitura. Rodam em paralelo o financeiro e o de operação; o gestor fecha, com os dois pareceres na mão.
+
+| Agente | Área | Claude | Codex | Papel |
+|---|---|---|---|---|
+| [finance-specialist](agents/product/finance-specialist.md) | Produto | Opus, high | só Claude (internet) | Controladoria: caixa e DRE certos, sem contagem dupla, segregação de funções, com fonte oficial. |
+| [product-operator](agents/product/product-operator.md) | Produto | Opus, high | só Claude (navegador) | Rotina de quem usa: o que trava o balcão, o que fica de fora e o que construir primeiro pelo uso real. |
+| [business-manager](agents/product/business-manager.md) | Produto | Opus, high | só Claude (internet) | Gestor da companhia: valor, custo, risco e prazo; resolve as divergências e devolve as decisões do dono. |
 
 Especialista de um único projeto fica em `<repositório>/.claude/agents/`, não aqui.
 
