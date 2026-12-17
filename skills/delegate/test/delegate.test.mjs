@@ -1770,7 +1770,9 @@ test('roles.json describes the whole team in the three function kinds', () => {
     { executor: 'claude', agent: 'dba', model: 'opus', effort: 'high' });
   const dba = resolveRole('dba', 'codex');
   assert.deepEqual({ agent: dba.agent, model: dba.model, effort: dba.effort }, { agent: 'dba', model: 'gpt-6.2-sol', effort: 'high' });
-  assert.equal(entries.length, 35);
+  for (const [name, agent, reason] of [['finance-review', 'finance-specialist', 'internet'], ['product-review', 'product-operator', 'navegador'], ['business-review', 'business-manager', 'internet']])
+    assert.deepEqual({ agent: routingRoles[name].agent, model: routingRoles[name].model, claudeOnly: routingRoles[name].claudeOnly }, { agent, model: 'opus', claudeOnly: reason }, name);
+  assert.equal(entries.length, 38);
 });
 
 test('readRoutingDecisions counts every Codex role with a Claude fallback from roles.json', () => {

@@ -71,7 +71,7 @@ export function check(env) {
   const roles = json(p('skills', 'delegate', 'roles.json')) || {};
   const entries = Object.entries(roles).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object');
   const agentNames = [...new Set(entries.map(([, v]) => v.agent).filter(Boolean))];
-  const noAgent = agentNames.filter(a => !exists(p('agents', `${a}.md`)) && !exists(p('agents', 'on-demand', `${a}.md`)));
+  const noAgent = agentNames.filter(a => ![[], ['on-demand'], ['product']].some(dir => exists(p('agents', ...dir, `${a}.md`))));
   add('agents', 'agentes', noAgent.map(a => `falta agents/${a}.md`), 'agentes de roles.json existem', 'git -C ~/.claude pull');
 
   // 6. codex sync

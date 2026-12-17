@@ -34,5 +34,8 @@
   "stack-curation": {"executor":"claude","model":"sonnet","effort":"medium","agent":"stack-curator","claudeOnly":"internet"},
   "pentest": {"executor":"claude","model":"opus","effort":"high","agent":"pentester","claudeOnly":"rede"},
   "incident": {"executor":"claude","model":"opus","effort":"high","agent":"incident-responder","claudeOnly":"rede"},
-  "data-analysis": {"executor":"claude","model":"sonnet","effort":"low","agent":"data-analyst","claudeOnly":"banco"}
+  "data-analysis": {"executor":"claude","model":"sonnet","effort":"low","agent":"data-analyst","claudeOnly":"banco"},
+  "finance-review": {"executor":"claude","model":"opus","effort":"high","agent":"finance-specialist","claudeOnly":"internet"},
+  "product-review": {"executor":"claude","model":"opus","effort":"high","agent":"product-operator","claudeOnly":"navegador"},
+  "business-review": {"executor":"claude","model":"opus","effort":"high","agent":"business-manager","claudeOnly":"internet"}
 }
