@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -709,6 +709,17 @@ test("e2e Bash and PowerShell", () => {
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
   r = exec(JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls -la" }, cwd: tmpdir() }));
   assert.deepEqual([r.status, r.stdout], [0, ""]);
+});
+test("e2e reads gitAsk off from the local config file", () => {
+  const offHome = mkdtempSync(resolve(tmpdir(), "guard-home-off-"));
+  mkdirSync(resolve(offHome, ".claude", "context"), { recursive: true });
+  writeFileSync(resolve(offHome, ".claude", "context", "config.json"), JSON.stringify({ gitAsk: "off" }));
+  const run = (command, tool = "Bash") =>
+    spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: tool, tool_input: { command }, cwd: tmpdir() }), encoding: "utf8", cwd: tmpdir(), env: { ...process.env, HOME: offHome, USERPROFILE: offHome } });
+  let r = run("git -C . push --force");
+  assert.deepEqual([r.status, r.stdout], [0, ""]);
+  r = run("taskkill /F /IM node.exe", "PowerShell");
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
 });
 test("e2e ignores other tools and survives bad input", () => {
   let r = exec(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "x" } }));
