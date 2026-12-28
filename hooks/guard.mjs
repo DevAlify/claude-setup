@@ -395,18 +395,21 @@ function hasTechLeadApproval({ comments, headSha }, allowedAuthors) {
   return false;
 }
 
-// ---------- review waiver (test, text or simple screen; config.reviewWaiver maps a repository to its required check) ----------
+// ---------- review waiver (test, text or simple screen; config.reviewWaiver maps a repository to { check, screens }) ----------
 
 const TEST_FILE = /(?:\.(?:spec|test)\.[cm]?[jt]sx?|(?:^|\/)test_[^/]+\.py)$/i;
 const TEXT_FILE = /\.md$/i;
 const RULE_TEXT = /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)\.md$|(?:^|\/)(?:\.claude|\.github|agents|hooks|skills)\//i;
 const SCREEN_FILE = /^apps\/web\/.+\.(?:tsx|css)$/i;
-const SENSITIVE_SCREEN = /auth|login|session|password|senha|permiss|roles?\b|payment|pagament|financ|fiscal|nfse|bling|cash|caixa|pric|checkout|sale|commercial|refund|estorno|credit/i;
 const SCREEN_MAX_LINES = 200;
+// A verdict line that refuses the commit it names.
+const REFUSAL = /^[\w-]+:.*\b(?:CHANGES_REQUIRED|BLOCK(?:ED)?|FAIL)\b.*?\b([0-9a-f]{7,40})\b/i;
 const WAIVED = {
   teste: (path) => TEST_FILE.test(path),
   texto: (path) => TEXT_FILE.test(path) && !RULE_TEXT.test(path),
-  "tela-simples": (path) => TEST_FILE.test(path) || WAIVED.texto(path) || (SCREEN_FILE.test(path) && !SENSITIVE_SCREEN.test(path)),
+  // Closed list: a file name does not show whether a screen handles money or access.
+  "tela-simples": (path, screens) => TEST_FILE.test(path) || WAIVED.texto(path) ||
+    (SCREEN_FILE.test(path) && floorLevel([path], { rules: screens.map((pattern) => ({ pattern, level: "media" })) }) === "media"),
 };
 
 function waiverKind({ comments, headSha }, allowedAuthors) {
@@ -420,17 +423,33 @@ function waiverKind({ comments, headSha }, allowedAuthors) {
   }
 }
 
+function hasRefusal({ comments, headSha }, allowedAuthors) {
+  const authors = new Set(allowedAuthors.map((author) => author.toLowerCase()));
+  const head = headSha.toLowerCase();
+  let blocked = false;
+  for (const { body, author } of comments) {
+    const lines = [...policyLines(body)];
+    if (lines.some((line) => { const sha = REFUSAL.exec(line)?.[1]; return sha && head.startsWith(sha.toLowerCase()); })) return true;
+    const first = lines.find(Boolean) ?? "";
+    if (first.startsWith("BLOCKED")) blocked = true;
+    else if (authors.has(author?.toLowerCase()) && /^UNBLOCKED[ \t]+([0-9a-f]{40})[ \t]+\S/i.exec(first)?.[1].toLowerCase() === head) blocked = false;
+  }
+  return blocked;
+}
+
 // Returns why the waiver does not hold, or undefined when the PR may merge without a reviewer.
-function waiverRefusal(kind, { pr, repo, config, matchHead, rules }) {
-  const required = Object.entries(config?.reviewWaiver ?? {}).find(([name]) => name.toLowerCase() === repo.toLowerCase())?.[1];
+function waiverRefusal(kind, { pr, repo, config, matchHead, rules, refused }) {
+  const { check: required, screens = [] } = Object.entries(config?.reviewWaiver ?? {})
+    .find(([name]) => name.toLowerCase() === repo.toLowerCase())?.[1] ?? {};
   if (!required) return `${repo} não está em reviewWaiver no contexto local.`;
   if (matchHead !== pr.headRefOid) return `use --match-head-commit ${pr.headRefOid}.`;
+  if (refused) return "há reprovação ou BLOCKED aberto neste HEAD.";
   if (pr.reviewDecision === "CHANGES_REQUESTED") return "a revisão do GitHub pede alterações.";
   if ([...policyLines(pr.body)].some((line) => /^(?:[-+*][ \t]+)?\**(?:Risco|Gravidade):\**[ \t]*alt[oa]\b/i.test(line)))
     return "o PR declara nível alto.";
   const files = pr.files;
   if (!Array.isArray(files) || !files.length || files.length !== pr.changedFiles) return "a lista de arquivos do PR está vazia ou incompleta.";
-  const outside = files.find((file) => typeof file?.path !== "string" || !["ADDED", "MODIFIED"].includes(file.changeType) || !WAIVED[kind](file.path));
+  const outside = files.find((file) => typeof file?.path !== "string" || !["ADDED", "MODIFIED"].includes(file.changeType) || !WAIVED[kind](file.path, screens));
   if (outside) return `${outside.path} não cabe em ${kind} (ou foi removido ou renomeado).`;
   if (floorLevel(files.map((file) => file.path), { rules }) === "alta") return "o PR toca um caminho de nível alto.";
   const lines = files.filter((file) => SCREEN_FILE.test(file.path) && !TEST_FILE.test(file.path))
@@ -509,9 +528,12 @@ function mergeRule(tokens, ctx, cwd, warn) {
     let legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
     const waiver = legacyDenial && !input.labels.includes("no-automerge") && waiverKind(input, authors.allowedAuthors);
     if (waiver) {
-      const refusal = waiverRefusal(waiver, { pr, repo: `${baseOwner}/${name}`, config: ctx.deps.config, matchHead, rules });
-      if (!refusal) return null;
-      legacyDenial = rule("deny", `review-waiver recusado: ${refusal} Este PR precisa de 1 revisor.`);
+      const local = ctx.deps.localMergePolicy?.(baseOwner, target?.[2], cwd)?.rules ?? [];
+      const refusal = waiverRefusal(waiver, {
+        pr, repo: `${baseOwner}/${name}`, config: ctx.deps.config, matchHead,
+        rules: [...rules, ...local], refused: hasRefusal(input, authors.allowedAuthors),
+      });
+      legacyDenial = refusal ? rule("deny", `review-waiver recusado: ${refusal} Este PR precisa de 1 revisor.`) : null;
     }
     const skipAdvisoryEvaluation = legacy && (
       (pr.body === undefined && pr.mainSha === undefined) || (input.labels.includes("no-automerge") && legacyDenial)
