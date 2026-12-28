@@ -395,6 +395,54 @@ function hasTechLeadApproval({ comments, headSha }, allowedAuthors) {
   return false;
 }
 
+// ---------- review waiver (test, text or simple screen; config.reviewWaiver maps a repository to its required check) ----------
+
+const TEST_FILE = /(?:\.(?:spec|test)\.[cm]?[jt]sx?|(?:^|\/)test_[^/]+\.py)$/i;
+const TEXT_FILE = /\.md$/i;
+const RULE_TEXT = /(?:^|\/)(?:CLAUDE|AGENTS|SKILL)\.md$|(?:^|\/)(?:\.claude|\.github|agents|hooks|skills)\//i;
+const SCREEN_FILE = /^apps\/web\/.+\.(?:tsx|css)$/i;
+const SENSITIVE_SCREEN = /auth|login|session|password|senha|permiss|roles?\b|payment|pagament|financ|fiscal|nfse|bling|cash|caixa|pric|checkout|sale|commercial|refund|estorno|credit/i;
+const SCREEN_MAX_LINES = 200;
+const WAIVED = {
+  teste: (path) => TEST_FILE.test(path),
+  texto: (path) => TEXT_FILE.test(path) && !RULE_TEXT.test(path),
+  "tela-simples": (path) => TEST_FILE.test(path) || WAIVED.texto(path) || (SCREEN_FILE.test(path) && !SENSITIVE_SCREEN.test(path)),
+};
+
+function waiverKind({ comments, headSha }, allowedAuthors) {
+  const authors = new Set(allowedAuthors.map((author) => author.toLowerCase()));
+  for (const { body, author } of comments) {
+    if (!authors.has(author?.toLowerCase())) continue;
+    for (const line of policyLines(body)) {
+      const waiver = /^review-waiver:[ \t]*(teste|texto|tela-simples)[ \t]+([0-9a-fA-F]{40})$/.exec(line);
+      if (waiver?.[2].toLowerCase() === headSha.toLowerCase()) return waiver[1];
+    }
+  }
+}
+
+// Returns why the waiver does not hold, or undefined when the PR may merge without a reviewer.
+function waiverRefusal(kind, { pr, repo, config, matchHead, rules }) {
+  const required = Object.entries(config?.reviewWaiver ?? {}).find(([name]) => name.toLowerCase() === repo.toLowerCase())?.[1];
+  if (!required) return `${repo} não está em reviewWaiver no contexto local.`;
+  if (matchHead !== pr.headRefOid) return `use --match-head-commit ${pr.headRefOid}.`;
+  if (pr.reviewDecision === "CHANGES_REQUESTED") return "a revisão do GitHub pede alterações.";
+  if ([...policyLines(pr.body)].some((line) => /^(?:[-+*][ \t]+)?\**(?:Risco|Gravidade):\**[ \t]*alt[oa]\b/i.test(line)))
+    return "o PR declara nível alto.";
+  const files = pr.files;
+  if (!Array.isArray(files) || !files.length || files.length !== pr.changedFiles) return "a lista de arquivos do PR está vazia ou incompleta.";
+  const outside = files.find((file) => typeof file?.path !== "string" || !["ADDED", "MODIFIED"].includes(file.changeType) || !WAIVED[kind](file.path));
+  if (outside) return `${outside.path} não cabe em ${kind} (ou foi removido ou renomeado).`;
+  if (floorLevel(files.map((file) => file.path), { rules }) === "alta") return "o PR toca um caminho de nível alto.";
+  const lines = files.filter((file) => SCREEN_FILE.test(file.path) && !TEST_FILE.test(file.path))
+    .reduce((sum, file) => sum + file.additions + file.deletions, 0);
+  if (!(lines <= SCREEN_MAX_LINES)) return `a tela muda ${lines} linhas; o limite é ${SCREEN_MAX_LINES}.`;
+  const checks = pr.checks ?? [];
+  const passed = (check) => check.status === "COMPLETED" && check.conclusion === "SUCCESS";
+  if (!checks.some((check) => check.name === required && passed(check)) ||
+    !checks.every((check) => passed(check) || (check.status === "COMPLETED" && ["SKIPPED", "NEUTRAL"].includes(check.conclusion))))
+    return `os testes automáticos não estão todos verdes (obrigatório: ${required}).`;
+}
+
 const pauseDetail = (pause) => (typeof pause.reason === "string"
   ? Array.from(pause.reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim()).slice(0, 200).join("")
   : "") || "motivo não informado";
@@ -458,7 +506,13 @@ function mergeRule(tokens, ctx, cwd, warn) {
       allowedAuthors: [accountFor(ctx.deps.config, baseOwner)].filter(Boolean),
     };
     const legacy = mode !== "valer" ? evaluateMerge({ ...input, ...authors, mode }) : null;
-    const legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
+    let legacyDenial = legacy && !legacy.ok ? rule("deny", legacy.reasons[0]) : null;
+    const waiver = legacyDenial && !input.labels.includes("no-automerge") && waiverKind(input, authors.allowedAuthors);
+    if (waiver) {
+      const refusal = waiverRefusal(waiver, { pr, repo: `${baseOwner}/${name}`, config: ctx.deps.config, matchHead, rules });
+      if (!refusal) return null;
+      legacyDenial = rule("deny", `review-waiver recusado: ${refusal} Este PR precisa de 1 revisor.`);
+    }
     const skipAdvisoryEvaluation = legacy && (
       (pr.body === undefined && pr.mainSha === undefined) || (input.labels.includes("no-automerge") && legacyDenial)
     );
@@ -839,7 +893,7 @@ export function realDeps(cwd, config, {
       return gh(["api", ...(host ? ["--hostname", host] : []), "--jq", ".object.sha", "--", path], owner, dir, "consultar o SHA da main").trim();
     },
     prInfo: (args, owner, dir) => {
-      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body,url,files,changedFiles"], owner, dir, "consultar o PR"));
+      const j = JSON.parse(gh(["pr", "view", ...args, "--json", "headRefOid,reviewDecision,labels,comments,body,url,files,changedFiles,statusCheckRollup"], owner, dir, "consultar o PR"));
       return {
         url: j.url,
         headRefOid: j.headRefOid,
@@ -847,6 +901,9 @@ export function realDeps(cwd, config, {
         body: j.body,
         files: j.files,
         changedFiles: j.changedFiles,
+        checks: (j.statusCheckRollup ?? []).map((c) => c.__typename === "StatusContext"
+          ? { name: c.context, status: "COMPLETED", conclusion: c.state }
+          : { name: c.name, status: c.status, conclusion: c.conclusion }),
         labels: (j.labels ?? []).map((l) => l.name),
         comments: (j.comments ?? []).map((c) => ({ body: c.body, author: c.author?.login })),
       };
