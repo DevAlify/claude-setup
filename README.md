@@ -173,6 +173,8 @@ A regra de merge de cada repositório vem do `skills/delegate/gravity-map.json` 
 
 A aprovação registrada é um comentário no PR, no formato `final-review: APPROVE <revisor> <sha>`. O sinal leva o SHA completo do último commit (40 hexadecimais) e só vale publicado pela conta do dono do repositório. Em `aviso`, a linha `final-review` só vale com `cross-reviewer`, `codex` ou `tech-lead` como revisor. `GUARD_MERGE_GATE=off` desliga só o gate.
 
+**Merge sem revisor.** Vale só em `aviso` e só nos repositórios listados em `reviewWaiver` no contexto local, com o teste automático obrigatório e a lista fechada de telas que podem passar (ex.: `{"dono/repo": {"check": "validate", "screens": ["apps/web/**/*.css"]}}`). O comentário é `review-waiver: <teste|texto|tela-simples> <sha>`, com o SHA completo do HEAD e pela conta do dono. O guard confere os arquivos do tipo declarado, até 200 linhas de tela, todos os testes automáticos verdes e `--match-head-commit`. Tela fora da lista, reprovação ou `BLOCKED` aberto no HEAD, arquivo removido ou renomeado, caminho de nível alto e texto de regra (`CLAUDE.md`, `AGENTS.md`, skills, agentes, hooks) continuam com 1 revisor.
+
 **Gravidade e modos.** O nível do PR sobe pelo piso dos caminhos (os `default` e as `rules` do `gravity-map.json` de `origin/main`, e o `.claude/gravity.json` do repositório, também lido da `origin/main`) e por `Risco: alto`. Alguns caminhos exigem gates: `dependencias` quando muda `package.json` ou o lockfile, e `seguranca` na tarefa alta. O modo de cada repositório vem do mapa:
 
 - `aviso` é o modo de todos os repositórios hoje. O orquestrador faz o merge com a final da tabela de assinaturas.
